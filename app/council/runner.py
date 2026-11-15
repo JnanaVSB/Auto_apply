@@ -117,7 +117,8 @@ def _safely(
     except sqlcipher3.Error:
         raise
     except Exception as error:  # a damaged or unforeseen version
-        flow.end(conn, preparation, "by_hand", UNEXPECTED.format(type(error).__name__))
+        if conn.execute("SELECT status FROM preparations WHERE id = ?", (preparation,)).fetchone()[0] == "writing":
+            flow.end(conn, preparation, "by_hand", UNEXPECTED.format(type(error).__name__))  # not one already ended
         return []
 
 

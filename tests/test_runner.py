@@ -456,6 +456,18 @@ def test_an_unexpected_error_ends_only_its_own_version(conn, data_dir, job, mode
         run(conn, config)
 
 
+def test_an_error_after_a_version_already_stopped_leaves_it_stopped(conn, data_dir, job, models, batches):
+    config = settings(data_dir)
+    stopped = flow.start(conn, config, job)
+
+    def stops_then_fails(conn, config, preparation):
+        flow.end(conn, preparation, "stopped", "Stopped by you.")
+        raise ValueError("after the stop")
+
+    assert runner._safely(conn, config, stopped, stops_then_fails) == []
+    assert one(conn, "SELECT status, problem FROM preparations WHERE id = ?", stopped) == ("stopped", "Stopped by you.")
+
+
 def test_a_stopped_version_sends_nothing_more_until_you_continue(conn, data_dir, job, models, fake_keychain):
     calls, scripted = models
     fake_keychain.store[(SERVICE, "openai")] = "fake-key"
