@@ -810,3 +810,10 @@ def test_a_yes_or_no_question_is_never_answered_with_a_fact(label, choices):
     assert said(line(field(label, "single" if choices else "text", True, choices=choices), answers)) == (
         "decide", "unknown", "",
     )  # fmt: skip
+
+
+def test_a_place_picked_from_the_sites_list_is_left_for_you_and_a_plain_text_one_is_filled():
+    picked = line(field("Location", "location", True, key="location", part="standard"))
+    assert (picked.status, picked.value, picked.note) == ("left", "", match.PICK_PLACE)
+    typed = line(field("Location", "text", True, key="location", part="standard"))
+    assert (typed.status, typed.source) == ("fill", "Questionnaire: Contact")

@@ -65,6 +65,7 @@ NO_PDF = {
     "resume": "No resume PDF yet: run Prepare",
     "cover_letter": "No cover letter PDF yet: press Write cover letter",
 }
+PICK_PLACE = "pick this place from the site's list yourself"
 TWO_BOXES = "more than one box could take your {}: attach it yourself"
 LINKS = {  # a text box asked for one of your links, by its whole cleaned label
     "linkedin": re.compile(r"linkedin(?: profile| url| profile url)?"),
@@ -342,6 +343,8 @@ class _Matcher:
         if field.key == "comments":  # Lever's "Additional information": yours to write, or leave
             return Line(field, "empty")
         if field.key in ("location", "city") and field.kind in ("text", "location") and not field.choices:
+            if field.kind == "location":  # a place the site's own list must offer: the plugin leaves it too
+                return Line(field, "left", note=PICK_PLACE)
             return self._fill(field, place(self._section("contact")), "contact")
         if field.key in KEYS:
             return self._fill(field, self._answer(*KEYS[field.key]), KEYS[field.key][0])

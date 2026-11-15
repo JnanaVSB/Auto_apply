@@ -276,7 +276,7 @@ ROWS = [
        help="Messages will only be sent regarding your candidacy with Stripe."), *CONSENT),
     (text("If located in the US, in what city and state do you reside?", company="Stripe"), *OURS),
     (q("Location", "location", key="location", part="location", company="Stripe"),
-     ORDINARY, "fill", "Tempe, AZ, United States", ""),
+     ORDINARY, "left", "", ""),
     (q("VeteranStatus", key="veteran_status", part="eeo", required=False, company="Stripe",
        choices=("I don't wish to answer", "I am not a protected veteran")),
      LEGAL, "fill", "I don't wish to answer", ""),

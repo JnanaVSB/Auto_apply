@@ -262,7 +262,7 @@ def test_a_plain_legal_label_keeps_its_ordinary_punctuation():
 @pytest.mark.parametrize(
     ("field", "status"),
     [
-        (Field("location", "Current location", "location", True, "location"), "fill"),
+        (Field("location", "Current location", "location", True, "location"), "left"),  # the site's list picks it
         (Field("location", "Where is your spouse based?", "text", True, "location"), "fill"),  # the site's own key
         (Field("question_9", "Where were you born?", "location", True, "location"), "decide"),
         (
