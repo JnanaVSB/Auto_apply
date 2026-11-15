@@ -493,6 +493,20 @@ def collect(conn: sqlcipher3.Connection, config: Config, fetcher: Fetcher, out: 
     run.summary()
 
 
+# The job a link was saved as: its board posting (or the typed link, for another site), else a job saved earlier with
+# that link. The saved address can differ from the typed one (the board's own link, or a job matched by its details).
+SAVED_JOB = """SELECT coalesce((SELECT job_id FROM job_sources WHERE source = ? AND source_job_id = ?),
+    (SELECT id FROM jobs WHERE apply_url = ?))"""
+
+
+def saved_job(conn: sqlcipher3.Connection, link: str) -> int | None:
+    """The id of the saved job this link belongs to, or None."""
+    link = link.strip()
+    posting = posting_of(link)
+    source = (f"{posting[0]}:{posting[1]}", posting[2]) if posting else ("manual", link)
+    return conn.execute(SAVED_JOB, (*source, jobs.clean_url(link))).fetchone()[0]
+
+
 def add(
     conn: sqlcipher3.Connection,
     fetcher: Fetcher,

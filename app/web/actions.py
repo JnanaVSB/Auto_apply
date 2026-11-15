@@ -24,7 +24,6 @@ from app.keychain import KeychainError
 from app.sources import BOARD_NAME, SourceError, closed_site, greenhouse
 from app.sources.boards import BOARDS
 from app.sources.feeds import FEEDS
-from app.web import queries
 
 LEGAL_ENDINGS = {"inc", "llc", "ltd", "corp", "corporation", "co", "company"}
 MAX_NAME = 100
@@ -100,7 +99,7 @@ def add_job(
     try:
         with ADDING, closing(db.connect(data_dir)) as conn:
             message = collect.add(conn, fetcher, link, details=(company, title), text=text)
-            job_id = queries.job_id_by_link(conn, link)
+            job_id = collect.saved_job(conn, link)
             if job_id and closed_site(link) and not conn.execute(HAS_TEXT, (job_id,)).fetchone():
                 message = f"{message}. {NEEDS_TEXT}"
             return message, job_id

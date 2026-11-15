@@ -431,12 +431,6 @@ def _board_state(stopped: str | None, retired: str | None, read: str | None) -> 
     return f"last read {read[:10]}" if read else ""
 
 
-def job_id_by_link(conn: sqlcipher3.Connection, link: str) -> int | None:
-    """The saved job with this link, cleaned the way saving cleans it."""
-    row = conn.execute("SELECT id FROM jobs WHERE apply_url = ?", (jobs.clean_url(link),)).fetchone()
-    return row[0] if row else None
-
-
 BOARD_SHOWS = {  # the Boards page's choices: which boards to list
     "all": "1",
     "active": f"stopped_on IS NULL AND retired_on IS NULL AND NOT ({DISCOVERED})",

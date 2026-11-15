@@ -257,8 +257,16 @@ def test_add_page_opens(client):
 def test_job_link_lookup_cleans_the_link_like_saving(conn):
     with conn:
         job_id = add_job(conn, "ML Intern", apply_url=ACME_JOB)
-    assert actions.queries.job_id_by_link(conn, f" {ACME_JOB}?gh_src=x ") == job_id
-    assert actions.queries.job_id_by_link(conn, "https://other.example/1") is None
+    assert collect.saved_job(conn, f" {ACME_JOB}?gh_src=x ") == job_id
+    assert collect.saved_job(conn, "https://other.example/1") is None
+
+
+def test_a_link_whose_job_joined_another_address_still_finds_it(conn):
+    with conn:
+        job_id = add_job(conn, "ML Intern", apply_url="https://careers.example/ml")  # saved under another address
+        conn.execute("INSERT INTO job_sources (job_id, source, source_job_id, listed) VALUES (?, ?, ?, 1)",
+                     (job_id, "greenhouse:acme", "4001"))  # fmt: skip
+    assert collect.saved_job(conn, "https://boards.greenhouse.io/acme/jobs/4001") == job_id
 
 
 def test_add_actions_open_their_own_connection(data_dir, monkeypatch):

@@ -7,9 +7,8 @@ from urllib.parse import urlsplit
 
 import sqlcipher3
 
-from app import collect, jobs
+from app import collect
 from app.fetch import Fetcher
-from app.sources import posting_of
 
 STAGES = {  # board order
     "ready": "Ready",
@@ -48,10 +47,6 @@ MOVE = """INSERT INTO tracker (job_id, stage, round, applied_on, changed_on)
         applied_on = iif(excluded.stage = 'ready', NULL, coalesce(tracker.applied_on, excluded.applied_on)),
         changed_on = excluded.changed_on
     WHERE tracker.stage = :expected"""
-# The job a link was saved as: its board posting (or the typed link, for another site), else a job saved earlier with
-# that link. The saved address can differ from the typed one (the board's own link, or a job matched by its details).
-FIND = """SELECT coalesce((SELECT job_id FROM job_sources WHERE source = ? AND source_job_id = ?),
-    (SELECT id FROM jobs WHERE apply_url = ?))"""
 ADD_MOVE = """INSERT INTO tracker_moves (job_id, from_stage, to_stage, round, moved_by, moved_on)
     VALUES (?, ?, ?, ?, ?, ?)"""
 
@@ -94,13 +89,10 @@ def add_application(
     if not date_allowed(applied_on, today):
         raise ValueError(BAD_DATE)
     link = link.strip()
-    posting = posting_of(link)
-    source = (f"{posting[0]}:{posting[1]}", posting[2]) if posting else ("manual", link)
-    found = (*source, jobs.clean_url(link))
-    job_id = conn.execute(FIND, found).fetchone()[0]
+    job_id = collect.saved_job(conn, link)
     if job_id is None:  # saved first; a job already saved needs no board, even if its posting is gone
         collect.add(conn, fetcher, link, details=(company, role))  # CollectError if it can't be saved
-        job_id = conn.execute(FIND, found).fetchone()[0]
+        job_id = collect.saved_job(conn, link)
     now_in = stage(conn, job_id)
     if now_in not in (None, "ready"):
         return f"Already on the Tracker, in {STAGES[now_in]}; not changed.", job_id
