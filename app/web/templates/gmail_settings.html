@@ -16,12 +16,16 @@
 
 <h2>Your Google client</h2>
 <p>{{ "Saved in this computer's keychain." if has_client else "Not saved yet." }}</p>
+{% if remote %}
+<p>Save your Google client on the laptop.</p>
+{% else %}
 <form method="post" action="/settings/gmail/client" class="stacked">
   {{ csrf_field() }}
   <label>Client ID <input name="client_id" maxlength="200" autocomplete="off" spellcheck="false"></label>
   <label>Client secret <input name="client_secret" type="password" maxlength="200" autocomplete="off"></label>
   <p><button type="submit">Save client</button></p>
 </form>
+{% endif %}
 
 <h2>Connection</h2>
 {% if connected %}

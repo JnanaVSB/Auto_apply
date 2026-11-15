@@ -20,6 +20,7 @@ from app.web import actions, security
 
 PAGE = "/settings/writer"
 ON_THE_LAPTOP = "Change your keys on the laptop."
+ADDRESS_ON_THE_LAPTOP = "Change the address of a service that uses a key on the laptop."
 KEYS = {"anthropic": "Anthropic", "openai": "OpenAI", "own-address": "Your own address"}  # keychain name: shown name
 KEY = re.compile(r"[\x21-\x7e]{1,500}")  # a key as services give them: visible characters, no spaces
 NUMBER = re.compile(r"[0-9]{1,5}(\.[0-9]{1,6})?")  # a price or a limit; anything else is kept, so the check names it
@@ -48,6 +49,8 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             return page(request, "writer_settings.html", file_problem=str(error))
         member = _member(request, config)
         role, problem = _role(form, _role_of(config, member), await run_in_threadpool(ollama.installed, OLLAMA))
+        if not problem and request.state.remote and _moves_a_key(form, role, _role_of(config, member)):
+            problem = ADDRESS_ON_THE_LAPTOP  # the key would go to a host it was not saved for: nothing is saved
         problem = problem or actions.update_settings(lambda old: old | {"ai": _with(old.get("ai") or {}, member, role)})
         if problem:
             return await _view(request, page, problem=problem, typed=form)
@@ -98,6 +101,23 @@ def _member(request: Request, config: Config) -> str:
     if member not in ("writer", *config.ai.members):
         raise HTTPException(404)
     return member
+
+
+def _moves_a_key(form: dict[str, str], role: dict, current: AIRole | None) -> bool:
+    """Whether this save points your own address, with a key used now or saved before, at any host but the saved one.
+    Decided by the form's kind, so no address (OpenAI's too) can be typed to receive the own-address key."""
+    if form.get("kind") != "own":
+        return False
+    saved = current is not None and current.own
+    uses_key = bool(role.get("key_name")) or bool(saved and current.key_name)
+    return uses_key and _host_of(role["address"]) != (_host_of(current.address) if saved else None)
+
+
+def _host_of(address: str) -> str | None:
+    try:
+        return urlsplit(address).hostname
+    except ValueError:
+        return None
 
 
 def _role_of(config: Config, member: str) -> AIRole | None:

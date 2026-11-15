@@ -38,6 +38,7 @@ DONE = {  # ?done=…: fixed words only
         "security page."
     ),
 }
+CLIENT_ON_THE_LAPTOP = "Save your Google client on the laptop."
 ON_THE_LAPTOP = "Connect Gmail on the laptop: Google sends you back to the laptop's own address."
 STALE = "This sign-in is no longer valid (used, replaced or older than 10 minutes); press Connect again."
 CONNECTED = "UPDATE gmail_sync SET connected_on = ? WHERE id = 1"
@@ -54,6 +55,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
 
     @app.post(PAGE + "/client")
     async def save_client(request: Request) -> Response:
+        security.laptop_only(request, CLIENT_ON_THE_LAPTOP)
         client_id, client_secret = request.state.form.get("client_id", ""), request.state.form.get("client_secret", "")
         if not (VISIBLE.fullmatch(client_id) and client_id.endswith(".apps.googleusercontent.com")):
             return await _view(request, page, 400, problem="The client ID ends with .apps.googleusercontent.com.")

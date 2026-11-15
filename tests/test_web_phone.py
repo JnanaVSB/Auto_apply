@@ -664,6 +664,89 @@ def test_the_writer_keys_are_refused_on_the_phone_but_the_page_is_shown(phone, d
     assert get_secret("openai") == "fake-key-1234"  # neither changed nor removed
 
 
+SAVED_OWN = "      service: openai-compatible\n      model: my-model\n      address: https://a.example/v1\n"
+
+
+def writer_config(tmp_path, data_dir, monkeypatch, key=True, member="writer"):
+    """A settings file whose Writer (or other member) uses your own address a.example, with or without a key."""
+    role = SAVED_OWN + ("      key_name: own-address\n" if key else "")
+    (tmp_path / "config.yaml").write_text(f"data_dir: {data_dir}\nai:\n  {member}:\n{role}", encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.yaml")
+    monkeypatch.setattr(writer_settings.ollama, "installed", lambda *args: [])
+    return tmp_path / "config.yaml"
+
+
+def own_form(session, address, model="my-model", **more):
+    return {"kind": "own", "model": model, "address": address, "confirm": "on", "csrf_token": session.csrf} | more
+
+
+def saved_writer(path):
+    return load_config(path).ai.writer
+
+
+@pytest.mark.parametrize("member", ["writer", "truth"])
+@pytest.mark.parametrize("address", ["https://b.example/v1", "https://api.openai.com/v1"])
+def test_the_phone_cannot_point_a_saved_key_at_another_host(phone, tmp_path, data_dir, monkeypatch, address, member):
+    path = writer_config(tmp_path, data_dir, monkeypatch, key=True, member=member)
+    cookie, session = phone_login(phone)
+    url = writer_settings.PAGE + ("" if member == "writer" else f"?member={member}")
+    response = phone.post(url, data=own_form(session, address, needs_key="on"), headers=cookie | ORIGIN)
+    assert response.status_code == 200 and writer_settings.ADDRESS_ON_THE_LAPTOP in words(response)
+    after = load_config(path).ai
+    assert (after.writer if member == "writer" else after.members[member]).address == "https://a.example/v1"
+
+
+def test_the_phone_cannot_tick_a_key_for_another_host_either_when_the_saved_address_had_none(
+    phone, tmp_path, data_dir, monkeypatch
+):
+    path = writer_config(tmp_path, data_dir, monkeypatch, key=False)
+    cookie, session = phone_login(phone)
+    refused = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1", needs_key="on"),
+                         headers=cookie | ORIGIN)  # fmt: skip
+    assert (
+        writer_settings.ADDRESS_ON_THE_LAPTOP in words(refused) and saved_writer(path).address == "https://a.example/v1"
+    )
+    allowed = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1"),
+                         headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
+    assert allowed.status_code == 303 and saved_writer(path).address == "https://b.example/v1"  # no key anywhere
+
+
+def test_the_phone_may_still_change_the_model_and_test_an_address_that_keeps_its_host(
+    phone, tmp_path, data_dir, monkeypatch
+):
+    path = writer_config(tmp_path, data_dir, monkeypatch, key=True)
+    monkeypatch.setattr(writer_settings.llm, "check", lambda role: (True, "It works."))
+    cookie, session = phone_login(phone)
+    same_host = own_form(session, "https://a.example/v2", model="other-model", needs_key="on")
+    saved = phone.post(writer_settings.PAGE, data=same_host, headers=cookie | ORIGIN, follow_redirects=False)
+    assert saved.status_code == 303 and saved_writer(path).model == "other-model"
+    tested = phone.post(writer_settings.PAGE + "/test", data={"csrf_token": session.csrf}, headers=cookie | ORIGIN)
+    assert tested.status_code == 200 and "It works." in words(tested)
+
+
+def test_the_laptop_still_moves_a_key_to_another_host(laptop, tmp_path, data_dir, monkeypatch):
+    path = writer_config(tmp_path, data_dir, monkeypatch, key=True)
+    log_in(laptop)
+    form = own_form(SimpleNamespace(csrf=csrf(laptop)), "https://b.example/v1", needs_key="on")
+    assert laptop.post(writer_settings.PAGE, data=form, follow_redirects=False).status_code == 303
+    assert saved_writer(path).address == "https://b.example/v1"
+
+
+def test_the_google_client_is_saved_on_the_laptop_only_and_the_phone_sees_the_state(phone, laptop):
+    cookie, session = phone_login(phone)
+    form = {"client_id": "x.apps.googleusercontent.com", "client_secret": "fake-secret", "csrf_token": session.csrf}
+    response = phone.post(gmail_settings.PAGE + "/client", data=form, headers=cookie | ORIGIN, follow_redirects=False)
+    assert (response.status_code, gmail_settings.CLIENT_ON_THE_LAPTOP in words(response)) == (403, True)
+    assert get_secret(CLIENT_ID) is None
+    page = phone.get(gmail_settings.PAGE, headers=cookie)
+    assert page.status_code == 200 and gmail_settings.CLIENT_ON_THE_LAPTOP in words(page)
+    assert 'name="client_secret"' not in page.text and "Not saved yet." in words(page)
+    log_in(laptop)
+    assert laptop.post(gmail_settings.PAGE + "/client", data=form | {"csrf_token": csrf(laptop)},
+                       follow_redirects=False).status_code == 303  # fmt: skip
+    assert get_secret(CLIENT_ID) == "x.apps.googleusercontent.com"
+
+
 def test_the_scoring_key_is_refused_on_the_phone_but_the_page_works(phone, data_dir, tmp_path, monkeypatch):
     (tmp_path / "config.yaml").write_text(f"data_dir: {data_dir}\n", encoding="utf-8")
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.yaml")  # the page shows the scoring model
@@ -727,9 +810,9 @@ def test_gmail_settings_on_the_phone_say_where_to_connect_and_keep_the_rest(phon
         "/settings/gmail/sync",
         "/settings/gmail/disconnect",
         "/settings/gmail/period",
-        "/settings/gmail/client",
     ):
         assert f'action="{form}"' in page.text
+    assert 'action="/settings/gmail/client"' not in page.text  # the Google client is saved on the laptop only
     data = {"csrf_token": session.csrf}
     assert (
         phone.post("/settings/gmail/sync", data=data, headers=cookie | ORIGIN, follow_redirects=False).status_code
