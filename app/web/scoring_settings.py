@@ -41,8 +41,10 @@ SAVED = {
 }
 OLD_KEY = {  # what became of the key of the address you moved away from
     "removed": "The key for the old address was removed from this computer.",
-    "failed": "The key for the old address could not be removed from this computer's keychain.",
-    "laptop": "The key for the old address was not removed: remove it on the laptop.",
+    "failed": "The key for the old address could not be removed and is still in this computer's keychain. To remove "
+    "it: on the laptop, save the old address again, then save the new one.",
+    "laptop": "The key for the old address is still in the laptop's keychain. To remove it: on the laptop, save the "
+    "old address again, then save the new one.",
 }
 OWN_FIELDS = ("address", "model", "needs_key", "price_input", "price_output")
 UNTICKED = "Not saved: tick the box to confirm that your resume (contact details hidden) and job ads go to {}."
@@ -60,8 +62,9 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
 
     @app.post(f"{PAGE}/own")
     async def score_through_own_address(request: Request) -> Response:
-        old = _keyed_host()
-        return _forget_old_key(request, old, await _cloud(request, page, *_own(request.state.form), "own"))
+        old, (role, problem) = _keyed_host(), _own(request.state.form)  # the old host, read before the save
+        response = await _cloud(request, page, role, problem, "own")
+        return _forget_old_key(request.state.remote, old, _host(role["address"]), response)
 
     @app.post(f"{PAGE}/paid")
     async def score_through_openai_or_anthropic(request: Request) -> Response:
@@ -160,22 +163,19 @@ def key_name(host: str) -> str:
     return f"own-scoring-{hashlib.sha256(host.encode()).hexdigest()[:16]}"
 
 
-def _forget_old_key(request: Request, old: str, response: Response) -> Response:
-    """After your own address was saved: the key of the old host, when the host really changed, goes from the
-    keychain and the page says what became of it. The save stands whatever happens to the key."""
-    new = _host(request.state.form.get("address", "").strip())
-    if response.status_code != 303 or not old or old == new:  # not saved, no key to leave behind, or the same host
+def _forget_old_key(remote: bool, old: str, new: str, response: Response) -> Response:
+    """After your own address was saved: when the host really changed and a key was saved for the old one, it goes
+    from the keychain (on the laptop only) and the page says what became of it. The save stands whatever happens."""
+    if response.status_code != 303 or not old or old == new:  # not saved, no old key to leave behind, or the same host
         return response
     outcome = ""
-    if request.state.remote:  # the keychain is changed on the laptop only
-        outcome = "&old_key=laptop"
-    else:
-        try:
-            if get_secret(name := key_name(old)) is not None:  # a key never pasted needs no line
+    try:
+        if get_secret(name := key_name(old)) is not None:  # a key never pasted needs no line
+            if not remote:
                 delete_secret(name)  # only the old host's own key, once the new address is saved
-                outcome = "&old_key=removed"
-        except KeychainError:  # the page says so, never the key's name
-            outcome = "&old_key=failed"
+            outcome = "&old_key=laptop" if remote else "&old_key=removed"
+    except KeychainError:  # the page says so, never the key's name
+        outcome = "&old_key=failed"
     return RedirectResponse(f"{PAGE}?saved=own{outcome}", 303)
 
 

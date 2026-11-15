@@ -1,7 +1,6 @@
 """Settings → Scoring model, on a temporary settings file and the fake keychain (never the real ones)."""
 
 from html import unescape
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -301,7 +300,7 @@ def test_moving_to_another_host_removes_only_the_old_hosts_key_and_says_so(clien
     assert "The key for the old address was removed from this computer." in text
     assert (SERVICE, OLD_NAME) not in keyed.store and keyed.store[(SERVICE, NEW_NAME)] == "fake-other-key"
     assert FAKE_KEY not in text and OLD_NAME not in text
-    assert "old_key" not in client.get(PAGE).text  # a plain reload says nothing more
+    assert "old address" not in client.get(PAGE).text  # a plain reload says nothing more
 
 
 @pytest.mark.parametrize("change", [{"model": "other-model"}, {"address": "https://scoring.example.net/v2"}])
@@ -321,7 +320,7 @@ def test_a_key_never_pasted_says_nothing_about_the_old_key(client, fake_keychain
     assert "Saved: jobs are scored through your own address." in text and "old address" not in text
 
 
-def test_an_old_address_without_a_key_deletes_nothing(client, fake_keychain, monkeypatch):
+def test_an_old_address_without_a_key_deletes_nothing(client, fake_keychain):
     post(client, PAGE + "/own", **OWN, confirm="on")
     fake_keychain.store[(SERVICE, OLD_NAME)] = FAKE_KEY  # not this save's business: it said no key
     post(client, PAGE + "/own", **MOVED, confirm="on")
@@ -346,15 +345,41 @@ def test_a_keychain_that_fails_leaves_the_save_and_says_the_key_stayed_without_n
         raise KeyringLocked(f"locked while handling {FAKE_KEY}")
 
     monkeypatch.setattr(keyed, "get_password" if trouble == "read" else "delete_password", locked)
-    text = post(client, PAGE + "/own", **MOVED, confirm="on").text
+    text = unescape(post(client, PAGE + "/own", **MOVED, confirm="on").text)
     assert "Saved: jobs are scored through your own address." in text
-    assert "The key for the old address could not be removed from this computer" in text
+    assert "The key for the old address could not be removed and is still in this computer's keychain." in text
+    assert "save the old address again, then save the new one." in text
     assert scoring(settings_file)[0].address == MOVED["address"]
     assert FAKE_KEY not in text and "scoring.example.net" not in text and OLD_NAME not in text
 
 
-def test_from_the_phone_the_old_key_stays_and_the_page_says_to_remove_it_on_the_laptop(keyed):
-    request = SimpleNamespace(state=SimpleNamespace(remote=True, form=MOVED))
-    response = scoring_settings._forget_old_key(request, "scoring.example.net", RedirectResponse(PAGE, 303))
+def test_the_way_the_page_gives_to_remove_a_key_that_stayed_really_works(client, settings_file, keyed, monkeypatch):
+    with monkeypatch.context() as broken:
+        broken.setattr(keyed, "delete_password", lambda *args: (_ for _ in ()).throw(KeyringLocked("locked")))
+        assert "still in this computer's keychain" in unescape(post(client, PAGE + "/own", **MOVED, confirm="on").text)
+    assert keyed.store[(SERVICE, OLD_NAME)] == FAKE_KEY
+    post(client, PAGE + "/own", **OWN, needs_key="on", confirm="on")  # on the laptop: the old address again
+    text = post(client, PAGE + "/own", **MOVED, confirm="on").text  # then the new one
+    assert (SERVICE, OLD_NAME) not in keyed.store and "was removed from this computer." in text
+
+
+def forget(remote, response=None):
+    return scoring_settings._forget_old_key(
+        remote, "scoring.example.net", "moved.example.net", response or RedirectResponse(PAGE, 303)
+    )
+
+
+def test_from_the_phone_the_old_key_stays_and_the_page_says_how_to_remove_it(keyed):
+    response = forget(True)
     assert response.headers["location"] == f"{PAGE}?saved=own&old_key=laptop"
     assert keyed.store[(SERVICE, OLD_NAME)] == FAKE_KEY
+    assert (
+        "still in the laptop's keychain. To remove it: on the laptop, save the old address again"
+        in (scoring_settings.OLD_KEY["laptop"])
+    )
+
+
+def test_from_the_phone_no_old_key_means_no_line_and_a_keychain_that_cannot_be_read_is_said(fake_keychain, monkeypatch):
+    assert forget(True).headers["location"] == f"{PAGE}?saved=own"  # nothing saved for the old host
+    monkeypatch.setattr(fake_keychain, "get_password", lambda *args: (_ for _ in ()).throw(KeyringLocked("locked")))
+    assert forget(True).headers["location"] == f"{PAGE}?saved=own&old_key=failed"
