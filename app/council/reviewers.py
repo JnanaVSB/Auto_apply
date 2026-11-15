@@ -6,6 +6,7 @@ added), the job ad, all your entries in their original wording, the draft, the a
 update with the Writer's replies, and your own words if you asked for changes; every part wrapped as data, your details
 hidden. Their answers are checked here before anything is saved. Users see a tile as an "entry"."""
 
+import difflib
 import json
 import re
 from pathlib import Path
@@ -90,6 +91,7 @@ ANSWER_LIMIT, TIMEOUT_SECONDS = 4096, 600  # a review is short; the local model 
 MOST, MAX_TEXT, MAX_VOTES, MIN_QUOTE = 8, 1000, 40, 10  # objections; characters (against a broken answer); votes
 WHERE = re.compile(r"(?:([EP])([1-9][0-9]{0,2})(?:\.([1-9][0-9]{0,2}))?)?")  # E3.2, E3, P2 or nothing
 FIELDS = ("problem", "fix", "quote")
+COPY_RATIO, COPY_LENGTH = 0.9, 400  # how alike a copy must be; characters compared
 
 
 class NoInstructions(Exception):  # noqa: N818
@@ -195,12 +197,14 @@ def checked(text: str, member: str, where: Places, previous: dict[str, dict | No
     own = (
         [] if not previous or previous.get(member) is None else [item["id"] for item in previous[member]["objections"]]
     )
-    numbered, slips = _numbered(objections, member, own, where)
-    if (found["verdict"] == "approve") == any(item["severity"] == "must" for item in numbered):
+    numbered, slips, copied = _numbered(objections, member, own, where, previous)
+    must = any(item["severity"] == "must" for item in numbered)
+    if (found["verdict"] == "approve") == (must or any(item["severity"] == "must" for item in copied)):
         raise BadAnswer('"verdict" is "approve" exactly when there is no "must" objection')
     return {
-        "verdict": found["verdict"], "objections": numbered, "votes": _votes(votes, member, previous),
-        "summary": _plain(found["summary"], '"summary"'), "renumbered": slips,
+        "verdict": "object" if must else "approve",  # worked out again, once the copies have become votes
+        "objections": numbered, "votes": _votes(votes, member, previous, copied),
+        "summary": _plain(found["summary"], '"summary"'), "renumbered": slips, "copied": copied,
     }  # fmt: skip
 
 
@@ -242,30 +246,44 @@ def _stand(answer: dict | None) -> tuple | None:
     ]
 
 
-def _numbered(objections: list, member: str, own: list[str], where: Places) -> tuple[list[dict], list[dict]]:
+def _numbered(
+    objections: list, member: str, own: list[str], where: Places, previous: dict[str, dict | None] | None
+) -> tuple[list[dict], list[dict], list[dict]]:
     """Each objection checked; kept ones keep their number, new ones get the next: TC-1, TC-2, ... A number that is
     not the member's own (or its own twice) makes a new one too, and the slip is kept so you can see how often it
-    happens (owner)."""
-    found, kept, slips, last = [], set(), [], max((int(number.rsplit("-", 1)[1]) for number in own), default=0)
+    happens (owner). A new one that copies another member's objection from the last turn is not listed: it is kept in
+    `copied` (to become an agree vote), unless it is a Truth checker's "must" whose quote passes."""
+    others = _others(member, previous)
+    found, kept, slips, copied = [], set(), [], []
+    last = max((int(number.rsplit("-", 1)[1]) for number in own), default=0)
     for count, item in enumerate(objections, 1):
         if not isinstance(item, dict) or set(item) != {"id", *("where", "severity"), *FIELDS}:
             raise BadAnswer(f'objection {count} must have exactly the fields "id", "where", "severity", "problem", '
                             '"fix" and "quote"')  # fmt: skip
         number = item["id"]
-        if not isinstance(number, str) or number not in own or number in kept:  # "", or another's: a new one
+        fresh = not isinstance(number, str) or number not in own or number in kept  # "", or another's: a new one
+        if item["severity"] not in ("must", "should"):
+            raise BadAnswer(f'objection {count}: "severity" must be "must" or "should"')
+        texts = {field: _plain(item[field], f'objection {count}\'s "{field}"') for field in FIELDS}
+        place = _place(item["where"], where, count)
+        truth_must = member == "truth" and item["severity"] == "must"
+        if (
+            fresh
+            and (twin := _copy_of(texts, others))
+            and not (truth_must and _passes(texts["quote"], place, where, count))
+        ):
+            copied.append({"of": twin, "severity": item["severity"]})
+            continue
+        if fresh:
             last += 1
             if number != "":
                 slips.append({"wrote": str(number)[:20], "now": f"{prefix(member)}-{last}"})
             number = f"{prefix(member)}-{last}"
         kept.add(number)
-        if item["severity"] not in ("must", "should"):
-            raise BadAnswer(f'objection {count}: "severity" must be "must" or "should"')
-        texts = {field: _plain(item[field], f'objection {count}\'s "{field}"') for field in FIELDS}
-        place = _place(item["where"], where, count)
-        if member == "truth" and item["severity"] == "must":
+        if truth_must:
             _quoted(texts["quote"], place, where, count)
         found.append({"id": number, "where": place, "severity": item["severity"], **texts})
-    return found, slips
+    return found, slips, copied
 
 
 def _place(text: object, where: Places, count: int) -> str:
@@ -294,10 +312,50 @@ def _quoted(quote: str, place: str, where: Places, count: int) -> None:
                         f"copied exactly from {label or 'the entries'}")  # fmt: skip
 
 
-def _votes(votes: list, member: str, previous: dict[str, dict | None] | None) -> list[dict]:
-    """A discussion turn's votes on the other members' objections from the last turn; none in a first review."""
-    others = {item["id"] for other, answer in (previous or {}).items() if other != member and answer
-              for item in answer["objections"]}  # fmt: skip
+def _others(member: str, previous: dict[str, dict | None] | None) -> list[dict]:
+    """The other members' objections from the last turn (none in a first review)."""
+    return [item for other, answer in (previous or {}).items() if other != member and answer
+            for item in answer["objections"]]  # fmt: skip
+
+
+def _passes(quote: str, place: str, where: Places, count: int) -> bool:
+    """Whether a Truth checker's quote passes the same check as _quoted."""
+    try:
+        _quoted(quote, place, where, count)
+    except BadAnswer:
+        return False
+    return True
+
+
+def _alike(text: str) -> str:
+    """Lower case, with every run of spaces, punctuation and symbols made one space."""
+    return " ".join(re.sub(r"[\W_]+", " ", text.lower()).split())
+
+
+def _copy_of(texts: dict[str, str], others: list[dict]) -> str | None:
+    """The number of another member's objection that this one copies: the same problem and fix once case, spaces and
+    punctuation are ignored, or both at least COPY_RATIO alike (difflib). None, if a text is empty."""
+    mine = [_alike(texts["problem"]), _alike(texts["fix"])]
+    if not all(mine):
+        return None
+    for item in others:
+        theirs = [_alike(item["problem"]), _alike(item["fix"])]
+        if mine == theirs or all(_near(first, second) for first, second in zip(mine, theirs, strict=True)):
+            return item["id"]
+    return None
+
+
+def _near(first: str, second: str) -> bool:
+    """Whether two texts (their first COPY_LENGTH characters) are at least COPY_RATIO alike; the cheap upper bounds
+    come first, so long text stays fast."""
+    match = difflib.SequenceMatcher(None, first[:COPY_LENGTH], second[:COPY_LENGTH], autojunk=False)
+    return match.real_quick_ratio() >= COPY_RATIO and match.quick_ratio() >= COPY_RATIO and match.ratio() >= COPY_RATIO
+
+
+def _votes(votes: list, member: str, previous: dict[str, dict | None] | None, copied: list[dict]) -> list[dict]:
+    """A discussion turn's votes on the other members' objections from the last turn; none in a first review. A copy
+    is an agree vote, unless the member already voted on that objection."""
+    others = {item["id"] for item in _others(member, previous)}
     found, seen = [], set()
     if len(votes) > MAX_VOTES:
         raise BadAnswer("far too many votes")
@@ -311,6 +369,10 @@ def _votes(votes: list, member: str, previous: dict[str, dict | None] | None) ->
         found.append(
             {"objection": vote["objection"], "agree": vote["agree"], "why": _plain(vote["why"], f"vote {count}")}
         )
+    for copy in copied:
+        if copy["of"] not in seen:
+            seen.add(copy["of"])
+            found.append({"objection": copy["of"], "agree": True, "why": "copied"})
     return found
 
 

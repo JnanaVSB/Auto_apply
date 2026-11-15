@@ -83,7 +83,7 @@ def test_a_letter_is_shown_by_paragraph(shield):
 def test_a_good_review_is_numbered_by_the_app():
     found = checked(review({"severity": "should", "quote": ""}, {"where": "", "problem": "Too  long.\n"}))
     assert found == {
-        "verdict": "object", "summary": "Fine.", "votes": [], "renumbered": [], "objections": [
+        "verdict": "object", "summary": "Fine.", "votes": [], "renumbered": [], "copied": [], "objections": [
             {"id": "TC-1", "where": "E2.1", "severity": "should", "problem": "Says 95%.", "fix": "Say 90%.",
              "quote": ""},
             {"id": "TC-2", "where": "", "severity": "must", "problem": "Too long.", "fix": "Say 90%.", "quote": QUOTE},
@@ -153,7 +153,11 @@ def test_a_letters_objections_point_at_paragraphs_or_entries():
 
 def previous_turn():
     first = checked(review({"severity": "should", "quote": ""}, {}))  # TC-1 should, TC-2 must
-    return {"truth": first, "hiring": checked(review({"quote": ""}), member="hiring"), "ats": None}
+    return {
+        "truth": first,
+        "hiring": checked(review({"quote": "", "problem": "Too vague.", "fix": "Be specific."}), member="hiring"),
+        "ats": None,
+    }
 
 
 def test_a_discussion_turn_shows_everyone_and_keeps_numbers(shield):
@@ -253,3 +257,79 @@ def test_your_details_are_hidden_in_the_draft_and_in_other_models_words(shield):
     before["hiring"]["objections"][0]["problem"] = "Alex Example (alex@example.com) is named."
     _, user = reviewers.request("truth", "Check.", False, seen, before, NAMES, shield)
     assert "problem: [my name] ([my email]) is named." in user and "alex@example.com" not in user
+
+
+VAGUE = {"problem": "Too  vague!", "fix": "be specific"}  # HM-1's words, with other capitals, spaces and marks
+HM_1 = {
+    "copied": [{"of": "HM-1", "severity": "should"}],
+    "votes": [{"objection": "HM-1", "agree": True, "why": "copied"}],
+}
+
+
+def test_a_new_objection_that_copies_another_members_becomes_an_agree_vote():
+    found = checked(review({"severity": "should", "quote": "", **VAGUE}), "ats", previous_turn())
+    assert (found["objections"], found["verdict"], found["renumbered"]) == ([], "approve", [])
+    assert (found["copied"], found["votes"]) == (HM_1["copied"], HM_1["votes"])
+    assert reviewers._others("ats", None) == []  # a first review has nothing to copy
+
+
+def test_the_verdict_is_worked_out_again_after_the_copies_but_a_wrong_one_is_still_refused():
+    copy = review({"quote": "", **VAGUE})  # a "must" copy, and the verdict says "object"
+    found = checked(copy, "ats", previous_turn())
+    assert found["verdict"] == "approve" and found["copied"][0]["severity"] == "must" and found["objections"] == []
+    with pytest.raises(BadAnswer, match='"approve" exactly when'):
+        checked(review({"quote": "", **VAGUE}, verdict="approve"), "ats", previous_turn())
+    with pytest.raises(BadAnswer, match='"approve" exactly when'):  # no must at all, yet "object"
+        checked(review({"severity": "should", "quote": "", **VAGUE}, verdict="object"), "ats", previous_turn())
+
+
+def test_a_near_identical_copy_is_caught_and_a_different_one_is_not():
+    long, fix = "The robot arm result is stated far too vaguely for a reader to check it.", "Give the exact measure."
+    before = previous_turn() | {"hiring": checked(review({"problem": long, "fix": fix, "quote": ""}), member="hiring")}
+    near = {"severity": "should", "quote": "", "problem": long.replace("far too", "much too"), "fix": fix}
+    assert checked(review(near), "ats", before)["copied"] == [{"of": "HM-1", "severity": "should"}]
+    other = near | {"problem": "The skills list repeats a word from the job ad many times over and reads like filler."}
+    assert checked(review(other), "ats", before)["copied"] == []
+    assert checked(review(near | {"fix": "Remove the whole entry."}), "ats", before)["copied"] == []  # fix differs
+
+
+def test_a_truth_must_copy_with_a_passing_quote_stays_its_own_and_keeps_the_verdict():
+    found = checked(review(VAGUE), "truth", previous_turn())  # QUOTE is in the entries
+    assert [(item["id"], item["severity"]) for item in found["objections"]] == [("TC-3", "must")]
+    assert (found["verdict"], found["votes"], found["copied"]) == ("object", [], [])
+
+
+def test_a_truth_must_copy_with_a_failing_quote_is_converted_not_refused():
+    found = checked(review({"quote": "Not in your entries at all.", **VAGUE}), "truth", previous_turn())
+    assert (found["objections"], found["verdict"], found["votes"]) == ([], "approve", [
+        {"objection": "HM-1", "agree": True, "why": "copied"}])  # fmt: skip
+    assert found["copied"] == [{"of": "HM-1", "severity": "must"}]
+    with pytest.raises(BadAnswer, match="copied exactly"):  # not a copy: still refused for its quote
+        checked(review({"quote": "Not in your entries at all."}), "truth", previous_turn())
+
+
+def test_a_copy_never_makes_a_second_vote():
+    own = {"objection": "HM-1", "agree": False, "why": "No."}
+    found = checked(review({"severity": "should", "quote": "", **VAGUE}, votes=[own]), "ats", previous_turn())
+    assert found["votes"] == [own] and found["copied"] == HM_1["copied"]
+    twice = review({"severity": "should", "quote": "", **VAGUE}, {"severity": "should", "quote": "", **VAGUE})
+    found = checked(twice, "ats", previous_turn())
+    assert found["votes"] == HM_1["votes"] and len(found["copied"]) == 2
+
+
+def test_keeping_your_own_objection_by_number_is_never_a_copy():
+    found = checked(review({"id": "TC-2", **VAGUE}), "truth", previous_turn())
+    assert [(item["id"], item["problem"]) for item in found["objections"]] == [("TC-2", "Too vague!")]
+    assert found["copied"] == [] and found["votes"] == []
+
+
+def test_empty_symbol_only_and_odd_text_is_compared_safely_and_the_same_every_time():
+    before = previous_turn() | {"hiring": checked(review({"problem": "???", "fix": "!!!", "quote": ""}),
+                                                  member="hiring")}  # fmt: skip
+    for same in ({"problem": "???", "fix": "!!!"}, {"problem": "", "fix": ""}, {"problem": "x", "fix": ""}):
+        assert checked(review({"severity": "should", "quote": "", **same}), "ats", before)["copied"] == []
+    odd = {"problem": "字" * 1000, "fix": "Für über 1000 Zeichen " * 40, "quote": ""}
+    before = previous_turn() | {"hiring": checked(review(odd), member="hiring")}
+    first = checked(review(odd | {"severity": "should"}), "ats", before)
+    assert first == checked(review(odd | {"severity": "should"}), "ats", before)
+    assert first["copied"] == [{"of": "HM-1", "severity": "should"}]
