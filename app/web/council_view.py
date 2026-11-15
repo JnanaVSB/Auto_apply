@@ -137,9 +137,7 @@ async def rebuild(conn: sqlcipher3.Connection, preparation: int) -> None:
     config = load_config()
     try:
         job_id, kind, number = conn.execute(runs.VERSION, (preparation,)).fetchone()[:3]
-        stale = pdf.tailored(
-            config.data_dir, job_id, number, kind
-        )  # gone before the LaTeX is even made, which can fail
+        stale = pdf.tailored(config.data_dir, job_id, number, kind)  # gone before the LaTeX, which can fail
         stale.unlink(missing_ok=True)
         stale.with_suffix(".json").unlink(missing_ok=True)
         target, source, note = runs.pdf_source(conn, config, preparation)
