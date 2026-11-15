@@ -9,6 +9,7 @@ hidden. Their answers are checked here before anything is saved. Users see a til
 import difflib
 import json
 import re
+import unicodedata
 from pathlib import Path
 from typing import NamedTuple
 
@@ -92,6 +93,7 @@ MOST, MAX_TEXT, MAX_VOTES, MIN_QUOTE = 8, 1000, 40, 10  # objections; characters
 WHERE = re.compile(r"(?:([EP])([1-9][0-9]{0,2})(?:\.([1-9][0-9]{0,2}))?)?")  # E3.2, E3, P2 or nothing
 FIELDS = ("problem", "fix", "quote")
 COPY_RATIO, COPY_LENGTH = 0.9, 400  # how alike a copy must be; characters compared
+QUOTE_MARKS = str.maketrans("‘’“”", "''\"\"")  # curly quotes and apostrophes, as straight ones
 
 
 class NoInstructions(Exception):  # noqa: N818
@@ -252,7 +254,8 @@ def _numbered(
     """Each objection checked; kept ones keep their number, new ones get the next: TC-1, TC-2, ... A number that is
     not the member's own (or its own twice) makes a new one too, and the slip is kept so you can see how often it
     happens (owner). A new one that copies another member's objection from the last turn is not listed: it is kept in
-    `copied` (to become an agree vote), unless it is a Truth checker's "must" whose quote passes."""
+    `copied` (to become an agree vote), unless it is a Truth checker's "must" whose quote passes. A Truth checker's
+    kept "must" whose new quote fails keeps the quote it had in the last turn, if that one passes for its place."""
     others = _others(member, previous)
     found, kept, slips, copied = [], set(), [], []
     last = max((int(number.rsplit("-", 1)[1]) for number in own), default=0)
@@ -281,6 +284,10 @@ def _numbered(
             number = f"{prefix(member)}-{last}"
         kept.add(number)
         if truth_must:
+            if not fresh and not _passes(texts["quote"], place, where, count):  # kept by number: its old quote may stay
+                earlier = _earlier_quote(previous, number)
+                if _passes(earlier, place, where, count):
+                    texts["quote"] = earlier
             _quoted(texts["quote"], place, where, count)
         found.append({"id": number, "where": place, "severity": item["severity"], **texts})
     return found, slips, copied
@@ -306,8 +313,8 @@ def _quoted(quote: str, place: str, where: Places, count: int) -> None:
     line breaks aside) in that entry, or in any of your entries."""
     label = place.split(".")[0] if place.startswith("E") else None
     original = where.originals[label] if label else " ".join(where.originals.values())
-    words = "".join(quote.split())
-    if len(words) < MIN_QUOTE or words not in "".join(original.split()):
+    words = _compact(quote)
+    if len(words) < MIN_QUOTE or words not in _compact(original):
         raise BadAnswer(f'objection {count}: a "must" objection quotes the original words it compared against, '
                         f"copied exactly from {label or 'the entries'}")  # fmt: skip
 
@@ -325,6 +332,17 @@ def _passes(quote: str, place: str, where: Places, count: int) -> bool:
     except BadAnswer:
         return False
     return True
+
+
+def _earlier_quote(previous: dict[str, dict | None] | None, number: str) -> str:
+    """The quote this Truth checker's objection had in the last turn ("" if none)."""
+    objections = ((previous or {}).get("truth") or {}).get("objections", [])
+    return next((item["quote"] for item in objections if item["id"] == number), "")
+
+
+def _compact(text: str) -> str:
+    """Text as a quote is compared: one way of writing each accented letter, straight quotes, no spaces."""
+    return "".join(unicodedata.normalize("NFC", text).translate(QUOTE_MARKS).split())
 
 
 def _alike(text: str) -> str:

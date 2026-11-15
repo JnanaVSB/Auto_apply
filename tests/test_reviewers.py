@@ -2,6 +2,7 @@
 and a made-up job (nothing here reaches a real AI)."""
 
 import json
+import unicodedata
 
 import pytest
 from test_privacy import CONTACT
@@ -12,6 +13,7 @@ from app.council import reviewers
 from app.council.writer import BadAnswer
 from app.documents import privacy
 from app.documents.privacy import PrivacyStop
+from app.documents.tiles import Tile
 
 ENTRIES = labelled(*PROFILE)  # E1 summary, E2 lab, E3 drone, E4 skills, E5 school, E6 paper
 DRAFT = {
@@ -333,3 +335,41 @@ def test_empty_symbol_only_and_odd_text_is_compared_safely_and_the_same_every_ti
     first = checked(review(odd | {"severity": "should"}), "ats", before)
     assert first == checked(review(odd | {"severity": "should"}), "ats", before)
     assert first["copied"] == [{"of": "HM-1", "severity": "should"}]
+
+
+def cafe(text):
+    """The answer of a Truth checker quoting a made-up entry whose bullet is `text`, as the council checks it."""
+    tile = Tile("exp-9", "experience", "Experience", {"name": "Cafe Lab"}, (text,))
+    draft = {"entries": [{"source": "profile", "tile_id": "exp-9", "skills": [], "bullets": [bullet("x.", 0)]}]}
+    entries = labelled(tile)
+    shield = privacy.shield(CONTACT, [RESUME_CLS], [tile])
+    return lambda quote: reviewers.checked(
+        review({"where": "E1.1", "quote": quote}), "truth", reviewers.places(entries, shield, draft, False), None
+    )
+
+
+ORIGINAL = "Wasn\u2019t Z\u00fcrich\u2019s caf\u00e9 launch a \u201chit\u201d for 90% of guests?"
+
+
+def test_a_quote_may_write_an_accent_or_an_apostrophe_another_way_but_not_a_letter():
+    quote = unicodedata.normalize("NFD", "Zürich’s café launch")  # a letter and its accent written apart
+    assert unicodedata.normalize("NFC", cafe(ORIGINAL)(quote)["objections"][0]["quote"]) == "Zürich’s café launch"
+    assert cafe(unicodedata.normalize("NFD", ORIGINAL))("Zürich’s café launch")  # the entry's own text, the same
+    assert cafe(ORIGINAL)("Wasn't Zürich's café launch a \"hit\" for 90%")  # straight marks for curly ones
+    assert cafe("Wasn't Zürich's café launch a hit")("Wasn’t Zürich’s café launch")  # and the other way round
+    with pytest.raises(BadAnswer, match="copied exactly"):
+        cafe(ORIGINAL)("Zurich’s café launch a hit")  # a different letter
+
+
+def test_a_kept_truth_must_with_a_bad_new_quote_keeps_its_earlier_one_only_where_it_fits():
+    before = previous_turn()
+    kept = checked(review({"id": "TC-2", "quote": "Words that are nowhere in your entries."}), previous=before)
+    assert [(item["id"], item["severity"], item["quote"]) for item in kept["objections"]] == [("TC-2", "must", QUOTE)]
+    assert kept["verdict"] == "object"
+    for bad in (
+        review({"id": "TC-2", "where": "E3", "quote": "Words that are nowhere in your entries."}),  # QUOTE is E2's
+        review({"id": "TC-1", "quote": "Words that are nowhere in your entries."}),  # it had no quote
+        review({"id": "", "quote": "Words that are nowhere in your entries."}),  # a new one
+    ):
+        with pytest.raises(BadAnswer, match="copied exactly"):
+            checked(bad, previous=before)
