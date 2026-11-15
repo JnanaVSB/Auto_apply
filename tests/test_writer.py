@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 
 import pytest
 from test_privacy import CONTACT
@@ -160,7 +161,7 @@ def test_a_good_answer_is_kept_in_your_order_with_new_numbers_flagged(shield):
         ],
         "notes": "Put the robot learning first. Then skills.",
         "details": {"[github link]": "https://github.com/alex-example", "[my name]": "Alex Example"},  # those it uses
-        "responses": [], "missed": [],
+        "responses": [], "missed": [], "kept": [],
     }  # fmt: skip
     assert flags == [{"source": "profile", "tile_id": "exp-1", "bullet": 0, "numbers": ["95", "3"]}]
 
@@ -184,8 +185,6 @@ GOOD = bullet("Trained a robot arm with PPO.", 0)
         (answer(("exp-1", [GOOD], [])), "not one of the labels"),  # the stored id is never accepted
         (answer(("E2", [GOOD], []), ("E2", [GOOD], [])), "E2 is used twice"),
         (answer(("E4", [GOOD], ["Python"])), "E4 is a skills group: send no bullets"),
-        (answer(("E6", [GOOD], [])), 'E6 is marked "keep as written"'),
-        (answer(("E5", [GOOD], [])), 'E5 is marked "keep as written"'),  # a school without bullets
         (answer(("E2", [GOOD], ["Python"])), "E2 is not a skills group"),
         (answer(("E4", [], ["Python", "Java"])), "only from its own list"),
         (answer(("E4", [], ["python"])), "written exactly as there"),
@@ -211,6 +210,26 @@ GOOD = bullet("Trained a robot arm with PPO.", 0)
 def test_a_bad_answer_names_the_entry_and_the_rule(shield, text, problem):
     with pytest.raises(BadAnswer, match=re.escape(problem)):
         writer.checked(text, labelled(*PROFILE), shield)
+
+
+def test_bullets_sent_for_a_keep_as_written_entry_are_dropped_and_noted_not_refused(shield):
+    entries = labelled(*PROFILE)
+    text = answer(("E2", [GOOD], []), ("E5", [GOOD], []), ("E6", [GOOD], []))  # E5: a school, E6: a publication
+    draft, _ = writer.checked(text, entries, shield)
+    by_tile = {item["tile_id"]: item["bullets"] for item in draft["entries"]}
+    assert by_tile["exp-1"] == [GOOD | {"from": [0]}]  # the other entry is the Writer's
+    assert by_tile["pub-1"] == [{"text": "[my name]", "from": [0]}]  # as written, hidden details as the draft keeps
+    assert by_tile["edu-1"] == []  # a school without bullets has none to return
+    assert draft["kept"] == [{"source": "profile", "tile_id": "edu-1"}, {"source": "profile", "tile_id": "pub-1"}]
+    assert writer.checked(answer(("E6", [], [])), entries, shield)[0]["kept"] == []  # nothing sent, nothing dropped
+
+
+def test_a_skills_group_with_original_bullets_still_refuses_bullets_but_gets_them_back_on_none(shield):
+    skills = replace(SKILLS, bullets=("Learned Rust.",))
+    with pytest.raises(BadAnswer, match="E1 is a skills group: send no bullets"):
+        writer.checked(answer(("E1", [GOOD], ["Rust"])), labelled(skills), shield)
+    draft, _ = writer.checked(answer(("E1", [], ["Rust"])), labelled(skills), shield)
+    assert draft["entries"][0]["bullets"] == [{"text": "Learned Rust.", "from": [0]}] and draft["kept"] == []
 
 
 def test_a_placeholder_its_original_bullet_has_may_come_back_in_other_capitals(shield):

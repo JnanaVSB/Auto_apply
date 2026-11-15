@@ -233,8 +233,8 @@ def kept_as_written(tile: Tile) -> bool:
 
 def checked(text: str, entries: list[Entry], shield: Shield, objections: dict[str, str] | None = None) -> Checked:
     """The answer, checked against your entries as the Writer saw them (details hidden, as the draft keeps them), and
-    its replies to the council's `objections` (number: severity) if it was sent any; raises BadAnswer saying what is
-    wrong."""
+    its replies to the council's `objections` (number: severity) if it was sent any; bullets it sent for a keep-as-
+    written entry are dropped and the entry noted in "kept"; raises BadAnswer saying what is wrong."""
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):  # RecursionError: nested too deep to read
@@ -244,7 +244,7 @@ def checked(text: str, entries: list[Entry], shield: Shield, objections: dict[st
     replies, missed = responses(data["responses"], objections or {})
     if not isinstance(data["entries"], list) or not data["entries"] or not isinstance(data["notes"], str):
         raise BadAnswer('"entries" must list at least one entry, and "notes" must be text')
-    known, chosen = {entry.label: entry for entry in entries}, {}
+    known, chosen, kept = {entry.label: entry for entry in entries}, {}, []
     for item in data["entries"]:
         if not isinstance(item, dict) or set(item) != {"id", "bullets", "skills"}:
             raise BadAnswer('each entry must have exactly the fields "id", "bullets" and "skills"')
@@ -255,6 +255,8 @@ def checked(text: str, entries: list[Entry], shield: Shield, objections: dict[st
             raise BadAnswer(f"{entry.label} is used twice")
         entry = _as_seen(entry, shield)
         chosen[entry.label] = (entry, _bullets(entry, item["bullets"]), _skills(entry, item["skills"]))
+        if item["bullets"] and kept_as_written(entry.tile):  # its bullets were ignored: the originals stay
+            kept.append({"source": entry.source, "tile_id": entry.tile.tile_id})
     _no_twins([entry for entry, _, _ in chosen.values()])
     twins = {_twin(entry) for entry, _, _ in chosen.values()}
     for entry in entries:  # education and the summary the Writer left out, unless the same one is already there
@@ -279,7 +281,7 @@ def checked(text: str, entries: list[Entry], shield: Shield, objections: dict[st
     ]
     notes = " ".join(CONTROL.sub("", data["notes"]).split())[:MAX_NOTES]
     found = {"entries": draft, "notes": notes, "details": shield.details(json.dumps(draft))}
-    return Checked(found | {"responses": replies, "missed": missed}, flags)
+    return Checked(found | {"responses": replies, "missed": missed, "kept": kept}, flags)
 
 
 def responses(found: object, objections: dict[str, str]) -> tuple[list[dict], list[dict]]:
@@ -316,9 +318,8 @@ def _bullets(entry: Entry, bullets: object) -> list[dict]:
     if not isinstance(bullets, list):
         raise BadAnswer(f'{label}: "bullets" must be a list')
     if tile.kind == "skills" or kept_as_written(tile):
-        if bullets:
-            kept = "is a skills group" if tile.kind == "skills" else 'is marked "keep as written"'
-            raise BadAnswer(f"{label} {kept}: send no bullets for it")
+        if bullets and tile.kind == "skills":  # tested first: kept_as_written() is true for skills groups too
+            raise BadAnswer(f"{label} is a skills group: send no bullets for it")
         return [{"text": bullet, "from": [number]} for number, bullet in enumerate(tile.bullets)]
     if not bullets:
         raise BadAnswer(f"{label} needs at least one bullet (or leave the entry out)")
