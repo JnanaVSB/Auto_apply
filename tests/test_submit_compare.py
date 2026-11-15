@@ -309,7 +309,7 @@ def yes_no(key, label):
 @pytest.mark.parametrize("key", ["cards[c-1][field0]", "surveysResponses[s-1][responses][field0]"])
 @pytest.mark.parametrize(
     ("shown", "passes"),
-    [(WORK, True), (f"{WORK} ✱", True), ("are you legally AUTHORIZED to work in the US *", True), (SPONSOR, False),
+    [(WORK, True), (f"{WORK} ✱", True), ("ARE YOU legally  authorised to work in the US *", True), (SPONSOR, False),
      ("", False)],
 )  # fmt: skip
 def test_a_lever_key_that_is_only_a_place_also_needs_the_question_s_words(key, shown, passes):
@@ -325,6 +325,19 @@ def test_a_moved_lever_drop_down_without_drawn_choices_gets_no_answer_either():
     saved = Field(key, WORK, "single", True, "company", choices=(Choice("Yes", "Yes"), Choice("No", "No")))
     passed, changes = compared(lines_of(Form((saved,)), {key: ("Yes",)}), [box(key, SPONSOR, "single", True)])
     assert passed == [] and said(changes) == {WORK: compare.REWORDED}
+
+
+@pytest.mark.parametrize(
+    ("saved", "shown"),
+    [("Are you a protected veteran?", "Are you not a protected veteran?"), (WORK, WORK.replace("US", "UK")),
+     ("Are you 18 or older?", "Are you 21 or older?"), (WORK, WORK.replace("authorised", "authorized"))],
+)  # fmt: skip
+def test_a_lever_question_with_one_word_changed_gets_no_answer(saved, shown):
+    """A "not", another country or another number can flip what Yes means, so only the same words pass."""
+    key = "cards[c-1][field0]"
+    drawn = box(key, shown, "single", True, choices=offered("Yes", "No"))
+    passed, changes = compared(lines_of(Form((yes_no(key, saved),)), {key: ("Yes",)}), [drawn])
+    assert passed == [] and changes == [{"question": saved, "what": compare.REWORDED}]
 
 
 @pytest.mark.parametrize(("key", "board"), [("question_7", greenhouse.DRAWN), ("made-up-ashby-id", ashby.DRAWN)])

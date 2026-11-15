@@ -13,7 +13,7 @@ const TICK_BOX = 'input[type="radio"], input[type="checkbox"]';
 const LIMIT = /application limit|limit on applications|maximum number of applications|too many applications/i;
 const INVISIBLE_CHECK = /size=invisible|checkbox-invisible/;
 const SEEN = { checkOpacity: true, checkVisibilityCSS: true };
-const CSS_ONLY = { checkVisibilityCSS: true }; // a site can draw a drop-down, a radio or a tick over a see-through box
+const CSS_ONLY = { checkVisibilityCSS: true }; // a site can draw a drop-down over a see-through box, a radio or tick by its label
 const LATE_MS = 1500; // after a fill, the form is looked at again this long after, twice at most
 const LATE_PASSES = 2;
 const TEXT_LEVELS = 4; // how far up from a file box its page text is read
@@ -115,12 +115,27 @@ const whyNoForm = (anchor) => (!anchor && LIMIT.test(document.body.innerText) ? 
 // A name or id the whole page uses once, so a file box outside the form can't be mistaken for another.
 const usedOnce = (key) => document.querySelectorAll(`[name="${CSS.escape(key)}"], [id="${CSS.escape(key)}"]`).length === 1;
 
+const roomy = (box) => box.getBoundingClientRect().width > 1 && box.getBoundingClientRect().height > 1;
+
+// A see-through, clipped or tiny radio or tick counts only while its own label is on screen and has a size, so a form
+// can't hold an answer that nothing on screen shows.
+function labelShown(box) {
+  const label = box.labels?.[0];
+  const { width, height } = label?.checkVisibility(SEEN) ? label.getBoundingClientRect() : { width: 0, height: 0 };
+  return width > 0 && height > 0;
+}
+
+function visible(box) {
+  if (box.type === "file") return true;
+  if (box.matches(TICK_BOX) && !(box.checkVisibility(SEEN) && roomy(box))) return labelShown(box) && box.checkVisibility(CSS_ONLY);
+  return box.checkVisibility(box.matches(DROPDOWN) ? CSS_ONLY : SEEN);
+}
+
 function boxes(root) {
   const found = new Map();
   for (const box of root.querySelectorAll("input, select, textarea")) {
     const key = box.name || box.id;
-    const shown = box.type === "file" || box.checkVisibility(box.matches(`${DROPDOWN}, ${TICK_BOX}`) ? CSS_ONLY : SEEN);
-    if (key && shown && !SKIPPED.has(box.type)) found.set(key, [...(found.get(key) ?? []), box]);
+    if (key && visible(box) && !SKIPPED.has(box.type)) found.set(key, [...(found.get(key) ?? []), box]);
   }
   for (const box of document.querySelectorAll('input[type="file"]')) {
     const key = box.name || box.id;

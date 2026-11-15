@@ -377,13 +377,14 @@ def test_the_form_is_found_once_and_only_a_formless_board_reads_the_whole_page()
 
 
 def test_a_box_that_isn_t_showing_is_not_read():
-    boxes = page_function("boxes")
-    shown = (
-        "box.checkVisibility(box.matches(`${DROPDOWN}, ${TICK_BOX}`) ? CSS_ONLY : SEEN)"  # a radio at opacity 0 is real
-    )
-    assert f'const shown = box.type === "file" || {shown};' in boxes
+    assert "if (key && visible(box) && !SKIPPED.has(box.type))" in page_function("boxes")
+    seen = page_function("visible")
+    assert "return labelShown(box) && box.checkVisibility(CSS_ONLY);" in seen  # a see-through radio needs its label
+    assert "box.checkVisibility(box.matches(DROPDOWN) ? CSS_ONLY : SEEN)" in seen
+    label = page_function("labelShown")
+    assert "const label = box.labels?.[0];" in label and "label?.checkVisibility(SEEN)" in label
+    assert "return width > 0 && height > 0;" in label
     assert "const CSS_ONLY = { checkVisibilityCSS: true };" in code(PAGE)
-    assert "if (key && shown && !SKIPPED.has(box.type))" in boxes
     assert "const SEEN = { checkOpacity: true, checkVisibilityCSS: true };" in code(PAGE)
 
 

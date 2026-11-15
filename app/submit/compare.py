@@ -6,7 +6,6 @@ compare can only remove lines. It holds no database, ticket or clock."""
 import unicodedata
 from collections import Counter
 from dataclasses import replace
-from difflib import SequenceMatcher
 from pathlib import Path
 
 from app.questionnaire import loosely
@@ -15,7 +14,6 @@ from app.submit import FIELD_KINDS, Choice, Drawn, Field, distinct, lever, match
 MAX_KEY = 1_000  # characters
 MAX_CHANGES = 100
 MAX_SHOWN = 100  # characters of what only a page says
-SAME_WORDS = 0.85  # how alike, once loosened, a question's words must be where its key is only its place
 GONE, ADDED, UNCHECKED = "the plugin didn't see this on the form", "new on the form", "wasn't checked"
 FILE_UNCHECKED = "the app only checked that it's a file box"
 CHOICES_UNCHECKED = "its choices weren't checked"
@@ -152,11 +150,11 @@ def _same_kind(saved: Field, drawn: Field) -> bool:
 
 def _same_words(saved: Field, drawn: Field) -> bool:
     """Always, unless the key is only the question's place in its card (Lever's), which a question added above it takes
-    over: then the words must match loosely, a required mark at the end aside."""
+    over: then the words must be the same once loosened, a required mark at the end aside, as one word can flip them."""
     if not lever.CARD_INPUT.fullmatch(saved.key):
         return True
     said, shown = (loosely(found.label).rstrip(" *✱") for found in (saved, drawn))
-    return said == shown or SequenceMatcher(None, said, shown).ratio() >= SAME_WORDS
+    return said == shown
 
 
 def _choices(found: Field) -> Counter[str]:
@@ -182,6 +180,11 @@ def _page_says(label: str) -> str:
     """Words only the page gave, shown as its own: no invisible format characters, cut, and in quotes."""
     words = "".join(character for character in label if unicodedata.category(character) != "Cf")
     return f'The form shows "{words[:MAX_SHOWN]}{"…" if len(words) > MAX_SHOWN else ""}"'
+
+
+def counted(changes: list[dict]) -> dict:
+    """What the plugin's panel is sent about a list: how many, and the first few."""
+    return {"count": len(changes), "shown": at_most(changes)}
 
 
 def at_most(changes: list[dict]) -> list[dict]:

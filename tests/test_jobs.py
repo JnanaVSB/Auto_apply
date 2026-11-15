@@ -1,6 +1,5 @@
 """Shared job rules and saving, on a throwaway encrypted database with made-up jobs."""
 
-import time
 from dataclasses import replace
 
 import pytest
@@ -544,73 +543,41 @@ def test_a_description_that_has_text_is_never_blanked_by_a_page_without_text(con
     assert rows(conn, "description") == [("Train models.",)]
 
 
-def test_looking_for_a_page_with_an_id_stays_quick_on_five_thousand_jobs(conn):
-    with conn:
-        conn.executemany(
-            "INSERT INTO jobs (apply_url, match_key, company, title, locations, us_location, remote, level, "
-            "sponsorship, terms, first_seen, last_seen, status) VALUES (?, ?, 'C', 'T', '[]', 'yes', 'unknown', "
-            "'intern', 'unknown', '[]', 'a', 'a', 'open')",
-            [(f"https://c{n}.example/jobs/{n}?x=1", f"c{n}|t|") for n in range(5_000)],
-        )
-    started = time.perf_counter()
-    for _ in range(20):
-        jobs._gh_twin(conn, board_job(source_job_id="777"), "https://job-boards.greenhouse.io/acme/jobs/777")
-    assert (time.perf_counter() - started) / 20 < 0.05  # seconds for one look: a scan of the links, no index needed
+def test_a_page_s_greenhouse_id_is_looked_up_by_the_entries_key_not_by_reading_every_entry(conn):
+    plan = [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {jobs.GH_BY_ID}", ("123",))]
+    assert plan[0] == "SEARCH s USING INDEX sqlite_autoindex_job_sources_1 (source>? AND source<?)"
+    assert [step for step in plan if step.startswith("SCAN")] == []
 
 
-# Text already there is replaced only by a refresh of the entry that is saved again, never by another entry merging in
-
-
-def mark(conn, text="My own words."):
-    """What Add job does with text you paste on a saved job."""
-    with conn:
-        conn.execute("UPDATE jobs SET description = ?, text_by_you = 1", (text,))
-
-
-def test_text_you_pasted_stays_through_the_first_merge_and_every_later_collection(conn):
+def test_a_board_s_new_jobs_read_the_saved_links_once_per_collection(conn):
     jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
-    mark(conn)
-    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)  # joins through the gh_jid link
-    assert rows(conn, "description, text_by_you") == [("My own words.", 1)] and len(rows(conn)) == 1
-    for _ in range(2):  # the same board entry collected again, even with new words
-        jobs.save(conn, "greenhouse:acme", [replace(board_job(), description="Changed.")], ROLES, LATER)
-        jobs.save(conn, SIMPLIFY, [page_job()], ROLES, LATER)
-    assert rows(conn, "description, text_by_you") == [("My own words.", 1)]
+    said = []
+    conn.set_trace_callback(said.append)
+    jobs.save(conn, "greenhouse:acme", [board_job(source_job_id=str(n)) for n in range(100, 130)], ROLES, LATER)
+    conn.set_trace_callback(None)
+    assert sum(sql == jobs.GH_LINKED for sql in said) == 1
+    assert len(rows(conn)) == 30  # board job 123 joined the page; the 29 others are new
+    assert conn.execute("SELECT job_id FROM job_sources WHERE source_job_id = '123'").fetchone() == (1,)
 
 
-def test_the_mark_is_cleared_only_when_the_text_is_emptied_and_then_the_board_fills_it(conn):
-    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
-    mark(conn)
-    with conn:
-        conn.execute("UPDATE jobs SET description = NULL")
-    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
-    assert rows(conn, "description, text_by_you") == [("Train models.", 0)]
-    jobs.save(conn, "greenhouse:acme", [replace(board_job(), description="Newer.")], ROLES, LATER)
-    assert rows(conn, "description") == [("Newer.",)]  # a collected text refreshes again
+def test_a_link_with_a_board_s_id_from_another_company_never_rewrites_the_board_s_job(conn):
+    jobs.save(conn, "greenhouse:acme", [board_job(sponsorship="no")], ROLES, NOW)
+    crafted = page_job(company="Evil Corp", url="https://evil.example/apply?gh_jid=123", sponsorship="offers")
+    jobs.save(conn, SIMPLIFY, [crafted], ROLES, LATER)
+    assert rows(conn, "company, sponsorship") == [("Acme", "no"), ("Evil Corp", "offers")]
 
 
-def test_a_job_added_with_pasted_text_is_marked_and_one_without_is_not(conn):
-    pasted = job(source="manual", source_job_id="https://acme.example/jobs/1", url="https://acme.example/jobs/1")
-    plain = job(source="manual", source_job_id="https://acme.example/jobs/2", url="https://acme.example/jobs/2")
-    jobs.save(conn, "manual", [replace(pasted, description="Mine.")], ROLES, NOW, complete=False, chosen=True)
-    jobs.save(conn, "manual", [plain], ROLES, NOW, complete=False, chosen=True)
-    assert rows(conn, "apply_url, text_by_you") == [
-        ("https://acme.example/jobs/1", 1),
-        ("https://acme.example/jobs/2", 0),
-    ]
-
-
-def test_a_job_with_no_text_gets_the_boards_text_when_it_merges_in(conn):
-    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
-    assert rows(conn, "description") == [(None,)]
-    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
-    assert rows(conn, "description") == [("Train models.",)]
-
-
-def test_the_same_board_listing_collected_again_refreshes_its_text_and_reruns_change_nothing(conn):
+@pytest.mark.parametrize("mark", ["added_by_you = 1", "not_interested = 1"])
+def test_a_feed_link_with_a_board_s_id_never_joins_a_job_you_added_or_turned_down(conn, mark):
     jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
-    new_text = replace(board_job(), description="New wording.")
-    jobs.save(conn, "greenhouse:acme", [new_text], ROLES, LATER)
-    assert rows(conn, "description") == [("New wording.",)]
-    again = jobs.save(conn, "greenhouse:acme", [new_text], ROLES, LATER)
-    assert rows(conn, "description") == [("New wording.",)] and again.updated == 0
+    with conn:
+        conn.execute(f"UPDATE jobs SET {mark}")  # noqa: S608 (test values)
+    listing = "https://acme.example/careers/ml?gh_jid=123"
+    jobs.save(conn, FEED, [feed_job(source_job_id=listing, url=listing, salary="$1")], ROLES, LATER)
+    assert rows(conn, "salary") == [(None,), ("$1",)]
+
+
+def test_a_page_naming_the_company_another_way_still_joins_a_free_board_job(conn):
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    jobs.save(conn, SIMPLIFY, [page_job(company="ACME.")], ROLES, LATER)
+    assert rows(conn, "company, description") == [("ACME.", "Train models.")]

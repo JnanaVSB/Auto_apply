@@ -84,10 +84,13 @@ SAME_PLACES = f"""SELECT id FROM jobs j INDEXED BY jobs_match_key WHERE match_ke
     AND (NOT {ON_FEEDS_ONLY} OR (:source != 'manual' AND {FREE}))
     AND (:source NOT LIKE 'feed:%' OR ({FREE} AND {NOT_ADDED_BY_YOU}))"""  # noqa: S608 (fixed text)
 # A Greenhouse job and a company page that carries its id (?gh_jid=) are one job: the ids are unique across boards.
-GH_BY_ID = (
-    "SELECT job_id FROM job_sources WHERE source LIKE 'greenhouse:%' AND source_job_id = ? ORDER BY job_id LIMIT 1"
-)
-GH_LINKED = "SELECT id, apply_url FROM jobs WHERE instr(apply_url, ?) > 0 ORDER BY id"
+# A page joins only a job a feed may join, and only under the same company name (see _gh_twin): a link alone must not
+# rewrite a job. By a range on the (source, source_job_id) key (; is the character after :), read first through
+# CROSS JOIN: LIKE would read every entry, and starting from jobs every open job.
+GH_BY_ID = f"""SELECT j.id, j.company FROM job_sources s CROSS JOIN jobs j ON j.id = s.job_id
+    WHERE s.source >= 'greenhouse:' AND s.source < 'greenhouse;' AND s.source_job_id = ?
+    AND {FREE} AND {NOT_ADDED_BY_YOU} ORDER BY j.id"""  # noqa: S608 (fixed text)
+GH_LINKED = "SELECT id, apply_url FROM jobs WHERE instr(apply_url, 'gh_jid=') > 0 ORDER BY id"  # no index: once a save
 # The oldest free job with a company and title, whatever its places (see _same_name): for a feed, one it doesn't list
 # yet and you didn't add; for anything else, one on feeds and nothing else. By a range on match_key, on that index by
 # name: left to itself, SQLite would read every open job for each posting.
@@ -236,9 +239,10 @@ def save(
     counts = Counts()
     gone_from = {"simplify": REMOVED_FROM_SIMPLIFY, "feed": NOT_IN_FEED}
     reason = reason or gone_from.get(source.partition(":")[0], REMOVED_FROM_BOARD)
+    linked: dict = {}  # each saved link's Greenhouse id, read once if needed
     with conn:  # one transaction: saved together at the end, or not at all
         for job in jobs:
-            _save_one(conn, job, roles, now, counts, chosen)
+            _save_one(conn, job, roles, now, counts, chosen, linked)
         if complete:
             seen = {job.source_job_id for job in jobs}
             rows = conn.execute(
@@ -263,12 +267,14 @@ def switch_off(conn: sqlcipher3.Connection, source: str, now: str) -> Counts:
     return counts
 
 
-def _save_one(conn: sqlcipher3.Connection, job: Job, roles: Roles, now: str, counts: Counts, chosen: bool) -> None:
+def _save_one(
+    conn: sqlcipher3.Connection, job: Job, roles: Roles, now: str, counts: Counts, chosen: bool, linked: dict
+) -> None:
     url = clean_link(job)
     if url is None:
         counts.skipped += 1
         return
-    job_id = _find(conn, job, url)
+    job_id = _find(conn, job, url, linked)
     us = us_location(job)
     fields = {
         "company": job.company,
@@ -328,7 +334,7 @@ def _save_one(conn: sqlcipher3.Connection, job: Job, roles: Roles, now: str, cou
     conn.execute(
         UPDATE_JOB, merged | {"now": now, "id": job_id, "added": added, "check": check, "text_by_you": keep_text}
     )
-    counts.updated += merged != old or (added, check) != (old_added, old_check)
+    counts.updated += merged != old or (added, check, bool(keep_text)) != (old_added, old_check, bool(text_by_you))
 
 
 def _leads(job: Job, url: str) -> bool:
@@ -349,21 +355,23 @@ def _same_name(conn: sqlcipher3.Connection, job: Job) -> int | None:
     return row[0] if row else None
 
 
-def _gh_twin(conn: sqlcipher3.Connection, job: Job, url: str) -> int | None:
+def _gh_twin(conn: sqlcipher3.Connection, job: Job, url: str, linked: dict) -> int | None:
     """The saved copy of a Greenhouse job found through a company page that carries its id; the lowest id if several do,
-    so the same job always merges into the same one."""
+    so the same job always merges into the same one. A board's job looks in `linked`, the id each saved link carries,
+    read once per save(): one read of every link, not one per new job. A page joins only a free job of the same
+    company (see GH_BY_ID)."""
     if job.source.startswith("greenhouse:"):
-        wanted = f"gh_jid={job.source_job_id}"
-        return next(
-            (job_id for job_id, link in conn.execute(GH_LINKED, (wanted,)) if gh_jid_of(link) == job.source_job_id),
-            None,
-        )
-    wanted = gh_jid_of(url)
-    row = conn.execute(GH_BY_ID, (wanted,)).fetchone() if wanted else None
-    return row[0] if row else None
+        if None not in linked:  # not read yet in this save(); a link whose id isn't plain digits goes under None too
+            linked[None] = None
+            for job_id, link in conn.execute(GH_LINKED):
+                linked.setdefault(gh_jid_of(link), job_id)  # the lowest id, as the links come by id
+        return linked.get(job.source_job_id)
+    wanted, company = gh_jid_of(url), _squash(job.company)
+    rows = conn.execute(GH_BY_ID, (wanted,)) if wanted and company else ()
+    return next((job_id for job_id, saved in rows if _squash(saved) == company), None)
 
 
-def _find(conn: sqlcipher3.Connection, job: Job, url: str) -> int | None:
+def _find(conn: sqlcipher3.Connection, job: Job, url: str, linked: dict) -> int | None:
     """The stored copy of this job: same source id, else same link, else same company/title/places elsewhere, else
     (see _same_name) same company and title."""
     for sql, values in (
@@ -373,7 +381,7 @@ def _find(conn: sqlcipher3.Connection, job: Job, url: str) -> int | None:
         row = conn.execute(sql, values).fetchone()
         if row:
             return row[0]
-    if (twin := _gh_twin(conn, job, url)) is not None:
+    if (twin := _gh_twin(conn, job, url, linked)) is not None:
         return twin
     row = conn.execute(SAME_PLACES, {"key": match_key(job), "source": job.source}).fetchone()
     return row[0] if row else _same_name(conn, job)
