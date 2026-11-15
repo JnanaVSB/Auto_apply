@@ -87,7 +87,10 @@
 
 <h2>Keys</h2>
 <p class="hint">Kept only in your computer's keychain: never shown again, never written to a file.</p>
-{% for name, label in names.items() %}
+{% if remote %}
+<p>{{ on_the_laptop }}</p>
+{% for name, label in names.items() %}<p><strong>{{ label }}</strong>: {{ "saved" if keys[name] else ("not saved" if keys[name] is false else "the keychain can't be read") }}</p>{% endfor %}
+{% else %}{% for name, label in names.items() %}
 <form method="post" action="/settings/keys/{{ name }}" class="actions">{{ csrf_field() }}
   <strong>{{ label }}</strong>
   <span>{{ "saved" if keys[name] else ("not saved" if keys[name] is false else "the keychain can't be read") }}</span>
@@ -96,6 +99,7 @@
   {% if keys[name] %}<button type="submit" name="remove" value="1">Remove key</button>{% endif %}
 </form>
 {% endfor %}
+{% endif %}
 
 <h2>Spending and resume</h2>
 <form method="post" action="/settings/limits" class="stacked">{{ csrf_field() }}

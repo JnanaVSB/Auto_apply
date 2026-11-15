@@ -25,7 +25,7 @@ from app.keychain import get_secret, set_secret
 from app.llm import prices
 from app.sources import usajobs
 from app.web import __main__ as web_command
-from app.web import gmail_settings, main, preparer, scoring_settings, security, usajobs_settings
+from app.web import gmail_settings, main, preparer, scoring_settings, security, usajobs_settings, writer_settings
 
 PHONE = "https://laptop.tail0000.ts.net"
 HOST = "laptop.tail0000.ts.net"
@@ -644,6 +644,24 @@ def test_the_usajobs_key_page_is_refused_on_the_phone_and_saves_nothing(phone):
         assert (response.status_code, usajobs_settings.ON_THE_LAPTOP in words(response)) == (403, True)
     assert get_secret(usajobs.KEY) == "fake-key-1234"  # neither changed nor removed
     assert get_secret(usajobs.EMAIL) is None
+
+
+def test_the_writer_keys_are_refused_on_the_phone_but_the_page_is_shown(phone, data_dir, tmp_path, monkeypatch):
+    (tmp_path / "config.yaml").write_text(f"data_dir: {data_dir}\n", encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.yaml")
+    cookie, session = phone_login(phone)
+    set_secret("openai", "fake-key-1234")
+    page = phone.get(writer_settings.PAGE, headers=cookie)
+    text = words(page)
+    assert (
+        page.status_code == 200 and writer_settings.ON_THE_LAPTOP in text and "<strong>OpenAI</strong>: saved" in text
+    )
+    assert 'name="key"' not in page.text and "Remove key" not in page.text  # no key form on the phone
+    for form in ({"key": "fake-key-5678"}, {"remove": "1"}):
+        response = phone.post("/settings/keys/openai", data=form | {"csrf_token": session.csrf},
+                              headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
+        assert (response.status_code, writer_settings.ON_THE_LAPTOP in words(response)) == (403, True)
+    assert get_secret("openai") == "fake-key-1234"  # neither changed nor removed
 
 
 def test_the_scoring_key_is_refused_on_the_phone_but_the_page_works(phone, data_dir, tmp_path, monkeypatch):
