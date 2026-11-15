@@ -505,7 +505,7 @@ def test_a_letters_notes_come_from_its_own_version(conn, job):
     with conn:
         conn.execute("UPDATE preparations SET council = ? WHERE id = ?", (COUNCIL, letter))
         conn.execute(ANSWER, (letter, 1, "truth", 0, "direct", "done", review(), None))
-    found = drafts.council(conn, job)
+    found = drafts.council(conn, job, drafts.load_config())
     assert found["council_notes"] is None and found["letter_notes"]["members"][0]["name"] == "Truth checker"
 
 
@@ -523,6 +523,16 @@ def test_no_agreement_shows_the_objected_entries_and_the_wording_switch(client, 
     assert one(conn, "SELECT wording FROM preparations")[0] == "writer" and len(built) == 1  # PDF built again
     assert ">Use my original wording</button>" in client.get(f"/jobs/{job}/preparation").text
     assert client.post(f"/jobs/{job}/wording", data={"csrf_token": csrf(client), "wording": "mine"}).status_code == 404
+
+
+def test_the_job_box_reads_the_settings_once(client, conn, job, monkeypatch):
+    council_version(conn, job)
+    reads = []
+    for module in (drafts, main.prepare):
+        read = module.load_config
+        monkeypatch.setattr(module, "load_config", lambda read=read: reads.append(1) or read())
+    assert client.get(f"/jobs/{job}/preparation").status_code == 200
+    assert len(reads) == 1
 
 
 def test_no_agreement_says_so_when_the_truth_checker_gave_no_valid_answer(client, conn, job):

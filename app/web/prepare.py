@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from app import db, questionnaire
-from app.config import ConfigError, load_config
+from app.config import Config, ConfigError, load_config
 from app.council import flow, runner, runs
 from app.documents import latex, pdf, tile_sets, uploads, writer_sources
 from app.documents.tiles import PREFIXES, header_text, read_tiles
@@ -172,7 +172,8 @@ def add_routes(
         chosen = {job_id: writer_sources.of_job(conn, job_id)[0] for job_id in ids}
         uses = {job_id: writer_sources.names(offered, chosen[job_id]) for job_id in ids}
         missing = {job_id: writer_sources.unconfirmed(offered, chosen[job_id]) for job_id in ids}
-        states = {job_id: drafts.state(conn, data_dir, job_id) for job_id in ids}
+        config = settings()
+        states = {job_id: drafts.state(conn, data_dir, job_id, config) for job_id in ids}
         forms = {  # nothing is open on an application you already recorded
             job_id: found.open
             for job_id in ids
@@ -292,15 +293,16 @@ def add_routes(
         (preparer.waited.add if held else preparer.waited.discard)(job_id)
         free, doubts = not _busy(conn, job_id), _doubts(conn, current, job)
         missing = writer_sources.unconfirmed(writer_sources.offered(conn, current.resume), chosen)
-        writer, answers = writer_chosen(), runs.latest(conn, job_id, runs.ANSWERS)
+        config = settings()  # read once for the whole box
+        writer, answers = writer_chosen(config), runs.latest(conn, job_id, runs.ANSWERS)
         return page(
             request, "preparation.html", job_id=job_id, queued=queued, chosen=chosen, own=own,
-            files=uploads.offered(conn), **drafts.state(conn, data_dir, job_id),
+            files=uploads.offered(conn), **drafts.state(conn, data_dir, job_id, config),
             versions=runs.versions(conn, job_id), labels=runs.LABELS, notice=preparer.notice, writer=writer,
-            one_page=_one_page(), change_problem=change_problem, typed=typed, letter_problem=letter_problem,
+            one_page=_one_page(config), change_problem=change_problem, typed=typed, letter_problem=letter_problem,
             letter=drafts.letter(conn, data_dir, job_id), prepare_problem=prepare_problem,
             can_letter=free and not missing and writer, missing=missing, doubts=doubts,
-            confirm=" ".join(DOUBTS[doubt] for doubt in doubts) + ANYWAY, **drafts.council(conn, job_id),
+            confirm=" ".join(DOUBTS[doubt] for doubt in doubts) + ANYWAY, **drafts.council(conn, job_id, config),
             writing_answers=answers is not None and answers["status"] == "writing",
             held=held and ("giving way" if giving_way else "yours"), started=job["title"] if started else None,
             asked=None if asking is None else bool(asking and held and not giving_way),
@@ -337,9 +339,10 @@ def cannot(
         writer_sources.offered(conn, current.resume), writer_sources.of_job(conn, job["id"])[0]
     ):
         return "tiles"
-    if not writer_chosen():
+    config = settings()
+    if not writer_chosen(config):
         return "writer"
-    return None if alone or _council_chosen() else "council"
+    return None if alone or _council_chosen(config) else "council"
 
 
 def _busy(conn: sqlcipher3.Connection, job_id: int) -> bool:
@@ -361,25 +364,24 @@ def waived_of(request: Request) -> frozenset[str]:
     return frozenset(request.state.form.get("anyway", "").split())
 
 
-def _one_page() -> bool:
+def settings() -> Config | None:
+    """The settings file, read once for a page; None when it breaks the rules (shown on the Settings page)."""
     try:
-        return load_config().documents.one_page
-    except ConfigError:  # shown on the Settings page; the default meanwhile
-        return True
-
-
-def _council_chosen() -> bool:
-    try:
-        return load_config().ai.council_chosen
+        return load_config()
     except ConfigError:
-        return False
+        return None
 
 
-def writer_chosen() -> bool:
-    try:
-        return load_config().ai.writer is not None
-    except ConfigError:  # shown on the Settings page; nothing can be prepared meanwhile
-        return False
+def _one_page(config: Config | None) -> bool:
+    return config.documents.one_page if config else True  # the default meanwhile
+
+
+def _council_chosen(config: Config | None) -> bool:
+    return bool(config) and config.ai.council_chosen
+
+
+def writer_chosen(config: Config | None) -> bool:  # nothing can be prepared while the settings are broken
+    return bool(config) and config.ai.writer is not None
 
 
 def _file(conn: sqlcipher3.Connection, number: str) -> uploads.ResumeFile | None:
@@ -416,5 +418,6 @@ def _tiles_view(conn: sqlcipher3.Connection, data_dir: Path, file: uploads.Resum
         "contact_empty": not any(contact.get(field) for field, _ in tile_sets.CONTACT),
         "contact_missing": tile_sets.contact_check(contact, header_text(latex)),
         "pdf": pdf.built(pdf.master(data_dir, confirmed.set_id)) if current and not file else None,
-        "one_page": _one_page(), "files": files, "file": file, "default_sources": writer_sources.default(conn),
+        "one_page": _one_page(settings()), "files": files, "file": file,
+        "default_sources": writer_sources.default(conn),
     }  # fmt: skip

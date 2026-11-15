@@ -24,7 +24,7 @@ from app.submit import Field, FormError, fill_words, fills, greenhouse, lever, m
 from app.submit.match import MINE, WRITER
 from app.submit.preview import Preview
 from app.web import actions, queries
-from app.web.prepare import BUSY_JOB, NO_WRITER_YET, writer_chosen
+from app.web.prepare import BUSY_JOB, NO_WRITER_YET, settings, writer_chosen
 
 READERS = {"greenhouse": (greenhouse, "api"), "lever": (lever, "page")}  # site -> its reader, and where it reads from
 READ_FROM = {"api": "Greenhouse's public job board", "page": "Lever's application page", "browser": "the browser"}
@@ -214,7 +214,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
     async def write(request: Request, job_id: int) -> Response:
         """Write answers: the Writer drafts the form's long questions, in the background."""
         conn, job = request.app.state.conn, _job(request, job_id)
-        if not writer_chosen():
+        if not writer_chosen(settings()):
             return _part(request, job, failed=NO_WRITER_YET)
         if runs.writing(conn, job_id):
             return _part(request, job, failed=BUSY_JOB)

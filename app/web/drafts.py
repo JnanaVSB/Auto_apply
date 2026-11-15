@@ -23,7 +23,7 @@ DOUBT = {flow.CLOSED: "closed", flow.SKIPPED: "skipped"}  # a version stopped fo
 SHOWN = {"day": 60, "week": 26, "month": 24, "year": None}  # how many of each the Usage page lists; None: all
 
 
-def state(conn: sqlcipher3.Connection, data_dir: Path, job_id: int) -> dict:
+def state(conn: sqlcipher3.Connection, data_dir: Path, job_id: int, config: Config | None) -> dict:
     """What the Ready page and the job's box show: the newest version (and whether it failed), whether one is being
     written, what the PDF build found, the cost so far, and whether Prepare would write a new version."""
     latest, current = runs.latest(conn, job_id), runs.current(conn, job_id)
@@ -36,7 +36,7 @@ def state(conn: sqlcipher3.Connection, data_dir: Path, job_id: int) -> dict:
         "writing": runs.writing(conn, job_id), "outdated": done and runs.outdated(latest, current),
         "built": pdf.built(pdf.tailored(data_dir, job_id, latest["version"])) if done else None,
         "cost": spending.of_job(conn, job_id), "writable": runs.writable(latest, current),
-        "council_status": status(conn, latest, _rounds()),
+        "council_status": status(conn, latest, config.council.rounds if config else 3),  # 3: the default
     }  # fmt: skip
 
 
@@ -130,13 +130,6 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
         )  # fmt: skip
 
 
-def _rounds() -> int:
-    try:
-        return load_config().council.rounds
-    except ConfigError:  # shown on the Settings page; the default meanwhile
-        return 3
-
-
 def _pdf(path: Path) -> Response:
     if not path.is_file():
         raise HTTPException(404)
@@ -191,11 +184,9 @@ def status(conn: sqlcipher3.Connection, version: dict | None, rounds: int) -> st
     return f"council round {version['round']} of {rounds}" if members else "Writer writing"
 
 
-def council(conn: sqlcipher3.Connection, job_id: int) -> dict:
+def council(conn: sqlcipher3.Connection, job_id: int, config: Config | None) -> dict:
     """The job box's council part: notes, the status line, the wording switch, and Now, normal price's estimate."""
-    try:
-        config = load_config()
-    except ConfigError:
+    if config is None:
         return {}
     latest, letter = runs.latest(conn, job_id), runs.latest(conn, job_id, runs.LETTER)
     objected, no_truth = [], False
