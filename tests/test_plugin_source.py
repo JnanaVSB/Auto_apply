@@ -383,7 +383,7 @@ def test_a_box_that_isn_t_showing_is_not_read():
     assert "box.checkVisibility(box.matches(DROPDOWN) ? CSS_ONLY : SEEN)" in seen
     label = page_function("labelShown")
     assert "const label = box.labels?.[0];" in label and "label?.checkVisibility(SEEN)" in label
-    assert "return width > 0 && height > 0;" in label
+    assert "!roomy(label)" in label and "style.clipPath" in label and "style.color" in label  # a real, shown label
     assert "const CSS_ONLY = { checkVisibilityCSS: true };" in code(PAGE)
     assert "const SEEN = { checkOpacity: true, checkVisibilityCSS: true };" in code(PAGE)
 
@@ -430,7 +430,8 @@ def test_every_why_and_stop_is_one_the_app_knows():
     known = {*fill_words.LEFT, *plugin.PAGE_STOPS}
     assert known <= literals
     assert {word for word in literals if re.fullmatch(r"[a-z]+(?:-[a-z]+)+", word)} <= known | {
-        "aria-controls", "aria-disabled", "aria-label", "aria-owns", "aria-readonly", "aria-required", "aria-selected",
+        "aria-activedescendant", "aria-controls", "aria-disabled", "aria-label", "aria-owns", "aria-readonly",
+        "aria-required", "aria-selected",
         "one-time-code",
     }  # fmt: skip
 

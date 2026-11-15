@@ -84,13 +84,17 @@ SAME_PLACES = f"""SELECT id FROM jobs j INDEXED BY jobs_match_key WHERE match_ke
     AND (NOT {ON_FEEDS_ONLY} OR (:source != 'manual' AND {FREE}))
     AND (:source NOT LIKE 'feed:%' OR ({FREE} AND {NOT_ADDED_BY_YOU}))"""  # noqa: S608 (fixed text)
 # A Greenhouse job and a company page that carries its id (?gh_jid=) are one job: the ids are unique across boards.
-# A page joins only a job a feed may join, and only under the same company name (see _gh_twin): a link alone must not
-# rewrite a job. By a range on the (source, source_job_id) key (; is the character after :), read first through
-# CROSS JOIN: LIKE would read every entry, and starting from jobs every open job.
+# Whichever comes first, they join only if the saved job is one a feed may join, has the same company name and holds
+# no entry of the newcomer's source yet (see _gh_twin): a link alone must not rewrite or hide a job, nor put two
+# entries of one list on one job. By a range on the (source, source_job_id) key (; is the character after :), read
+# first through CROSS JOIN: LIKE would read every entry, and starting from jobs every open job.
 GH_BY_ID = f"""SELECT j.id, j.company FROM job_sources s CROSS JOIN jobs j ON j.id = s.job_id
     WHERE s.source >= 'greenhouse:' AND s.source < 'greenhouse;' AND s.source_job_id = ?
+    AND j.id NOT IN (SELECT job_id FROM job_sources WHERE source = ?)
     AND {FREE} AND {NOT_ADDED_BY_YOU} ORDER BY j.id"""  # noqa: S608 (fixed text)
-GH_LINKED = "SELECT id, apply_url FROM jobs WHERE instr(apply_url, 'gh_jid=') > 0 ORDER BY id"  # no index: once a save
+# Read once a save, with no index: a free job you didn't add, whose link carries an id
+GH_LINKED = f"""SELECT id, company, apply_url FROM jobs j WHERE instr(apply_url, 'gh_jid=') > 0
+    AND {FREE} AND {NOT_ADDED_BY_YOU} ORDER BY id"""  # noqa: S608 (fixed text)
 # The oldest free job with a company and title, whatever its places (see _same_name): for a feed, one it doesn't list
 # yet and you didn't add; for anything else, one on feeds and nothing else. By a range on match_key, on that index by
 # name: left to itself, SQLite would read every open job for each posting.
@@ -357,17 +361,24 @@ def _same_name(conn: sqlcipher3.Connection, job: Job) -> int | None:
 
 def _gh_twin(conn: sqlcipher3.Connection, job: Job, url: str, linked: dict) -> int | None:
     """The saved copy of a Greenhouse job found through a company page that carries its id; the lowest id if several do,
-    so the same job always merges into the same one. A board's job looks in `linked`, the id each saved link carries,
-    read once per save(): one read of every link, not one per new job. A page joins only a free job of the same
-    company (see GH_BY_ID)."""
+    so the same job always merges into the same one. Both ways, only a free job of the same company that holds no
+    entry of this source yet (see GH_BY_ID). A board's job looks in `linked`, the free jobs each saved link's id points
+    to, read once per save(): one read of every link, not one per new job."""
+    company = _squash(job.company)
+    if not company:  # an empty name never joins
+        return None
     if job.source.startswith("greenhouse:"):
         if None not in linked:  # not read yet in this save(); a link whose id isn't plain digits goes under None too
-            linked[None] = None
-            for job_id, link in conn.execute(GH_LINKED):
-                linked.setdefault(gh_jid_of(link), job_id)  # the lowest id, as the links come by id
-        return linked.get(job.source_job_id)
-    wanted, company = gh_jid_of(url), _squash(job.company)
-    rows = conn.execute(GH_BY_ID, (wanted,)) if wanted and company else ()
+            linked[None] = []
+            for job_id, saved, link in conn.execute(GH_LINKED):
+                linked.setdefault(gh_jid_of(link), []).append((job_id, _squash(saved)))  # by id, the lowest first
+        held = "SELECT 1 FROM job_sources WHERE job_id = ? AND source = ?"  # asked now: this save may have joined it
+        for job_id, saved in linked.get(job.source_job_id, ()):
+            if saved == company and not conn.execute(held, (job_id, job.source)).fetchone():
+                return job_id
+        return None
+    wanted = gh_jid_of(url)
+    rows = conn.execute(GH_BY_ID, (wanted, job.source)) if wanted else ()
     return next((job_id for job_id, saved in rows if _squash(saved) == company), None)
 
 

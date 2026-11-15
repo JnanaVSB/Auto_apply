@@ -525,11 +525,10 @@ def test_only_plain_digits_are_taken_as_the_id(value):
 
 
 def test_with_two_saved_pages_carrying_the_same_id_the_board_job_joins_the_oldest_every_time(conn):
-    jobs.save(conn, SIMPLIFY, [page_job(source_job_id="s-1")], ROLES, NOW)
     other = page_job(
         source_job_id="s-2", url="https://careers.other.example/apply?gh_jid=123", title="ML Intern (Fall)"
     )
-    jobs.save(conn, SIMPLIFY, [other], ROLES, NOW)
+    jobs.save(conn, SIMPLIFY, [page_job(source_job_id="s-1"), other], ROLES, NOW)  # one list: both stay open
     assert len(rows(conn)) == 2
     for _ in range(2):
         jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
@@ -544,7 +543,7 @@ def test_a_description_that_has_text_is_never_blanked_by_a_page_without_text(con
 
 
 def test_a_page_s_greenhouse_id_is_looked_up_by_the_entries_key_not_by_reading_every_entry(conn):
-    plan = [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {jobs.GH_BY_ID}", ("123",))]
+    plan = [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {jobs.GH_BY_ID}", ("123", SIMPLIFY))]
     assert plan[0] == "SEARCH s USING INDEX sqlite_autoindex_job_sources_1 (source>? AND source<?)"
     assert [step for step in plan if step.startswith("SCAN")] == []
 
@@ -560,11 +559,16 @@ def test_a_board_s_new_jobs_read_the_saved_links_once_per_collection(conn):
     assert conn.execute("SELECT job_id FROM job_sources WHERE source_job_id = '123'").fetchone() == (1,)
 
 
-def test_a_link_with_a_board_s_id_from_another_company_never_rewrites_the_board_s_job(conn):
-    jobs.save(conn, "greenhouse:acme", [board_job(sponsorship="no")], ROLES, NOW)
+@pytest.mark.parametrize("board_first", [True, False])
+def test_a_link_with_a_board_s_id_from_another_company_never_joins_the_board_s_job_in_either_order(conn, board_first):
     crafted = page_job(company="Evil Corp", url="https://evil.example/apply?gh_jid=123", sponsorship="offers")
-    jobs.save(conn, SIMPLIFY, [crafted], ROLES, LATER)
-    assert rows(conn, "company, sponsorship") == [("Acme", "no"), ("Evil Corp", "offers")]
+    steps = [("greenhouse:acme", board_job(sponsorship="no")), (SIMPLIFY, crafted)]
+    for source, found in steps if board_first else reversed(steps):
+        jobs.save(conn, source, [found], ROLES, NOW)
+    assert sorted(rows(conn, "company, sponsorship, apply_url")) == [
+        ("Acme", "no", "https://job-boards.greenhouse.io/acme/jobs/123"),
+        ("Evil Corp", "offers", "https://evil.example/apply?gh_jid=123"),
+    ]
 
 
 @pytest.mark.parametrize("mark", ["added_by_you = 1", "not_interested = 1"])
@@ -577,7 +581,43 @@ def test_a_feed_link_with_a_board_s_id_never_joins_a_job_you_added_or_turned_dow
     assert rows(conn, "salary") == [(None,), ("$1",)]
 
 
-def test_a_page_naming_the_company_another_way_still_joins_a_free_board_job(conn):
-    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
-    jobs.save(conn, SIMPLIFY, [page_job(company="ACME.")], ROLES, LATER)
+@pytest.mark.parametrize("mark", ["added_by_you = 1", "not_interested = 1"])
+def test_a_board_s_posting_never_joins_a_saved_page_you_added_or_turned_down(conn, mark):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    with conn:
+        conn.execute(f"UPDATE jobs SET {mark}")  # noqa: S608 (test values)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert rows(conn, "description") == [(None,), ("Train models.",)]  # the real posting is its own job, shown
+
+
+@pytest.mark.parametrize("board_first", [True, False])
+def test_a_page_naming_the_company_another_way_still_joins_a_free_board_job_in_either_order(conn, board_first):
+    steps = [("greenhouse:acme", board_job()), (SIMPLIFY, page_job(company="ACME."))]
+    for source, found in steps if board_first else reversed(steps):
+        jobs.save(conn, source, [found], ROLES, NOW)
     assert rows(conn, "company, description") == [("ACME.", "Train models.")]
+
+
+@pytest.mark.parametrize("board_first", [True, False])
+def test_a_job_with_no_company_name_never_joins_through_a_link(conn, board_first):
+    steps = [("greenhouse:acme", board_job(company="")), (SIMPLIFY, page_job(company=" "))]
+    for source, found in steps if board_first else reversed(steps):
+        jobs.save(conn, source, [found], ROLES, NOW)
+    assert len(rows(conn)) == 2
+
+
+def test_two_postings_of_one_board_never_land_on_one_job_through_a_saved_link(conn):
+    listing = "https://acme.example/careers/ml?gh_jid=124"
+    jobs.save(conn, FEED, [feed_job(source_job_id=listing, url=listing, locations=[])], ROLES, NOW)
+    postings = [board_job(locations=["New York, NY"]), board_job(source_job_id="124")]  # 123 joins the feed by name
+    jobs.save(conn, "greenhouse:acme", postings, ROLES, LATER)
+    held = "SELECT job_id FROM job_sources WHERE source = 'greenhouse:acme' ORDER BY source_job_id"
+    assert [row[0] for row in conn.execute(held)] == [1, 2]
+
+
+def test_two_entries_of_one_list_carrying_one_board_id_never_both_join_the_board_job(conn):
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    other = page_job(source_job_id="s-2", url="https://careers.acme.example/apply?gh_jid=123")
+    jobs.save(conn, SIMPLIFY, [page_job(), other], ROLES, LATER)
+    held = "SELECT job_id FROM job_sources WHERE source = ? ORDER BY source_job_id"
+    assert [row[0] for row in conn.execute(held, (SIMPLIFY,))] == [1, 2]

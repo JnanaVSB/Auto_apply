@@ -658,9 +658,8 @@ def _page(request: Request, name: str, status: int = 200, **values) -> HTMLRespo
 
 
 def _toolbar_alarm(conn: sqlcipher3.Connection) -> bool:
-    started = fills.toolbar_started(conn)  # counted first: with none, the settings file is never read
     try:
-        return started > 0 and 2 * started >= load_config().fills_per_day
+        return fills.toolbar_heavy(conn, lambda: load_config().fills_per_day)
     except ConfigError:
         return False
 

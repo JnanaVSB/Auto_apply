@@ -115,14 +115,17 @@ const whyNoForm = (anchor) => (!anchor && LIMIT.test(document.body.innerText) ? 
 // A name or id the whole page uses once, so a file box outside the form can't be mistaken for another.
 const usedOnce = (key) => document.querySelectorAll(`[name="${CSS.escape(key)}"], [id="${CSS.escape(key)}"]`).length === 1;
 
-const roomy = (box) => box.getBoundingClientRect().width > 1 && box.getBoundingClientRect().height > 1;
+const roomy = (item) => item.getBoundingClientRect().width > 1 && item.getBoundingClientRect().height > 1;
 
 // A see-through, clipped or tiny radio or tick counts only while its own label is on screen and has a size, so a form
 // can't hold an answer that nothing on screen shows.
 function labelShown(box) {
   const label = box.labels?.[0];
-  const { width, height } = label?.checkVisibility(SEEN) ? label.getBoundingClientRect() : { width: 0, height: 0 };
-  return width > 0 && height > 0;
+  if (!label?.checkVisibility(SEEN) || !roomy(label)) return false;
+  const { right, bottom } = label.getBoundingClientRect();
+  const style = getComputedStyle(label);
+  const clipped = style.clipPath !== "none" || !["auto", ""].includes(style.clip);
+  return right + scrollX > 0 && bottom + scrollY > 0 && !clipped && !/^rgba\(.*, 0\)$|^transparent$/.test(style.color);
 }
 
 function visible(box) {

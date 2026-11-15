@@ -139,9 +139,11 @@ def toolbar_started(conn: sqlcipher3.Connection) -> int:
     return conn.execute(TOOLBAR_COUNTED, (_midnight(moment), moment)).fetchone()[0]
 
 
-def toolbar_heavy(conn: sqlcipher3.Connection, cap: int) -> bool:
-    """Whether the toolbar started half of today's limit or more: the key of its browser may not be only yours."""
-    return 2 * toolbar_started(conn) >= cap
+def toolbar_heavy(conn: sqlcipher3.Connection, cap: Callable[[], int]) -> bool:
+    """Whether the toolbar started half of today's limit or more: the key of its browser may not be only yours. The
+    limit is asked for only when some fill started, so a quiet day never reads the settings."""
+    started = toolbar_started(conn)
+    return started > 0 and 2 * started >= cap()
 
 
 def why_not_read(conn: sqlcipher3.Connection, job: dict) -> str | None:

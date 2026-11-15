@@ -25,7 +25,11 @@ function shownPick(box, root) {
 }
 
 // The option the widget itself marks as chosen, never the words typed into its box.
-const markedPick = (box, root) => optionsOf(box, root).find((option) => option.getAttribute("aria-selected") === "true")?.textContent ?? "";
+// An option the box's own highlight points at is only under the cursor, not chosen.
+const markedPick = (box, root) =>
+  optionsOf(box, root).find(
+    (option) => option.getAttribute("aria-selected") === "true" && option.id !== box.getAttribute("aria-activedescendant"),
+  )?.textContent ?? "";
 const namesList = (box) => Boolean(box.getAttribute("aria-controls") || box.getAttribute("aria-owns"));
 
 // Only the list the box itself names, by exact id, from aria-controls or aria-owns, in this document and apart from the

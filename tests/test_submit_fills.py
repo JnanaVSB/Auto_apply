@@ -80,21 +80,21 @@ def toolbar_fill(conn, started_on, toolbar=1):
 def test_the_toolbar_is_heavy_at_half_the_days_limit(conn, laptop, at, cap, made, heavy):
     for _ in range(made):
         toolbar_fill(conn, EARLIER)
-    assert fills.toolbar_heavy(conn, cap) is heavy
+    assert fills.toolbar_heavy(conn, lambda: cap) is heavy
 
 
 def test_button_fills_and_yesterday_s_toolbar_fills_do_not_count_toward_the_warning(conn, laptop, at):
     for _ in range(6):
         toolbar_fill(conn, EARLIER, toolbar=0)
         toolbar_fill(conn, YESTERDAY)
-    assert not fills.toolbar_heavy(conn, 10)
+    assert not fills.toolbar_heavy(conn, lambda: 10)
 
 
 def test_a_heavy_toolbar_never_blocks_a_fill_below_the_limit(conn, laptop, at):
     for _ in range(5):
         toolbar_fill(conn, EARLIER)
     assert (
-        fills.toolbar_heavy(conn, 10)
+        fills.toolbar_heavy(conn, lambda: 10)
         and fills.why_not(conn, job(conn), READY, LIMITS.model_copy(update={"fills_per_day": 10})) is None
     )
 
