@@ -80,7 +80,11 @@ Then connect it. These are all the places a new kind needs:
 4. **`app/fetch.py` (`COLLECT_HOSTS`):** the API host from `api_url`. This list is separate on purpose: it is the
    security list of sites the app may contact, so adding to it is the owner's decision.
 5. **Hand-written wording that names the kinds:** the Add company tip and its "not found" message in
-   `app/web/actions.py`, and the first paragraph of this guide.
+   `app/web/actions.py`, the two hints on the Add page (`app/web/templates/add.html`), the places in `README.md`
+   that list "Greenhouse, Lever and Ashby", and the first paragraph of this guide.
+6. **Only if the new site's boards report their own company name** (as Greenhouse's do):
+   `reported_company` in `app/sources/boards.py`, and the "the board does not say its company name" sentence in
+   `app/web/templates/add.html` and `app/web/templates/boards.html`.
 
 The test `test_every_board_kind_is_connected` fails until items 1, 3 and 4 are done.
 

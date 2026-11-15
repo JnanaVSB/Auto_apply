@@ -22,8 +22,8 @@ from app.config import AISettings, Config, ConfigError, ScoringSettings, SourceS
 from app.fetch import Fetcher, FetchError, NotFound
 from app.gmail.match import LEGAL
 from app.keychain import KeychainError
-from app.sources import BOARD_NAME, SourceError, closed_site, greenhouse
-from app.sources.boards import BOARDS
+from app.sources import BOARD_NAME, SourceError, closed_site
+from app.sources.boards import BOARDS, reported_company
 from app.sources.feeds import FEEDS
 
 MAX_NAME = 100
@@ -190,7 +190,7 @@ def _find_boards(
         boards.append(
             FoundBoard(
                 board,
-                greenhouse.reported_company(found, name) if kind == "greenhouse" else None,
+                reported_company(kind, found, name),
                 len(found),
                 sum(jobs.wanted(job, roles) for job in found),
                 [job.title for job in found[:3]],

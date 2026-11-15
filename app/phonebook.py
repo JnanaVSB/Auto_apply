@@ -25,8 +25,8 @@ from app import collect, db, jobs
 from app.collect import CollectError, Download, Output, now
 from app.config import Config, load_config
 from app.fetch import COLLECT_HOSTS, COMMON_CRAWL, Fetcher, FetchError, Guarded, NotFound, Unreachable
-from app.sources import BOARD_HOSTS, SourceError, board_of, greenhouse, hn, simplify, untagged_json
-from app.sources.boards import BOARDS
+from app.sources import BOARD_HOSTS, SourceError, board_of, hn, simplify, untagged_json
+from app.sources.boards import BOARDS, reported_company
 
 CRAWLS = f"https://{COMMON_CRAWL}/collinfo.json"
 CRAWL_ID = re.compile(r"CC-MAIN-[0-9]{4}-[0-9]{2}")
@@ -315,7 +315,7 @@ def _check(
     else:
         found = download[0]
         kind, _, short = board.partition(":")
-        company = greenhouse.reported_company(found, short) if kind == "greenhouse" else None  # only Greenhouse says
+        company = reported_company(kind, found, short)
         titles[board] = _titles([job.title for job in found])
         same = found_by != "cross-check" or len(_titles_of(conn, cross_of, titles) & titles[board]) >= SAME_TITLES
         result = "added" if same else "to confirm"
