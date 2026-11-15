@@ -51,7 +51,11 @@ WORD = re.compile(rf"(?:{PLACEHOLDER.pattern}|\S)+")  # no spaces, but a placeho
 LINKS = ("linkedin", "github", "portfolio", "scholar", "other_link")
 NO_NAME = "Fill in your full name in the Questionnaire first: the privacy filter needs it to hide your name."
 # The name at the top of a source: \name{..} or \author{..}, else its first big line, as in {\Huge Alex Example}
-HEADER_NAME = re.compile(rf"\\(?:name|author)\s*({GROUP})|\\(?:Huge|huge|LARGE|Large)(?![A-Za-z@])([^\n}}]*)")
+# moderncv and Awesome-CV give the name in two parts: \name{First}{Last}, \firstname{First}\familyname{Last}
+HEADER_NAME = re.compile(
+    rf"\\(?:name|author|firstname)\s*({GROUP})(?:\s*(?:\\(?:familyname|lastname)\s*)?({GROUP}))?"
+    rf"|\\(?:Huge|huge|LARGE|Large)(?![A-Za-z@])([^\n}}]*)"
+)
 NAME_WORD = re.compile(r"[^\W\d_]+(?:[.'’-][^\W\d_]*)*")  # letters, with dots, apostrophes or hyphens inside
 LATIN = [chr(code) for code in range(0xC0, 0x250)]  # accented letters: Latin-1, Latin Extended-A and -B
 STROKES = str.maketrans("øØłŁđĐıħĦ", "oOlLdDihH")  # letters Unicode doesn't split into a plain letter and a mark
@@ -192,9 +196,10 @@ def _names(name: str, preferred: str) -> list[str]:
 def _header_name(latex: str) -> str:
     """The name at the top of a source (2 to 5 words of letters), or "" when there is none."""
     for match in HEADER_NAME.finditer(header_latex(latex)):
-        words = plain_text(match[1] or match[2]).split()
-        if 2 <= len(words) <= 5 and all(NAME_WORD.fullmatch(word) for word in words):
-            return " ".join(words)
+        for text in (match[1] or match[3], f"{match[1]} {match[2]}" if match[1] and match[2] else ""):
+            words = plain_text(text).split()
+            if 2 <= len(words) <= 5 and all(NAME_WORD.fullmatch(word) for word in words):
+                return " ".join(words)
     return ""
 
 

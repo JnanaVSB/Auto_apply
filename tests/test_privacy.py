@@ -138,6 +138,29 @@ def test_the_name_at_the_top_of_each_source_is_hidden_too():
     assert PLACEHOLDERS.fullmatch(filter_.hide("Alex Example and S. Sample-Person built it"))
 
 
+@pytest.mark.parametrize(
+    "header", [r"\name{Alex}{Example}", r"\firstname{Alex}\familyname{Example}", r"\name{Alex} {Example}"]
+)
+def test_a_name_given_in_two_parts_at_the_top_of_a_source_is_hidden_too(header):
+    filter_ = privacy.shield({"full_name": "Alexander Smith"}, [header + r"\begin{document}"], [])
+    hidden = filter_.hide("Alex Example built it")
+    assert "Alex" not in hidden and "Example" not in hidden and hidden.endswith("built it")
+
+
+@pytest.mark.parametrize(
+    "header", [r"\name{Sam Sample}{Engineer}", r"\name{Sam Sample}{\textbf{Engineer}}", r"\name{Sam Sample}{}"]
+)
+def test_a_first_group_that_is_a_full_name_ignores_the_group_after_it(header):
+    assert privacy._header_name(header) == "Sam Sample"
+
+
+@pytest.mark.parametrize(
+    "header", [r"\name{Alex}{\textbf{2025}}", r"\name{Alex}{}", r"\firstname{Alex}", r"\name{Alex}"]
+)
+def test_an_unusable_second_group_gives_no_name_and_raises_nothing(header):
+    assert privacy._header_name(header) == ""
+
+
 @pytest.mark.parametrize("form", ["NFC", "NFD"])  # an accent as one character, or as a letter and a mark
 def test_a_spelling_found_in_the_sources_comes_back_exactly(form):
     authors = unicodedata.normalize(form, "A. J. Example and J. Exámple. Fake. 2025.")
