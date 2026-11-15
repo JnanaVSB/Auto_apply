@@ -61,9 +61,12 @@ LINK_BOARD = """INSERT INTO sources (name, found_by) VALUES (?, 'simplify') ON C
 NO_ROLES = jobs.Roles.from_settings(RoleSettings())  # no target roles: the same empty set for every job you add
 LISTED_BY = "SELECT count(*) FROM job_sources WHERE source = ? AND listed = 1"
 SAVED_BY_LINK = "SELECT id, company, title, description FROM jobs WHERE apply_url = ?"
+JOINED = """SELECT company, title, description FROM jobs WHERE id = (SELECT job_id FROM job_sources
+    WHERE source = 'manual' AND source_job_id = ?)"""  # the saved job your entry joined
 # Simplify's lists never give a job's text, so only a board or a feed can have written it
 HAS_SOURCE_TEXT = "SELECT 1 FROM job_sources WHERE job_id = ? AND source != 'manual' AND source NOT LIKE 'simplify:%'"
 MAX_PASTED = 20_000  # characters of a job's text
+UNUSED = ". It already has a description, so the text you pasted was not used."
 COUNT_MISS = """INSERT INTO sources (name, misses, found_by) VALUES (?, 1, 'you') ON CONFLICT (name)
     DO UPDATE SET misses = misses + 1 RETURNING misses"""  # only one of your extra_boards is new here
 # A "discovered" board: found by the phone book, with no job saved from it yet (0 or 1, never NULL).
@@ -553,6 +556,10 @@ def add(
     if posting:
         with conn:  # remembered (and no longer retired), so later collections keep this job up to date
             conn.execute(SAVE_SOURCE, (source, None, now()))
+    elif not counts.new:  # your entry joined a job saved from elsewhere (its board's id was in the link): name that job
+        company, title, description = conn.execute(JOINED, (job.source_job_id,)).fetchone()
+        unused = pasted and description != pasted
+        return f"Already saved: {company}, {title}" + (UNUSED if unused else "")
     return f"{'Added' if counts.new else 'Already saved'}: {job.company}, {job.title}"
 
 

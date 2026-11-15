@@ -393,3 +393,17 @@ def test_the_dashboards_add_job_marks_text_pasted_on_a_saved_job_as_yours_and_a_
                 ["Remote"], description="The board's text.")  # fmt: skip
     jobs.save(conn, "greenhouse:acme", [board], ROLES, NOW)
     assert description(conn) == "My pasted text."
+
+
+@pytest.mark.parametrize("text", ["The board's text.", None])
+def test_a_company_page_link_that_joins_a_board_job_names_that_job_and_says_when_the_paste_was_not_used(conn, text):
+    board = Job("greenhouse:acme", "123", "Acme", "ML Engineer", "https://job-boards.greenhouse.io/acme/jobs/123",
+                ["Remote"], description=text)  # fmt: skip
+    jobs.save(conn, "greenhouse:acme", [board], ROLES, NOW)
+    link = "https://careers.acme.example/jobs/ml?gh_jid=123"
+    said = collect.add(conn, None, link, details=("ACME", "Typed Title"), text="My pasted text.")
+    assert one(conn, "SELECT count(*) FROM jobs")[0] == 1  # joined, not a second job
+    if text:  # the board's text stays, and you are told your paste was not used
+        assert said == "Already saved: Acme, ML Engineer" + collect.UNUSED and description(conn) == text
+    else:  # an empty job takes your paste
+        assert said == "Already saved: Acme, ML Engineer" and description(conn) == "My pasted text."
