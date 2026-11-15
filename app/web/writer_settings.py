@@ -105,21 +105,26 @@ def _member(request: Request, config: Config) -> str:
 
 def _moves_a_key(form: dict[str, str], role: dict, current: AIRole | None) -> bool:
     """Whether this save of your own address could send the own-address key somewhere it was not saved for: a key
-    turned on where the saved role used none (the key may be one saved for another host), or any other host while a key
-    is on now or was used before. Decided by the form's kind: no address (OpenAI's too) can be typed to receive it."""
+    turned on where the saved role used none (the key may be one saved for another host), or any other scheme, host or
+    port while a key is on now or was used before. Decided by the form's kind: no address (OpenAI's too) can be typed
+    to receive it."""
     if form.get("kind") != "own":
         return False
     saved = current is not None and current.own
     used_before, on_now = bool(saved and current.key_name), bool(role.get("key_name"))
-    same_host = saved and _host_of(role["address"]) == _host_of(current.address)
+    same_host = saved and _origin(role["address"]) == _origin(current.address)
     return (on_now and not (used_before and same_host)) or (used_before and not same_host)
 
 
-def _host_of(address: str) -> str | None:
+def _origin(address: str) -> tuple[str, str, int | None] | None:
+    """Where an address sends its requests: scheme, host and port (the scheme's usual port when none is written);
+    None when it can't be read. On the phone a key stays only where all three are the same."""
     try:
-        return urlsplit(address).hostname
-    except ValueError:
+        parts = urlsplit(address)
+        port = parts.port if parts.port is not None else {"https": 443, "http": 80}.get(parts.scheme)
+    except ValueError:  # a broken address, or a port out of range
         return None
+    return (parts.scheme, parts.hostname, port) if parts.hostname else None
 
 
 def _role_of(config: Config, member: str) -> AIRole | None:

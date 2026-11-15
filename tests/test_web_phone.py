@@ -667,9 +667,9 @@ def test_the_writer_keys_are_refused_on_the_phone_but_the_page_is_shown(phone, d
 SAVED_OWN = "      service: openai-compatible\n      model: my-model\n      address: https://a.example/v1\n"
 
 
-def writer_config(tmp_path, data_dir, monkeypatch, key=True, member="writer"):
-    """A settings file whose Writer (or other member) uses your own address a.example, with or without a key."""
-    role = SAVED_OWN + ("      key_name: own-address\n" if key else "")
+def writer_config(tmp_path, data_dir, monkeypatch, key=True, member="writer", address="https://a.example/v1"):
+    """A settings file whose Writer (or other member) uses your own address (a.example), with or without a key."""
+    role = SAVED_OWN.replace("https://a.example/v1", address) + ("      key_name: own-address\n" if key else "")
     (tmp_path / "config.yaml").write_text(f"data_dir: {data_dir}\nai:\n  {member}:\n{role}", encoding="utf-8")
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.yaml")
     monkeypatch.setattr(writer_settings.ollama, "installed", lambda *args: [])
@@ -685,7 +685,7 @@ def saved_writer(path):
 
 
 @pytest.mark.parametrize("member", ["writer", "truth"])
-@pytest.mark.parametrize("address", ["https://b.example/v1", "https://api.openai.com/v1"])
+@pytest.mark.parametrize("address", ["https://b.example/v1", "https://api.openai.com/v1", "https://a.example:8443/v1"])
 def test_the_phone_cannot_point_a_saved_key_at_another_host(phone, tmp_path, data_dir, monkeypatch, address, member):
     path = writer_config(tmp_path, data_dir, monkeypatch, key=True, member=member)
     cookie, session = phone_login(phone)
@@ -758,6 +758,24 @@ def test_the_phone_may_still_change_the_model_and_test_an_address_that_keeps_its
     assert saved.status_code == 303 and saved_writer(path).model == "other-model"
     tested = phone.post(writer_settings.PAGE + "/test", data={"csrf_token": session.csrf}, headers=cookie | ORIGIN)
     assert tested.status_code == 200 and "It works." in words(tested)
+    for same_place in ("https://a.example:443/v3", "HTTPS://A.Example/v4"):  # the usual port written out; any case
+        form = own_form(session, same_place, needs_key="on")
+        assert (
+            phone.post(writer_settings.PAGE, data=form, headers=cookie | ORIGIN, follow_redirects=False).status_code
+            == 303
+        )
+        assert saved_writer(path).address == same_place and saved_writer(path).key_name == "own-address"
+
+
+@pytest.mark.parametrize("address", ["http://192.168.1.5/v1", "http://192.168.1.5:443/v1"])
+def test_the_phone_cannot_move_a_saved_key_from_https_to_plain_http(phone, tmp_path, data_dir, monkeypatch, address):
+    path = writer_config(tmp_path, data_dir, monkeypatch, key=True, address="https://192.168.1.5/v1")
+    cookie, session = phone_login(phone)
+    response = phone.post(
+        writer_settings.PAGE, data=own_form(session, address, needs_key="on"), headers=cookie | ORIGIN
+    )
+    assert response.status_code == 200 and writer_settings.ADDRESS_ON_THE_LAPTOP in words(response)
+    assert (saved_writer(path).address, saved_writer(path).key_name) == ("https://192.168.1.5/v1", "own-address")
 
 
 def test_the_laptop_still_moves_a_key_to_another_host(laptop, tmp_path, data_dir, monkeypatch):
