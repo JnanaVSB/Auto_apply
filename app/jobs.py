@@ -56,6 +56,10 @@ INACTIVE = "inactive on Simplify"  # only Simplify marks jobs inactive
 NOT_IN_FEED, FEED_OFF = "no longer in the feed", "feed turned off"
 BOARD_SHUT_DOWN, STOPPED_HIRING = "board shut down", "company stopped hiring"
 NOT_RECORDED = "reason not recorded (before 2026-10-21)"  # filled in on the source's next successful read
+KNOWN_ENTRY = "SELECT 1 FROM job_sources WHERE source = ? AND source_job_id = ?"
+# a board or feed entry of the job other than the one being saved: only those write a job's text
+OTHER_TEXT_SOURCE = """SELECT 1 FROM job_sources WHERE job_id = ? AND source NOT LIKE 'simplify:%'
+    AND source != 'manual' AND NOT (source = ? AND source_job_id = ?)"""
 SAVE_ENTRY = """INSERT INTO job_sources (source, source_job_id, job_id, listed, unlisted_on, unlisted_reason)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (source, source_job_id) DO UPDATE SET job_id = excluded.job_id,
     listed = excluded.listed, unlisted_reason = excluded.unlisted_reason, unlisted_on = CASE
@@ -293,6 +297,14 @@ def _save_one(conn: sqlcipher3.Connection, job: Job, roles: Roles, now: str, cou
         values["manual"] = is_simplify_site(url)
         job_id = conn.execute(INSERT_JOB, values).lastrowid
     unlisted = (None, None) if job.listed else (now[:10], INACTIVE)
+    entry = (job_id, job.source, job.source_job_id)
+    # Text on a job that no board or feed has written is the owner's own (Simplify's lists carry none): a new entry that
+    # merges in fills an empty description and replaces nothing. A board refreshing its own listing is not new.
+    keep_text = (
+        not new
+        and conn.execute(KNOWN_ENTRY, entry[1:]).fetchone() is None
+        and (conn.execute(OTHER_TEXT_SOURCE, entry).fetchone() is None)
+    )
     # recorded before merging, so a newly found company board owns its details at once
     conn.execute(SAVE_ENTRY, (job.source, job.source_job_id, job_id, job.listed, *unlisted))
     counts.kept += job.listed
@@ -318,6 +330,8 @@ def _save_one(conn: sqlcipher3.Connection, job: Job, roles: Roles, now: str, cou
         name: value if value not in NOT_KNOWN and (old[name] in NOT_KNOWN or may_replace(name)) else old[name]
         for name, value in fields.items()
     }
+    if keep_text and old["description"] not in NOT_KNOWN:
+        merged["description"] = old["description"]
     conn.execute(UPDATE_JOB, merged | {"now": now, "id": job_id, "added": added, "check": check})
     counts.updated += merged != old or (added, check) != (old_added, old_check)
 

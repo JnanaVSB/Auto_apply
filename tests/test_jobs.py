@@ -556,3 +556,31 @@ def test_looking_for_a_page_with_an_id_stays_quick_on_five_thousand_jobs(conn):
     for _ in range(20):
         jobs._gh_twin(conn, board_job(source_job_id="777"), "https://job-boards.greenhouse.io/acme/jobs/777")
     assert (time.perf_counter() - started) / 20 < 0.05  # seconds for one look: a scan of the links, no index needed
+
+
+# Text already there is replaced only by a refresh of the entry that is saved again, never by another entry merging in
+
+
+def test_text_you_pasted_stays_when_a_board_entry_or_a_company_page_merges_into_the_job(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET description = 'My own words.'")
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)  # joins through the gh_jid link
+    assert rows(conn, "description") == [("My own words.",)]
+    assert len(rows(conn)) == 1
+
+
+def test_a_job_with_no_text_gets_the_boards_text_when_it_merges_in(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    assert rows(conn, "description") == [(None,)]
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert rows(conn, "description") == [("Train models.",)]
+
+
+def test_the_same_board_listing_collected_again_refreshes_its_text_and_reruns_change_nothing(conn):
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    new_text = replace(board_job(), description="New wording.")
+    jobs.save(conn, "greenhouse:acme", [new_text], ROLES, LATER)
+    assert rows(conn, "description") == [("New wording.",)]
+    again = jobs.save(conn, "greenhouse:acme", [new_text], ROLES, LATER)
+    assert rows(conn, "description") == [("New wording.",)] and again.updated == 0
