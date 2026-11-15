@@ -341,3 +341,40 @@ def test_a_job_you_recorded_shows_no_open_decisions(client, conn, data_dir, jobs
             "(?, '2026-11-04', 'now', 'by hand', 'https://jobs.example/1', '[]', '[]')", (jobs["Fresh"],),
         )  # fmt: skip
     assert ">Fresh</a>" in client.get("/ready").text and "Decision required" not in client.get("/ready").text
+
+
+def moved(conn, job_id, stage, round_=None):
+    applied = None if stage == "ready" else "2026-11-01"
+    with conn:
+        conn.execute(
+            "INSERT INTO tracker (job_id, stage, round, applied_on, changed_on) VALUES (?, ?, ?, ?, ?)",
+            (job_id, stage, round_, applied, "2026-11-02T00:00:00+00:00"),
+        )
+
+
+@pytest.mark.parametrize(("stage", "round_"), [("applied", None), ("interview", "1"), ("rejected", None)])
+def test_a_job_moved_on_at_the_tracker_leaves_ready_and_its_count_but_not_the_jobs_page(
+    client, conn, jobs, stage, round_
+):
+    moved(conn, jobs["Fresh"], stage, round_)
+    text = client.get("/ready").text
+    assert ">Fresh</a>" not in text and ">Anyway</a>" in text and "1 job ready." in text
+    assert ">Fresh</a>" in client.get("/?f=1&status=open&scoring=ready").text
+
+
+def test_a_job_still_at_ready_on_the_tracker_stays_on_ready(client, conn, jobs):
+    moved(conn, jobs["Fresh"], "ready")
+    assert ">Fresh</a>" in (text := client.get("/ready").text) and "2 jobs ready." in text
+
+
+def test_the_jobs_link_on_ready_keeps_working_and_never_carries_at_ready(client, conn, jobs):
+    moved(conn, jobs["Fresh"], "applied")
+    text = client.get("/ready").text
+    link = "/?f=1&amp;status=open&amp;scoring=ready"
+    assert f'href="{link}"' in text and "at_ready" not in text
+    assert ">Fresh</a>" in client.get(link.replace("&amp;", "&")).text
+
+
+def test_at_ready_in_the_address_changes_nothing_on_the_jobs_page(client, conn, jobs):
+    moved(conn, jobs["Fresh"], "applied")
+    assert ">Fresh</a>" in client.get("/?f=1&status=open&scoring=ready&at_ready=1").text

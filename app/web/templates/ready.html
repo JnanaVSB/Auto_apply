@@ -4,7 +4,7 @@
 <h1>Ready to Apply</h1>
 {% with back = "/ready?page=" ~ listing.number %}{% include "view_switch.html" %}{% endwith %}
 <p class="hint">Open jobs scored at or above your ready threshold by your current model with your current resume, and the ones you marked "Prepare anyway"; newest first. Nothing is ever submitted from here.
-  <a href="{{ view.address(page=1) }}">Filter or sort these on the Jobs page</a>.</p>
+  <a href="{{ view.address(page=1, at_ready=False) }}">Filter or sort these on the Jobs page</a>.</p>
 {% if problem %}<p class="error" role="alert">{{ problem }}{% if problem.startswith("Confirm the entries") %} <a href="/resume-profile">Open the Resume Profile</a>{% endif %}</p>{% endif %}
 {% if skipped %}
 <form method="post" action="/ready/{{ skipped }}/skip" class="result">

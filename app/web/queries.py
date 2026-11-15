@@ -131,6 +131,7 @@ class Filters:
     hidden: str = "hide"
     scoring: tuple[str, ...] = ()
     odd: bool = False  # only scores that look odd
+    at_ready: bool = False  # set only by the Ready page, never read from the address: not moved on at the Tracker
     score_from: str = ""  # whole numbers 0 to 100, kept as typed
     score_to: str = ""
     sort: str = "posted"
@@ -288,6 +289,8 @@ def _where(view: Filters, *, status: bool = True) -> tuple[str, list]:
         add("added_by_you = 1")
     if view.scoring:
         add(f"{STATUS} IN ({', '.join('?' * len(view.scoring))})", *view.scoring)
+    if view.at_ready:
+        add(AT_READY)
     if view.odd:
         add(ODD)
     if view.score_from:

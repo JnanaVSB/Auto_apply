@@ -166,7 +166,7 @@ def add_routes(
         """The jobs ready for preparation (one rule, in app.scoring.ready), newest first."""
         conn, current, number = request.app.state.conn, scoring(), request.query_params.get("page", "1")
         view = queries.Filters(
-            scoring=("ready",), page=max(1, int(number)) if queries.PAGE_NUMBER.fullmatch(number) else 1
+            scoring=("ready",), at_ready=True, page=max(1, int(number)) if queries.PAGE_NUMBER.fullmatch(number) else 1
         )
         listing, offered = queries.list_jobs(conn, view, current), writer_sources.offered(conn, current.resume)
         ids = [job["id"] for job in listing.jobs]
