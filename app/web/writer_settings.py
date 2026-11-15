@@ -104,13 +104,15 @@ def _member(request: Request, config: Config) -> str:
 
 
 def _moves_a_key(form: dict[str, str], role: dict, current: AIRole | None) -> bool:
-    """Whether this save points your own address, with a key used now or saved before, at any host but the saved one.
-    Decided by the form's kind, so no address (OpenAI's too) can be typed to receive the own-address key."""
+    """Whether this save of your own address could send the own-address key somewhere it was not saved for: a key
+    turned on where the saved role used none (the key may be one saved for another host), or any other host while a key
+    is on now or was used before. Decided by the form's kind: no address (OpenAI's too) can be typed to receive it."""
     if form.get("kind") != "own":
         return False
     saved = current is not None and current.own
-    uses_key = bool(role.get("key_name")) or bool(saved and current.key_name)
-    return uses_key and _host_of(role["address"]) != (_host_of(current.address) if saved else None)
+    used_before, on_now = bool(saved and current.key_name), bool(role.get("key_name"))
+    same_host = saved and _host_of(role["address"]) == _host_of(current.address)
+    return (on_now and not (used_before and same_host)) or (used_before and not same_host)
 
 
 def _host_of(address: str) -> str | None:

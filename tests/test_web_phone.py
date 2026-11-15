@@ -711,6 +711,42 @@ def test_the_phone_cannot_tick_a_key_for_another_host_either_when_the_saved_addr
     assert allowed.status_code == 303 and saved_writer(path).address == "https://b.example/v1"  # no key anywhere
 
 
+def test_the_phone_cannot_turn_a_key_on_in_two_steps_by_moving_first_and_ticking_after(
+    phone, tmp_path, data_dir, monkeypatch
+):
+    path = writer_config(tmp_path, data_dir, monkeypatch, key=False)
+    cookie, session = phone_login(phone)
+    moved = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1"),
+                       headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
+    assert moved.status_code == 303 and saved_writer(path).address == "https://b.example/v1"  # no key: allowed
+    ticked = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1", needs_key="on"),
+                        headers=cookie | ORIGIN)  # fmt: skip
+    assert writer_settings.ADDRESS_ON_THE_LAPTOP in words(ticked) and saved_writer(path).key_name is None
+
+
+def test_the_phone_cannot_tick_a_key_for_a_first_own_address(phone, tmp_path, data_dir, monkeypatch):
+    (tmp_path / "config.yaml").write_text(f"data_dir: {data_dir}\n", encoding="utf-8")  # no own address saved yet
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.yaml")
+    monkeypatch.setattr(writer_settings.ollama, "installed", lambda *args: [])
+    cookie, session = phone_login(phone)
+    response = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1", needs_key="on"),
+                          headers=cookie | ORIGIN)  # fmt: skip
+    assert writer_settings.ADDRESS_ON_THE_LAPTOP in words(response)
+    assert load_config(tmp_path / "config.yaml").ai.writer is None  # nothing was saved
+
+
+def test_the_phone_may_untick_a_key_on_the_same_host_but_not_change_the_host_with_one_saved(
+    phone, tmp_path, data_dir, monkeypatch
+):
+    path = writer_config(tmp_path, data_dir, monkeypatch, key=True)
+    cookie, session = phone_login(phone)
+    moved = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1"), headers=cookie | ORIGIN)
+    assert writer_settings.ADDRESS_ON_THE_LAPTOP in words(moved) and saved_writer(path).key_name == "own-address"
+    unticked = phone.post(writer_settings.PAGE, data=own_form(session, "https://a.example/v1"),
+                          headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
+    assert unticked.status_code == 303 and saved_writer(path).key_name is None
+
+
 def test_the_phone_may_still_change_the_model_and_test_an_address_that_keeps_its_host(
     phone, tmp_path, data_dir, monkeypatch
 ):
