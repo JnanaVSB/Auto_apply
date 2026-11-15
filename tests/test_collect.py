@@ -573,7 +573,8 @@ def test_an_unreachable_simplify_list_is_skipped(conn, data_dir):
     assert lines[-1].startswith("  - raw.githubusercontent.com: could not be reached; 1 source skipped this run")
 
 
-def test_only_failures_in_a_row_skip_a_site(conn, data_dir):
+def test_only_failures_in_a_row_skip_a_site(conn, data_dir, monkeypatch):
+    monkeypatch.setattr(collect, "IN_FLIGHT", 1)  # one board at a time: threads would count failures in finishing order
     boards = [f"greenhouse:board{number}" for number in range(9)]
     urls = [f"https://boards-api.greenhouse.io/v1/boards/board{number}/jobs?content=true" for number in range(9)]
     pages = {url: httpx.ConnectError("no route to host") for url in urls} | {urls[4]: {"jobs": []}}  # board4 answers
