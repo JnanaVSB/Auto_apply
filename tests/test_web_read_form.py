@@ -323,6 +323,7 @@ def test_an_untaken_read_ticket_runs_out(owner, door, conn, data_dir, paired, cl
     job = ashby_job(conn, data_dir)
     read_press(owner, job)
     clock.now += fills.UNUSED_SECONDS + 1
+    assert owner.get("/", follow_redirects=False).status_code == 200  # you are still at the dashboard
     assert refused(call(door, START, ASHBY_FORM), 404, "no-ticket")
 
 

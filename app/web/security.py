@@ -15,6 +15,7 @@ from starlette.requests import Request
 SCRYPT = {"n": 2**15, "r": 8, "p": 1}  # about 32 MB and 0.1 s per check, so guessing is slow
 SCRYPT_MAXMEM = 64 * 2**20
 IDLE_SECONDS = 30 * 60
+PLUGIN_ACTIVE_SECONDS = 5 * 60  # the plugin works only while the dashboard was used this recently
 MAX_SESSION_SECONDS = 12 * 60 * 60
 MAX_WRONG = 5  # wrong passwords in a row before login is locked
 LOCKOUT_SECONDS = 15 * 60
@@ -101,13 +102,14 @@ class Logins:
         return session
 
     def live(self) -> bool:
-        """Whether anyone is logged in now. It only looks, so the plugin can never keep a login alive."""
+        """Whether the dashboard was used in the last few minutes. It only looks, so the plugin can never keep a login
+        alive, and the dashboard's own 30-minute session is untouched."""
         # a copy: a login can land from its thread
-        return any(not self._ended(session) for session in list(self.sessions.values()))
+        return any(not self._ended(session, PLUGIN_ACTIVE_SECONDS) for session in list(self.sessions.values()))
 
-    def _ended(self, session: Session) -> bool:
+    def _ended(self, session: Session, idle: int = IDLE_SECONDS) -> bool:
         now = self.clock()
-        return now - session.last_seen > IDLE_SECONDS or now - session.started > MAX_SESSION_SECONDS
+        return now - session.last_seen > idle or now - session.started > MAX_SESSION_SECONDS
 
     def log_out(self, token: str | None) -> None:
         self.sessions.pop(token or "", None)

@@ -99,6 +99,7 @@
       {% endif %}
   {% endif %}
   <main id="main">
+    {% if toolbar_alarm and toolbar_alarm() %}<p class="error" role="alert">Many fills started from the browser toolbar today. Your browser's key may be compromised: <a href="/settings/plugin">make a new one</a> (remove that browser there, then add it again).</p>{% endif %}
     {% block content %}{% endblock %}
     {% if framed and own_field.in_use %}<p class="credit credit-corner">{{ own_field.credit }}</p>{% endif %}
   </main>

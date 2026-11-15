@@ -652,8 +652,16 @@ def _page(request: Request, name: str, status: int = 200, **values) -> HTMLRespo
     # worked out only by a page that shows it (base.html), never by the boxes it redraws
     values["topbar"] = partial(council_view.topbar, request.app.state.conn) if session else None
     values["list_view"], values["look"] = look.of(request)
+    values["toolbar_alarm"] = partial(_toolbar_alarm, request.app.state.conn) if session else None
     values["background"] = partial(background.of, request.app.state.background) if session else background.Own
     return templates.TemplateResponse(request, name, values, status_code=status)
+
+
+def _toolbar_alarm(conn: sqlcipher3.Connection) -> bool:
+    try:
+        return fills.toolbar_heavy(conn, load_config().fills_per_day)
+    except ConfigError:
+        return False
 
 
 def _error(request: Request, status: int, message: str) -> Response:

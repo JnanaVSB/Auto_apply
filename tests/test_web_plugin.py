@@ -647,6 +647,34 @@ def test_a_timed_out_login_is_no_login(owner, door, conn, clock, limits, path, g
 
 
 @pytest.mark.parametrize("path", [KNOWN, FILL])
+def test_the_plugin_works_while_the_dashboard_was_used_in_the_last_5_minutes_and_not_after(
+    owner, door, conn, clock, limits, path
+):
+    pair(conn, plugin=PLUGIN)
+    ready_job(conn)
+    clock.now += security.PLUGIN_ACTIVE_SECONDS - 1
+    assert call(door, path).status_code == 200
+    clock.now += 2
+    assert refused(call(door, path), 403, "not-logged-in")
+    assert owner.get("/", follow_redirects=False).status_code == 200  # the dashboard's own login is still good
+
+
+@pytest.mark.parametrize(("made", "shown"), [(4, False), (5, True)])
+def test_the_toolbar_warning_shows_at_half_the_limit_and_links_to_the_keys(owner, conn, limits, made, shown):
+    with conn:
+        for _ in range(made):
+            conn.execute(
+                "INSERT INTO fills (job_id, address, started_on, toolbar, state) VALUES (?, ?, ?, 1, 'ended')",
+                (add_job(conn, "Other"), FORM_ADDRESS, fills.now()),
+            )
+    text = owner.get("/settings/plugin").text
+    assert (
+        "Your browser&#39;s key may be compromised" in text or "Your browser's key may be compromised" in text
+    ) is shown
+    assert ('href="/settings/plugin">make a new one</a>' in text) is shown
+
+
+@pytest.mark.parametrize("path", [KNOWN, FILL])
 def test_the_plugin_s_calls_keep_no_login_alive(owner, door, conn, clock, limits, path):
     pair(conn, plugin=PLUGIN)
     ready_job(conn)
@@ -820,9 +848,10 @@ def test_start_with_no_ticket_is_no_ticket(door, paired):
     assert refused(call(door, START), 404, "no-ticket")
 
 
-def test_a_ticket_past_its_time_can_t_start(door, conn, data_dir, clock, paired):
+def test_a_ticket_past_its_time_can_t_start(owner, door, conn, data_dir, clock, paired):
     press(door, conn, data_dir, ready_job(conn))
     clock.now += fills.UNUSED_SECONDS + 1
+    assert owner.get("/", follow_redirects=False).status_code == 200  # you are still at the dashboard
     assert refused(call(door, START), 404, "no-ticket")
 
 

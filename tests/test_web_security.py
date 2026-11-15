@@ -61,6 +61,18 @@ def test_a_session_ends_after_30_idle_minutes(client, clock):
     assert client.get("/", follow_redirects=False).status_code == 303
 
 
+def test_the_plugin_sees_a_login_only_while_the_dashboard_was_used_in_the_last_5_minutes(client, clock):
+    log_in(client)
+    logins = client.app.state.logins
+    clock.now += security.PLUGIN_ACTIVE_SECONDS - 1
+    assert logins.live()
+    clock.now += 2
+    assert not logins.live()
+    # the dashboard's own 30-minute session is untouched: a request at 6 minutes idle still works, and wakes the plugin
+    assert client.get("/", follow_redirects=False).status_code == 200
+    assert logins.live()
+
+
 def test_a_session_ends_after_12_hours_even_when_in_use(client, clock):
     log_in(client)
     for _ in range(security.MAX_SESSION_SECONDS // 1200):  # a page every 20 minutes for 12 hours

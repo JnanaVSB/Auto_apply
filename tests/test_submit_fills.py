@@ -68,6 +68,37 @@ def past_fill(conn, job_id, started_on, state="ended"):
         return conn.execute(add, (job_id, ADDRESS, started_on, state)).lastrowid
 
 
+def toolbar_fill(conn, started_on, toolbar=1):
+    add = "INSERT INTO fills (job_id, address, started_on, toolbar, state) VALUES (?, ?, ?, ?, 'ended')"
+    with conn:
+        conn.execute(add, (add_job(conn, "Other"), ADDRESS, started_on, toolbar))
+
+
+@pytest.mark.parametrize(
+    ("cap", "made", "heavy"), [(10, 4, False), (10, 5, True), (10, 9, True), (1, 1, True), (3, 1, False), (3, 2, True)]
+)
+def test_the_toolbar_is_heavy_at_half_the_days_limit(conn, laptop, at, cap, made, heavy):
+    for _ in range(made):
+        toolbar_fill(conn, EARLIER)
+    assert fills.toolbar_heavy(conn, cap) is heavy
+
+
+def test_button_fills_and_yesterday_s_toolbar_fills_do_not_count_toward_the_warning(conn, laptop, at):
+    for _ in range(6):
+        toolbar_fill(conn, EARLIER, toolbar=0)
+        toolbar_fill(conn, YESTERDAY)
+    assert not fills.toolbar_heavy(conn, 10)
+
+
+def test_a_heavy_toolbar_never_blocks_a_fill_below_the_limit(conn, laptop, at):
+    for _ in range(5):
+        toolbar_fill(conn, EARLIER)
+    assert (
+        fills.toolbar_heavy(conn, 10)
+        and fills.why_not(conn, job(conn), READY, LIMITS.model_copy(update={"fills_per_day": 10})) is None
+    )
+
+
 def rows(conn):
     return one(conn, "SELECT count(*) FROM fills")[0]
 
@@ -600,9 +631,9 @@ def test_nobody_logged_in_is_not_live(clock):
 
 def test_live_finds_a_login_and_marks_nothing(clock):
     logins = security.Logins(clock, {"one": session(clock.now, clock.now)})
-    clock.now += security.IDLE_SECONDS
+    clock.now += security.PLUGIN_ACTIVE_SECONDS
     assert logins.live()
-    assert logins.sessions["one"].last_seen == clock.now - security.IDLE_SECONDS  # the plugin keeps no login alive
+    assert logins.sessions["one"].last_seen == clock.now - security.PLUGIN_ACTIVE_SECONDS  # the plugin keeps none alive
 
 
 def test_live_applies_the_idle_limit_and_deletes_nothing(clock):
@@ -621,7 +652,7 @@ def test_live_applies_the_twelve_hour_limit_though_in_use(clock):
 
 def test_one_live_login_among_ended_ones_is_enough(clock):
     logins = security.Logins(clock, {"old": session(0.0, 0.0), "new": session(clock.now, clock.now)})
-    clock.now += security.IDLE_SECONDS
+    clock.now += security.PLUGIN_ACTIVE_SECONDS
     assert logins.live()
 
 

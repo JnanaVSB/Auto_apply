@@ -56,6 +56,7 @@ CONNECTED = "SELECT 1 FROM paired_browsers WHERE plugin IS NOT NULL LIMIT 1"
 UNUSED = """SELECT id FROM fills WHERE job_id = ? AND state = 'waiting' AND started_on BETWEEN ? AND ?
     ORDER BY id DESC LIMIT 1"""
 COUNTED = "SELECT count(*) FROM fills WHERE started_on BETWEEN ? AND ?"
+TOOLBAR_COUNTED = "SELECT count(*) FROM fills WHERE toolbar = 1 AND started_on BETWEEN ? AND ?"
 NEWEST = "SELECT max(started_on) FROM fills WHERE started_on <= ?"
 NEW = """INSERT INTO fills (job_id, address, started_on, toolbar, browser, state)
     VALUES (?, ?, ?, ?, ?, 'waiting')"""
@@ -130,6 +131,12 @@ def why_not(conn: sqlcipher3.Connection, job: dict, found: preview.Preview | Non
         left = "1 minute" if minutes == 1 else f"{minutes} minutes"
         return f"The next fill can start in {left}: that's the pause you set in Settings."
     return None
+
+
+def toolbar_heavy(conn: sqlcipher3.Connection, cap: int) -> bool:
+    """Whether the toolbar started half of today's limit or more: the key of its browser may not be only yours."""
+    moment = now()
+    return 2 * conn.execute(TOOLBAR_COUNTED, (_midnight(moment), moment)).fetchone()[0] >= cap
 
 
 def why_not_read(conn: sqlcipher3.Connection, job: dict) -> str | None:
