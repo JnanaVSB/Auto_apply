@@ -67,7 +67,8 @@
      bottom and right so the slab has thickness, and a soft shadow outside so it floats. A blur stays only on the
      three layers that open over other words (the phone's menu panel, the dialog, the job table's floating header
      row). Frame pieces carry a brighter rim than content panes, so the two layers read apart without a fill. */
-  --glass: transparent;
+  --glass: light-dark(transparent, rgb(0 0 0 / 18%));  /* dark: a faint tint, so words over bright mist stay readable */
+  --scrim: light-dark(transparent, rgb(0 0 0 / 16%));   /* dark: the picture itself a little dimmer, for words on it */
   --glass-blur: none;
   --glass-blur-deep: blur(16px) saturate(130%);
   --glass-line: light-dark(rgb(255 255 255 / 80%), rgb(255 255 255 / 34%));  /* the frame's rim */
@@ -339,7 +340,7 @@ body { margin: 0; padding-top: env(safe-area-inset-top); background: var(--field
 body { --muted: var(--ink-muted); --warn: var(--ink-warn); --danger: var(--ink-danger); }
 /* The field: the photograph, fixed, so the glass above shows it still as the page scrolls. */
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: var(--field) center / cover no-repeat var(--field-floor); }
+  background: linear-gradient(var(--scrim), var(--scrim)), var(--field) center / cover no-repeat var(--field-floor); }
 /* Over a picture the letters carry their own edge: a tight halo right against each letter and a softer spread
    beyond. Everything that sits on clear glass has it, fields, capsules and labels included (nothing gives them a
    ground any more); only words on a solid colour go without. */
@@ -517,7 +518,13 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
   font-size: var(--text-ui); line-height: var(--leading-ui); color: var(--ink-muted); }
 @media (width >= 40rem) {
   .topbar { position: sticky; top: calc(env(safe-area-inset-top) + var(--space-3)); z-index: 20;
-    max-height: calc(100dvh - 6rem); overflow-y: auto; }
+    max-height: calc(100dvh - 6rem); overflow-y: auto;
+    backdrop-filter: var(--glass-blur-deep); }  /* what scrolls under the bar is blurred (its glass tint dims it) */
+  /* The strip above the stuck bar blurs what passes there, so no card shows sharp over the bar's edge (clear when
+     nothing is under it; no height of its own). */
+  .content:has(> .topbar)::before { content: ""; display: block; position: sticky;
+    top: env(safe-area-inset-top); z-index: 19; height: var(--space-3); margin-bottom: calc(-1 * var(--space-3));
+    backdrop-filter: var(--glass-blur-deep); }
 }
 /* The job list's header row stays in view just under the floating cost bar (one line from 64rem). */
 @media (width >= 64rem) { .content:has(> .topbar) table.jobs th { top: 3.75rem; } }
@@ -1025,6 +1032,16 @@ main:has(.board) { max-width: none; }
   /* Every header as tall as the tallest, a name with "Outcome" under it (0.25rem + 0.5rem + 1.5rem + 0.8125rem ×
      1.6), so the first cards of all lanes line up. */
   .lane > summary { min-height: 3.55rem; pointer-events: none; }
+  /* A card: the title across the whole row, the days badge at the right of the company line (so the title never
+     wraps around it), and a form's label above its list with the button beside them: one row, not three. */
+  .tcard { grid-template-columns: minmax(0, 1fr) auto; }
+  .tcard > * { grid-column: 1 / -1; }
+  .tcard h3, .tcard:has(.days) h3 { grid-row: 1; padding-right: 0; }
+  .tcard .company { grid-row: 2; grid-column: 1; }
+  .tcard .days { position: static; grid-row: 2; grid-column: 2; align-self: center; }
+  .tcard form { align-items: end; }  /* the button drops below only when the list would be cut short */
+  .tcard form label { display: grid; flex: 1 1 6.5rem; gap: 0.125rem; font-size: var(--text-caption); }
+  .tcard form select { width: 100%; padding-inline: var(--space-2); }
 }
 @media (width < 40rem) {
   .board { grid-template-columns: minmax(0, 1fr); gap: 0.625rem; overflow: visible; }
