@@ -525,7 +525,10 @@ async def _checked(request: Request, call_next) -> Response:
         if not request.headers.get("tailscale-user-login"):
             raise HTTPException(403, NOT_TAILNET)
     else:
-        name = urlsplit(f"//{host}").hostname
+        try:
+            name = urlsplit(f"//{host}").hostname
+        except ValueError:  # a broken host such as "[": refused like any other wrong host
+            name = None
         if name not in LOCAL_HOSTS:  # stops "DNS rebinding" by other websites
             raise HTTPException(400, UNKNOWN_PHONE if (name or "").endswith(".ts.net") else NOT_ALLOWED)
         if any(mark in request.headers for mark in SERVE_MARKS):  # through Serve with a made-up Host

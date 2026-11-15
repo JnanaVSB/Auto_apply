@@ -102,6 +102,11 @@ def test_anthropic_and_openai_use_their_own_keys(client, settings_file):
     assert load_config(settings_file).ai.evaluator.model == "qwen3:14b"  # the scorer's settings are kept
 
 
+def test_a_broken_own_address_is_asked_about_not_a_crash(client, settings_file):
+    text = post(client, "/settings/writer", **OWN | {"address": "https://[x"}).text  # the tick is missing
+    assert "Tick the box to confirm that your entries (contact details hidden) and job ads go to this address." in text
+
+
 def test_your_own_address_is_confirmed_once_and_may_have_a_key_and_prices(client, settings_file):
     text = post(client, "/settings/writer", **OWN, confirm="on").text
     role = writer(settings_file)

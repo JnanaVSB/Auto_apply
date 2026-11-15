@@ -136,7 +136,10 @@ def _role(form: dict[str, str], current: AIRole | None, installed: list[str]) ->
     role |= {name: number(form[name]) for name in ("price_input", "price_output") if form.get(name, "").strip()}
     confirmed = current is not None and current.own and current.address == address
     if not confirmed and not form.get("confirm"):
-        host = urlsplit(address).hostname or "this address"
+        try:
+            host = urlsplit(address).hostname or "this address"
+        except ValueError:  # a broken address such as https://[x
+            host = "this address"
         return role, f"Tick the box to confirm that your entries (contact details hidden) and job ads go to {host}."
     return role, None
 

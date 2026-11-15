@@ -230,6 +230,7 @@ def test_every_refusal_is_a_plain_page_with_nothing_private(laptop, phone):
     for response, status, sentence in (
         (laptop.get("/login", headers={"Host": "attacker.example"}), 400, NOT_ALLOWED),
         (laptop.get("/login", headers={"Host": "evil.ts.net"} | IDENTITY), 400, UNKNOWN_PHONE),
+        (laptop.get("/login", headers={"Host": "["}), 400, NOT_ALLOWED),  # a broken host: refused, not a 500
         (phone.get("/", headers=FUNNEL), 403, PUBLIC),
         (laptop.get("/", headers={"Host": HOST}), 403, NOT_TAILNET),
         (laptop.get("/", headers={"Host": LOCAL} | IDENTITY), 403, NOT_TAILNET),
