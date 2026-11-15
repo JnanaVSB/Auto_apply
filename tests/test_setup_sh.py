@@ -16,6 +16,16 @@ REAL_TOOLS = ("awk", "bash", "cat", "cp", "dirname", "mkdir", "mktemp", "rm", "s
 IMPORT = "run -n auto_apply python -c import sqlcipher3, PIL, app.setup, app.web.main"  # does the environment work?
 BUILD = "create -y -n auto_apply --override-channels -c conda-forge --file conda-linux-64.lock"  # conda-forge only
 PIP = "run --no-capture-output -n auto_apply pip install --require-hashes --no-deps -r requirements-pip.txt"
+PREFIX = "run -n auto_apply python -c import sys; print(sys.prefix)"  # where the environment's folder is
+EXECUTABLE = "run -n auto_apply python -c import sys; print(sys.executable)"  # the hand-over
+OUT_OF_DATE = (
+    "Environment auto_apply is out of date: the lock files changed since it was built. Rebuild it? Your data folder "
+    "is not touched. [y/N] "
+)
+UNWRITABLE = (
+    "Could not write the environment's up-to-date marker; setup carries on, and will not notice a changed lock file.\n"
+)
+OLD_LOCK = f"{'0' * 64}\n"  # a marker left by a build from other lock files
 STOPPED = "Stopped. Nothing is undone; run ./setup.sh again to continue.\n"
 RELEASE = "https://github.com/conda-forge/miniforge/releases/download/26.9.4-1"
 MINIFORGE = f"{RELEASE}/Miniforge3-26.9.4-1-Linux-x86_64.sh"
@@ -50,7 +60,7 @@ echo "$*" >> "$STATE/conda.log"
 case "$1 $2" in
 "env list") echo "# conda environments:"; echo "base  /fake/base"
     if [ -e "$STATE/listed" ]; then echo "auto_apply  $STATE/envs/auto_apply"; fi; exit 0 ;;
-"env remove") [ ! -e "$STATE/remove-fails" ] || exit 1; rm -f "$STATE/listed" "$STATE/works"; exit 0 ;;
+"env remove") [ ! -e "$STATE/remove-fails" ] || exit 1; rm -rf "$STATE/listed" "$STATE/works" "$STATE/envs"; exit 0 ;;
 "env create") touch "$STATE/listed" "$STATE/works"; exit 0 ;;
 esac
 case "$1" in
@@ -58,6 +68,7 @@ create) [ ! -e "$STATE/ctrl-c" ] || { kill -INT "$PPID"; exit 1; }  # stopped by
     [ ! -e "$STATE/build-fails" ] || exit 1; touch "$STATE/listed" "$STATE/works" ;;
 run) case "$*" in
     *"print(sys.executable)"*) if [ -e "$STATE/no-python" ]; then echo "$STATE/gone"; else echo "$STATE/python"; fi ;;
+    *"print(sys.prefix)"*) mkdir -p "$STATE/envs/auto_apply"; echo "$STATE/envs/auto_apply" ;;
     *"pip install"*) [ ! -e "$STATE/pip-fails" ] || exit 1; [ ! -e "$STATE/pip-repairs" ] || touch "$STATE/works" ;;
     *) [ -e "$STATE/works" ] ;;
     esac ;;
@@ -115,6 +126,7 @@ class Sandbox:
         }
         (self.state / "works").touch()  # a good environment, unless a test says otherwise
         (self.state / "listed").touch()
+        self.marker = self.state / "envs" / "auto_apply" / ".setup-lock-sha256"  # in the fake environment's folder
 
     def run(self, *args: str, answers: str = "", **env: str) -> subprocess.CompletedProcess:
         return subprocess.run(  # noqa: S603 (a copy of our own script, with fakes only)
@@ -130,6 +142,16 @@ class Sandbox:
     def log(self, name: str) -> list[str]:
         path = self.state / f"{name}.log"
         return path.read_text().splitlines() if path.exists() else []
+
+    def fingerprint(self, lock: str = "conda-linux-64.lock") -> str:
+        """What the marker should hold: the sha256 of the lock file, then requirements-pip.txt."""
+        data = b"".join((self.project / name).read_bytes() for name in (lock, "requirements-pip.txt"))
+        return f"{hashlib.sha256(data).hexdigest()}\n"
+
+    def built_from(self, text: str) -> None:
+        """The environment's marker, as an earlier setup left it."""
+        self.marker.parent.mkdir(parents=True, exist_ok=True)
+        self.marker.write_text(text)
 
     def no_environment(self) -> None:
         (self.state / "works").unlink()
@@ -500,6 +522,119 @@ def test_a_second_run_changes_nothing(sandbox):
     assert "Rebuild it?" not in result.stdout
 
 
+def test_a_build_keeps_the_lock_files_fingerprint_in_the_environment(sandbox):
+    sandbox.no_environment()
+    result = sandbox.run()
+    assert result.returncode == 0, result.stderr
+    assert sandbox.marker.read_text() == sandbox.fingerprint()
+    assert sandbox.log("conda")[-3:] == [IMPORT, PREFIX, EXECUTABLE]  # once the new environment loads the app
+    assert result.stdout.endswith("Environment auto_apply: ready.\n")
+
+
+def test_a_mac_keeps_the_fingerprint_of_environment_yml(sandbox):
+    sandbox.no_environment()
+    (sandbox.project / "environment.yml").write_text("name: made-up\n")  # unlike the Linux lock file
+    result = sandbox.run(FAKE_SYSTEM="Darwin", FAKE_MACHINE="arm64")
+    assert result.returncode == 0, result.stderr
+    assert sandbox.marker.read_text() == sandbox.fingerprint("environment.yml")
+
+
+@pytest.mark.parametrize("before", [None, "", "\n"])  # an empty marker counts as none
+def test_an_environment_without_a_marker_gets_one_and_nothing_else(sandbox, before):
+    if before is not None:
+        sandbox.built_from(before)
+    result = sandbox.run()
+    assert result.returncode == 0, result.stderr
+    assert "[y/N]" not in result.stdout
+    assert "Environment auto_apply: ready (left as it is).\n" in result.stdout
+    assert sandbox.marker.read_text() == sandbox.fingerprint()
+    assert sandbox.log("conda") == [IMPORT, PREFIX, EXECUTABLE]  # nothing removed or built
+
+
+def test_an_environment_built_from_these_lock_files_is_left_as_it_is(sandbox):
+    sandbox.built_from(sandbox.fingerprint())
+    result = sandbox.run()
+    assert result.returncode == 0, result.stderr
+    assert "[y/N]" not in result.stdout
+    assert "Environment auto_apply: ready (left as it is).\n" in result.stdout
+    assert sandbox.log("conda") == [IMPORT, PREFIX, EXECUTABLE]
+
+
+@pytest.mark.parametrize("answers", ["n\n", ""])  # no, and Ctrl+D
+def test_an_out_of_date_environment_is_kept_after_no(sandbox, answers):
+    sandbox.built_from(OLD_LOCK)
+    result = sandbox.run(answers=answers)
+    assert result.returncode == 0, result.stderr
+    assert OUT_OF_DATE in result.stdout
+    assert (
+        "Left as it is, out of date: run ./setup.sh again and answer yes to rebuild it.\n"
+        "Environment auto_apply: ready (left as it is).\n"
+    ) in result.stdout
+    assert sandbox.marker.read_text() == OLD_LOCK  # so the next run asks again
+    assert sandbox.log("conda") == [IMPORT, PREFIX, EXECUTABLE]
+    assert sandbox.log("python") == [f"{sandbox.project} -m app.setup"]
+
+
+@pytest.mark.parametrize("odd", ["a b  c\n", "one\ntwo\n", "$(touch evil); `touch evil`; touch evil\n", "* ?\n"])
+def test_a_marker_with_odd_content_is_only_compared_as_text(sandbox, odd):
+    sandbox.built_from(odd)
+    result = sandbox.run(answers="n\n")
+    assert result.returncode == 0, result.stderr
+    assert OUT_OF_DATE in result.stdout and "evil" not in result.stdout + result.stderr  # asked; never printed
+    assert not any(sandbox.project.parent.rglob("evil"))  # nothing in it was run
+    assert sandbox.marker.read_text() == odd
+
+
+def test_an_out_of_date_environment_is_rebuilt_after_one_yes(sandbox):
+    sandbox.built_from(OLD_LOCK)
+    result = sandbox.run(answers="y\n")  # one answer only: a second question would read no, and stop setup
+    assert result.returncode == 0, result.stderr
+    assert OUT_OF_DATE in result.stdout and result.stdout.count("[y/N]") == 1
+    changes = [line for line in sandbox.log("conda") if line.startswith(("env remove", "create"))]
+    assert changes == ["env remove -y -n auto_apply", BUILD]
+    assert sandbox.marker.read_text() == sandbox.fingerprint()
+    assert "Environment auto_apply: ready.\n" in result.stdout
+
+
+@pytest.mark.parametrize(("trouble", "code"), [("build-fails", 1), ("ctrl-c", 130)])
+def test_a_rebuild_that_fails_or_is_stopped_leaves_no_marker(sandbox, trouble, code):
+    sandbox.built_from(OLD_LOCK)
+    (sandbox.state / trouble).touch()
+    assert sandbox.run(answers="y\n").returncode == code
+    assert not sandbox.marker.exists()  # gone with the removed environment's folder
+
+
+@pytest.mark.parametrize(
+    "unwritable",
+    [
+        pytest.param("read-only", marks=pytest.mark.skipif(os.geteuid() == 0, reason="root writes anywhere")),
+        "folder",
+    ],
+)
+def test_a_marker_that_cannot_be_written_is_said_and_setup_carries_on(sandbox, unwritable):
+    if unwritable == "folder":
+        sandbox.marker.mkdir(parents=True)  # a folder where the marker goes
+    else:
+        sandbox.marker.parent.mkdir(parents=True)
+        sandbox.marker.parent.chmod(0o555)
+    result = sandbox.run()
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""  # the plain line only, no shell error
+    assert f"{UNWRITABLE}Environment auto_apply: ready (left as it is).\n" in result.stdout
+    assert sandbox.log("python") == [f"{sandbox.project} -m app.setup"]
+
+
+@pytest.mark.parametrize("name", ["conda-linux-64.lock", "requirements-pip.txt"])
+def test_a_missing_lock_file_checks_no_marker(sandbox, name):
+    sandbox.built_from(OLD_LOCK)
+    (sandbox.project / name).unlink()
+    result = sandbox.run()
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == "" and "[y/N]" not in result.stdout
+    assert sandbox.log("conda") == [IMPORT, EXECUTABLE]  # not even where the environment's folder is
+    assert sandbox.marker.read_text() == OLD_LOCK
+
+
 def test_ctrl_c_during_the_download_leaves_no_download(sandbox):
     sandbox.no_conda()
     executable(sandbox.fakes / "curl", FAKES["curl"] + '\nkill -INT "$PPID"')  # Ctrl+C once the file is there
@@ -532,6 +667,7 @@ def test_a_mac_installs_its_own_miniforge_checked_with_shasum(sandbox):
     assert download.endswith(f"/Miniforge3-26.9.4-1-MacOSX-arm64.sh {RELEASE}/Miniforge3-26.9.4-1-MacOSX-arm64.sh")
     assert sandbox.log("installer") == [f"/bin/bash -b -p {sandbox.home}/miniforge3"]
     assert "env create -f environment.yml" in sandbox.log("conda")
+    assert sandbox.marker.read_text() == sandbox.fingerprint("environment.yml")  # hashed with shasum too
     assert list(sandbox.temp.iterdir()) == []
 
 

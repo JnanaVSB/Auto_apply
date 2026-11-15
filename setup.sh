@@ -31,6 +31,14 @@ ask() { # yes only for y or yes, in any capitals; Ctrl+D is no
     return 1
 }
 
+sha256() { # of what comes in, the hash only: no file name (or its escaping) in the output
+    if command -v sha256sum >/dev/null; then
+        sha256sum | awk '{ print $1 }'
+    else
+        shasum -a 256 | awk '{ print $1 }'
+    fi
+}
+
 need_space() { # only before something big: the Miniforge download, or building the environment
     # The "Available" column is the one before "Capacity" (the only one ending in %), so spaces in names don't matter.
     free_kb=$(df -Pk "$HOME" | awk 'NR == 2 { for (i = 2; i <= NF; i++) if ($i ~ /%$/) { print $(i - 1); exit } }')
@@ -59,11 +67,7 @@ install_miniforge() { # into ~/miniforge3, after asking; the installer runs only
     curl -q -fL --proto '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 60 \
         -o "$workdir/$installer" "$MINIFORGE_URL/$installer" ||
         stop "Downloading Miniforge failed: check the internet connection, then run ./setup.sh again."
-    if command -v sha256sum >/dev/null; then # read from stdin, so no file name (or its escaping) in the output
-        actual=$(sha256sum <"$workdir/$installer" | awk '{ print $1 }')
-    else
-        actual=$(shasum -a 256 <"$workdir/$installer" | awk '{ print $1 }')
-    fi
+    actual=$(sha256 <"$workdir/$installer")
     [ "$actual" = "$fingerprint" ] ||
         stop "The download's fingerprint is wrong; nothing was installed. Run ./setup.sh again later."
     /bin/bash "$workdir/$installer" -b -p "$HOME/miniforge3" || # -b: no questions, no shell changes
@@ -97,6 +101,21 @@ listed() { # is there an environment of that name?
     "$conda" env list | awk -v name="$ENV_NAME" '$1 == name { found = 1 } END { exit !found }'
 }
 
+find_marker() { # the file of the lock files' fingerprint: in the environment's own folder, so it goes with it
+    marker=
+    [ -n "$lock_hash" ] || return 0
+    prefix=$("$conda" run -n "$ENV_NAME" python -c "import sys; print(sys.prefix)" 2>/dev/null) || return 0
+    if [ -d "$prefix" ]; then
+        marker=$prefix/.setup-lock-sha256
+    fi
+}
+
+write_marker() {
+    [ -n "$marker" ] || return 0
+    { printf '%s\n' "$lock_hash" >"$marker"; } 2>/dev/null ||
+        echo "Could not write the environment's up-to-date marker; setup carries on, and will not notice a changed lock file."
+}
+
 # Ctrl+C anywhere says so, instead of the failure line of a step it cut off (bash runs this once that step ends).
 # It leaves through the EXIT trap, so a Miniforge download is still removed.
 trap 'echo "Stopped. Nothing is undone; run ./setup.sh again to continue." >&2; exit 130' INT TERM
@@ -117,6 +136,7 @@ Linux)
     [ "$machine" = x86_64 ] || stop "Only Linux on x86-64 processors is supported; this one is $machine."
     installer=Miniforge3-$MINIFORGE_VERSION-Linux-x86_64.sh
     fingerprint=$LINUX_SHA256
+    lock=conda-linux-64.lock
     download_size="130 MB"
     ;;
 Darwin)
@@ -132,6 +152,7 @@ Darwin)
     echo "macOS is untested so far: please tell whoever gave you this how it went."
     installer=Miniforge3-$MINIFORGE_VERSION-MacOSX-arm64.sh
     fingerprint=$MAC_SHA256
+    lock=environment.yml
     download_size="90 MB"
     ;;
 *) stop "This system ($system) is not supported: setup runs on Linux (x86-64) and Apple-silicon Macs." ;;
@@ -150,7 +171,10 @@ for candidate in "$miniforge_conda" "${CONDA_EXE:-}" "$(command -v conda || true
 done
 
 # 3. The environment, by name, so whichever one is active doesn't matter
+# The fingerprint of the lock files it is built from, or none if one can't be read (then a build stops on its own)
+lock_hash=$(set -o pipefail; cat "$lock" requirements-pip.txt 2>/dev/null | sha256) || lock_hash=
 ready=no
+asked=no
 if [ -n "$conda" ] && works; then
     ready=yes
 elif [ -n "$conda" ] && [ -z "$(conda_problem "$conda")" ] && listed; then
@@ -159,6 +183,20 @@ elif [ -n "$conda" ] && [ -z "$(conda_problem "$conda")" ] && listed; then
     echo "Environment $ENV_NAME is there but can't load the app: adding the pinned pip packages first."
     "$conda" run --no-capture-output -n "$ENV_NAME" pip install --require-hashes --no-deps -r requirements-pip.txt &&
         works && ready=completed
+fi
+if [ "$ready" = yes ]; then
+    find_marker
+    built_from=$(cat "$marker" 2>/dev/null) || built_from=
+    if [ -z "$built_from" ]; then
+        write_marker # built before setup kept a fingerprint: taken as built from these lock files
+    elif [ "$built_from" != "$lock_hash" ]; then
+        if ask "Environment $ENV_NAME is out of date: the lock files changed since it was built. Rebuild it? Your data folder is not touched."; then
+            ready=no
+            asked=yes
+        else
+            echo "Left as it is, out of date: run ./setup.sh again and answer yes to rebuild it."
+        fi
+    fi
 fi
 if [ "$ready" = completed ]; then
     echo "Environment $ENV_NAME: ready (the pinned pip packages were added)."
@@ -183,7 +221,8 @@ else
 
     need_space
     if listed; then
-        ask "Environment $ENV_NAME is there but can't load the app (broken or half-built). Rebuild it? Your data folder is not touched." ||
+        [ "$asked" = yes ] || # the out-of-date question was answered yes already
+            ask "Environment $ENV_NAME is there but can't load the app (broken or half-built). Rebuild it? Your data folder is not touched." ||
             stop "Environment $ENV_NAME can't load the app. Run ./setup.sh again and answer yes to rebuild it."
         "$conda" env remove -y -n "$ENV_NAME" || stop "Removing the broken environment $ENV_NAME failed (if it is active, run conda deactivate first)."
     fi
@@ -197,6 +236,8 @@ else
         "$conda" env create -f environment.yml || stop "$failed"
     fi
     works || stop "Environment $ENV_NAME was built but can't load the app. Run ./setup.sh again to rebuild it."
+    find_marker
+    write_marker
     echo "Environment $ENV_NAME: ready."
 fi
 
