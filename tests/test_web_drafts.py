@@ -598,6 +598,18 @@ def test_a_wording_switch_whose_latex_cannot_be_made_still_leaves_no_old_pdf(cli
     assert not target.exists() and not target.with_suffix(".json").exists()
 
 
+def test_a_file_error_while_removing_the_old_pdf_is_a_noted_problem_not_a_server_error(
+    client, conn, data_dir, job, monkeypatch, tmp_path
+):
+    council_version(conn, job, agreed=0, draft=DRAFT | {"objected": [["profile", "exp-1"]]})
+    folder = tmp_path / "in-the-way.pdf"
+    folder.mkdir()  # a folder where the PDF should be: removing it fails with a file error
+    monkeypatch.setattr(main.council_view.pdf, "tailored", lambda *args: folder)
+    response = client.post(f"/jobs/{job}/wording", data={"csrf_token": csrf(client), "wording": "writer"})
+    assert response.status_code == 200  # the page, not a 500
+    assert "PDF could not be built" in client.get(f"/jobs/{job}/preparation").text
+
+
 def test_now_normal_price_switches_a_running_version_or_starts_one(client, conn, job):
     found = council_version(conn, job, status="writing")
     text = client.get(f"/jobs/{job}/preparation").text
