@@ -18,9 +18,7 @@ from app.council.writer import (
     responses,
     revision,
 )
-from app.council.writer import (
-    SHAPE as WRITER_SHAPE,
-)
+from app.council.writer import SHAPE as WRITER_SHAPE
 from app.documents.privacy import Shield
 from app.resume import CONTROL
 

@@ -49,7 +49,6 @@ PRESETS = {  # Writer, Truth checker, Hiring manager, Writing editor, ATS screen
 
 def preset_roles(name: str) -> dict:
     """The roles a preset sets, by member."""
-
     return dict(zip(MEMBERS, PRESETS[name], strict=True))
 
 
