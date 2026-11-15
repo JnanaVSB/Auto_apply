@@ -330,7 +330,15 @@ def test_a_stop_is_looked_for_before_each_line_and_after_the_last():
 
 
 def test_a_line_counts_as_set_only_if_it_reads_back():
-    assert "if (list && same(name ?? line.value, value)) stuck += 1;" in page_function("readBack")
+    body = page_function("readBack")
+    assert "if (list && (named || same(name ?? line.value, value))) stuck += 1;" in body
+    assert 'named = list && line.kind === "file" && !value && name && textAround(list[0], root).includes(name);' in body
+
+
+def test_a_file_box_outside_the_form_counts_only_outside_every_form_and_only_when_its_name_is_used_once():
+    body = page_function("boxes")
+    assert '!root.contains(box) && !box.closest("form") && !found.has(key) && usedOnce(key)' in body
+    assert 'querySelectorAll(`[name="${CSS.escape(key)}"], [id="${CSS.escape(key)}"]`).length === 1' in code(PAGE)
 
 
 def test_only_a_group_of_choices_may_share_a_key():
@@ -416,8 +424,9 @@ def test_a_page_must_be_where_it_landed_before_anything_is_asked():
 
 
 def test_the_page_s_words_are_read_only_for_the_limit_check():
-    assert code(PAGE).count("innerText") == 1
+    assert code(PAGE).count("innerText") == 2
     assert "innerText" in re.search(r"^const whyNoForm = .*$", code(PAGE), re.M)[0]
+    assert 'return part.innerText ?? "";' in page_function("textAround")  # only to look for our own PDF's name
 
 
 def test_begin_is_answered_at_once_and_only_from_this_plugin():

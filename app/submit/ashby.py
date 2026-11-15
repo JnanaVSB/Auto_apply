@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from app.questionnaire import clean
 from app.submit import Drawn, Field, Form
+from app.submit.match import label_slot
 
 FORM_PAGE = "https://jobs.ashbyhq.com/{}/{}/application"
 DRAWN = Drawn()
@@ -21,17 +22,22 @@ OWN_KEYS = {
 
 def form(fields: tuple[Field, ...]) -> Form:
     """The form as the plugin read it. A file box with no label is the site's own top box, never a question, and a box
-    wearing one of the site's own keys on another kind isn't that box."""
+    wearing one of the site's own keys on another kind isn't that box. The exception is the site's own
+    resume box, kept by its key when it has no label."""
     kept = [
         field for field in fields
-        if (field.kind != "file" or field.label.strip()) and OWN_KEYS.get(field.key, (field.kind,))[0] == field.kind
+        if (field.kind != "file" or field.label.strip() or field.key in OWN_KEYS)
+        and OWN_KEYS.get(field.key, (field.kind,))[0] == field.kind
     ]  # fmt: skip
     return Form(tuple(replace(field, part=_part(field.key)) for field in kept))
 
 
 def own_box(field: Field) -> bool:
-    """Whether this is one of the site's own boxes: key, kind and whole words all fit."""
+    """Whether this is one of the site's own boxes: key, kind and whole words all fit; the resume file box fits with no
+    label or one that reads as the resume, and any other label on that key stays held back."""
     kind, words = OWN_KEYS.get(field.key, ("", None))
+    if kind == "file":
+        return field.kind == "file" and (not field.label.strip() or label_slot(field) == "resume")
     return kind == field.kind and words.fullmatch(clean(field.label)) is not None
 
 

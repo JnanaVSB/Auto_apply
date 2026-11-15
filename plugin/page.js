@@ -109,12 +109,19 @@ async function anchorShown() {
 
 const whyNoForm = (anchor) => (!anchor && LIMIT.test(document.body.innerText) ? "limit" : "unexpected-page");
 
+// A name or id the whole page uses once, so a file box outside the form can't be mistaken for another.
+const usedOnce = (key) => document.querySelectorAll(`[name="${CSS.escape(key)}"], [id="${CSS.escape(key)}"]`).length === 1;
+
 function boxes(root) {
   const found = new Map();
   for (const box of root.querySelectorAll("input, select, textarea")) {
     const key = box.name || box.id;
     const shown = box.type === "file" || box.checkVisibility(box.matches(DROPDOWN) ? CSS_ONLY : SEEN);
     if (key && shown && !SKIPPED.has(box.type)) found.set(key, [...(found.get(key) ?? []), box]);
+  }
+  for (const box of document.querySelectorAll('input[type="file"]')) {
+    const key = box.name || box.id;
+    if (key && !root.contains(box) && !box.closest("form") && !found.has(key) && usedOnce(key)) found.set(key, [box]);
   }
   return found;
 }
@@ -246,6 +253,16 @@ function shownValue(line, list, root) {
   return line.kind === "multi" ? picked : (picked[0] ?? "");
 }
 
+// The page's own words round a file box, up to the part that holds no other file box: a widget that empties its input
+// may still show the name. Text only.
+function textAround(box, root) {
+  let part = box;
+  while (part.parentElement && part.parentElement !== root && part.parentElement.querySelectorAll('input[type="file"]').length === 1) {
+    part = part.parentElement;
+  }
+  return part.innerText ?? "";
+}
+
 function readBack(done, left, root) {
   const found = boxes(root);
   const values = [];
@@ -254,8 +271,12 @@ function readBack(done, left, root) {
     const list = found.get(line.key);
     const value = list ? shownValue(line, list, root) : "";
     values.push({ key: line.key, value: cut(value) });
-    if (list && same(name ?? line.value, value)) stuck += 1;
-    else left.push({ key: line.key, why: line.kind === "file" ? "file-refused" : "didnt-stick" });
+    const named = list && line.kind === "file" && !value && name && textAround(list[0], root).includes(name);
+    if (list && (named || same(name ?? line.value, value))) stuck += 1;
+    if (!list || !same(name ?? line.value, value)) {
+      const why = line.kind === "file" ? (named ? "attached-check" : "file-refused") : "didnt-stick";
+      left.push({ key: line.key, why });
+    }
   }
   return { values, stuck };
 }

@@ -346,6 +346,17 @@ def test_name_and_email_fill_from_the_questionnaire_and_the_resume_by_its_label(
     assert "top-file" not in found
 
 
+def test_an_unlabeled_resume_box_is_kept_by_its_key_and_any_other_label_on_that_key_is_held_back(
+    owner, door, conn, data_dir, paired, person
+):
+    job = ashby_job(conn, data_dir)
+    read(owner, door, job, [NAME, EMAIL, RESUME | {"label": ""}, TOP_FILE])
+    assert lines(conn, data_dir, job)["_systemfield_resume"].status == "fill"
+    for label in ("Why us?", "Transcript (do not attach your resume)"):
+        read(owner, door, job, [NAME, EMAIL, RESUME | {"label": label}])
+        assert lines(conn, data_dir, job)["_systemfield_resume"].status == "suggested"
+
+
 def test_a_required_question_reaches_more_answers(owner, door, conn, data_dir, paired, person):
     job = ashby_job(conn, data_dir)
     read(owner, door, job, [NAME, WHY])

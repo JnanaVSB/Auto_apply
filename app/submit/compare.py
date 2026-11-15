@@ -89,6 +89,8 @@ def pack(
         value = _value(line, found, documents) if line.status == "fill" else None
         if value is not None:
             sent.append({"key": saved.key, "kind": saved.kind, "value": value})
+        elif saved.kind == "file" and line.note in match.NO_PDF.values():
+            unsent.append(_change(saved, line.note))
         elif line.status == "fill" and saved.kind in UNSENT:
             unsent.append(_change(saved, UNSENT[saved.kind]))
     return sent, unsent

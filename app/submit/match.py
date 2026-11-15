@@ -56,7 +56,16 @@ from app.submit.wordings import (
 TICKED = "yes"  # a consent box to tick
 IN_WINDOW, LEFT_EMPTY = "[in the window]", "[left empty]"  # your choice for one job's question, kept as its answer
 MINE, WRITER = "your answer for this job", "Writer draft"  # where a job's own answer came from
-UPLOADS = {"resume": "resume", "resume cv": "resume", "cv": "resume", "cover letter": "cover_letter"}  # by whole label
+UPLOAD_WORDS = {"resume": re.compile(r"\b(?:resume|cv)\b"), "cover_letter": re.compile(r"\bcover letter\b")}
+NOT_THIS_ONE = re.compile(  # a label that says no, or names another document, is never read as yours
+    r"\b(?:not|never|dont|don t)\b|\b(?:transcript|portfolio|sample|reference|certificate|additional|other)s?\b"
+)
+SLOT_KEYS = {"resume": "resume", "cover_letter": "cover_letter", "_systemfield_resume": "resume"}  # the sites' own keys
+NO_PDF = {
+    "resume": "No resume PDF yet: run Prepare",
+    "cover_letter": "No cover letter PDF yet: press Write cover letter",
+}
+TWO_BOXES = "more than one box could take your {}: attach it yourself"
 LINKS = {  # a text box asked for one of your links, by its whole cleaned label
     "linkedin": re.compile(r"linkedin(?: profile| url| profile url)?"),
     "github": re.compile(r"github(?: profile| url| profile url)?"),
@@ -198,8 +207,45 @@ def match(
     job's own answers (key -> answer, 'you' or 'writer', its `wording`), `consents` kind -> 'accept', 'decline' or
     'ask', `files` from record.documents(), `us_job` whether the job is marked as in the US ('unclear' is not)."""
     matcher = _Matcher(answers, company, kept or {}, consents or {}, files or {}, us_job, no_writer(form, company))
-    lines = tuple(map(matcher.line, form.fields))
+    lines = _one_box(tuple(map(matcher.line, form.fields)))
     return lines, _warnings(form, company, lines)
+
+
+def slot_of(field: Field) -> str | None:
+    """Which document a file box asks for: a site's own key, else what its label says."""
+    return SLOT_KEYS.get(field.key) or label_slot(field)
+
+
+def label_slot(field: Field) -> str | None:
+    """The one document a file box's label names. Never a guess: a label that says no or names another document, or
+    names both, is none; and help text only counts when it names the same document, as it can change what is asked
+    ("Resume", help "your manager's reference")."""
+    slot = _named_slot(field.label)
+    if field.help.strip() and _named_slot(field.help) != slot:
+        return None
+    return slot
+
+
+def _named_slot(text: str) -> str | None:
+    words = clean(text)
+    named = [slot for slot, pattern in UPLOAD_WORDS.items() if pattern.search(words)]
+    return named[0] if len(named) == 1 and not NOT_THIS_ONE.search(words) else None
+
+
+def _two_boxes(slot: str | None) -> str:
+    return TWO_BOXES.format((slot or "").replace("_", " "))
+
+
+def _one_box(lines: tuple[Line, ...]) -> tuple[Line, ...]:
+    """A document with more than one box that could take it goes to none of them."""
+    kept = [line.field.kind == "file" and line.source != MINE and line.status in ("fill", "empty") for line in lines]
+    slots = [slot_of(line.field) if kept_one else None for line, kept_one in zip(lines, kept, strict=True)]
+    twice = {slot for slot in slots if slot and slots.count(slot) > 1}
+    return tuple(
+        replace(line, status="decide", decision="choose_file", value="", source="", note=_two_boxes(slot))
+        if slot in twice else line
+        for line, slot in zip(lines, slots, strict=True)
+    )  # fmt: skip
 
 
 def _warnings(form: Form, company: str, lines: tuple[Line, ...]) -> tuple[str, ...]:
@@ -317,17 +363,16 @@ class _Matcher:
             return None
         if field.accept and not any("pdf" in kind.lower() for kind in field.accept):  # ".pdf" or "application/pdf"
             return Line(field, "decide", decision="non_pdf")
-        by_label = None if field.help.strip() else UPLOADS.get(words)
-        slot = field.key if field.key in ("resume", "cover_letter") else by_label
+        slot = slot_of(field)
         if slot is None:
             return Line(field, "decide", decision="choose_file") if field.required else Line(field, "empty")
         if found := self.files.get(slot):
             return Line(field, "fill", str(found[1]), found[0])
         if not field.required:
-            return Line(field, "empty")
-        if slot == "cover_letter":
-            return Line(field, "decide", decision="cover_letter")
-        return Line(field, "decide", decision="choose_file", note="press Prepare first")
+            return Line(field, "empty", note=NO_PDF[slot])
+        return Line(
+            field, "decide", decision="cover_letter" if slot == "cover_letter" else "choose_file", note=NO_PDF[slot]
+        )
 
     def _link(self, field: Field, words: str) -> Line | None:
         link = next((name for name, pattern in LINKS.items() if pattern.fullmatch(words)), None)

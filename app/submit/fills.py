@@ -266,8 +266,8 @@ class Tickets:
             return None
         documents = record.documents(conn, data_dir, ticket.job)
         answers, unsent = compare.pack(passed, documents)
+        ticket.unsent = compare.not_sent(found.lines, changes) + unsent
         changes += unsent
-        ticket.unsent = compare.not_sent(found.lines, changes)
         # the trail first: if this can't be saved, nothing goes out
         self.save_answer(conn, ticket, changes, None if answers else NOTHING_TO_FILL)
         labels = {line.field.key: line.field.label for line, _ in passed}

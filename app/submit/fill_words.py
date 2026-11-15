@@ -92,6 +92,7 @@ LEFT = {  # why the plugin left a line, as the job's box says it
     "cant-set": "the form wouldn't let the plugin set this",
     "no-file": "the PDF couldn't be fetched",
     "file-refused": "the box doesn't show the PDF: check it",
+    "attached-check": "the box looks empty, but the page shows the PDF's name: check it",
     "didnt-stick": "the form shows something else here: check it",
     "not-reached": "the fill stopped before this one",
 }

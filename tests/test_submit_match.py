@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -211,9 +212,9 @@ LETTER = ("Cover letter v1", "/data/documents/7/cover-letter-v1.pdf")
         (field("Resume", "file", True, key="resume", accept=(".doc", ".docx")), {"resume": RESUME},
          ("decide", "", "", "non_pdf", "")),
         (field("Resume", "file", True, key="resume"), {"resume": None},
-         ("decide", "", "", "choose_file", "press Prepare first")),
-        (field("Cover letter", "file", True), {}, ("decide", "", "", "cover_letter", "")),
-        (field("Cover letter", "file"), {}, ("empty", "", "", "", "")),
+         ("decide", "", "", "choose_file", match.NO_PDF["resume"])),
+        (field("Cover letter", "file", True), {}, ("decide", "", "", "cover_letter", match.NO_PDF["cover_letter"])),
+        (field("Cover letter", "file"), {}, ("empty", "", "", "", match.NO_PDF["cover_letter"])),
         (field("Writing sample", "file", True), {"resume": RESUME}, ("decide", "", "", "choose_file", "")),
         (field("Writing sample", "file"), {}, ("empty", "", "", "", "")),
     ],
@@ -221,6 +222,59 @@ LETTER = ("Cover letter v1", "/data/documents/7/cover-letter-v1.pdf")
 def test_uploads_take_the_newest_pdf_or_say_why_not(upload, files, result):
     found = line(upload, files=files)
     assert (found.status, found.value, found.source, found.decision, found.note) == result
+
+
+@pytest.mark.parametrize(
+    ("label", "slot"),
+    [
+        ("Resume/CV*", "resume"),
+        ("Attach your resume (PDF)", "resume"),
+        ("CV", "resume"),
+        ("Upload CV or resume", "resume"),
+        ("Cover letter - optional", "cover_letter"),
+        ("Attach Cover Letter", "cover_letter"),
+        ("CVV", None),
+        ("Curriculum vitae", None),
+        ("Resumes of others", None),
+        ("Resume and cover letter", None),
+        ("Transcript (do not attach your resume)", None),
+        ("Additional documents (resume, portfolio)", None),
+        ("Portfolio", None),
+        ("Other documents: never your CV", None),
+        ("Don't send a resume here", None),
+        ("Writing sample", None),
+    ],
+)
+def test_a_file_box_is_a_document_by_whole_words_and_never_by_a_guess(label, slot):
+    assert match.slot_of(field(label, "file", key="q1")) == slot
+
+
+def test_a_help_text_never_makes_a_box_the_resume_and_a_site_key_does():
+    assert match.slot_of(field("Documents", "file", key="q1", help="your CV or resume")) is None
+    assert match.slot_of(field("Whatever", "file", key="_systemfield_resume")) == "resume"
+
+
+def test_help_text_counts_only_when_it_names_the_same_document():
+    asked = field("Resume/CV", "file", True, key="q1", help="Attach your resume (PDF)")
+    assert (line(asked, files={"resume": RESUME}).status, line(asked, files={"resume": RESUME}).value) == (
+        "fill",
+        RESUME[1],
+    )
+    for help_ in ("PDF only", "Your manager's reference, not your own resume", "Attach a cover letter"):
+        assert match.slot_of(replace(asked, help=help_)) is None
+
+
+def test_two_boxes_for_one_document_get_neither():
+    form = Form(
+        (
+            field("Resume", "file", True, key="a"),
+            field("Your CV", "file", key="b"),
+            field("Cover letter", "file", key="c"),
+        )
+    )
+    lines = match.match(form, ANSWERS, "Acme", files={"resume": RESUME, "cover_letter": LETTER}, us_job=True)[0]
+    assert [(one.status, one.note) for one in lines[:2]] == [("decide", match.TWO_BOXES.format("resume"))] * 2
+    assert lines[2].status == "fill"
 
 
 @pytest.mark.parametrize(

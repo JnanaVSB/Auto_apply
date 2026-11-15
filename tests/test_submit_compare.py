@@ -576,3 +576,16 @@ def test_not_sent_lists_only_answers_of_yours_that_did_not_go():
         for name, status in [("Level", "fill"), ("Resume/CV", "fill"), ("Team", "fill"), ("Skipped one", "decide")]
     )
     assert compare.not_sent(lines, changes) == [{"question": "Level", "what": CHOICES}]
+
+
+def test_a_document_that_does_not_exist_yet_is_said_in_the_pack_and_the_panel():
+    form = Form(
+        (Field("resume", "Resume/CV", "file", True, "standard"), Field("cover_letter", "Cover", "file", False, "x"))
+    )
+    lines = tuple(
+        match.Line(found, status, note=match.NO_PDF[found.key])
+        for found, status in zip(form.fields, ("decide", "empty"), strict=True)
+    )
+    passed, changes = compared(lines, [box("resume", "Attach", "file"), box("cover_letter", "Attach", "file")])
+    sent, unsent = compare.pack(passed, {})
+    assert sent == [] and said(unsent) == {"Resume/CV": match.NO_PDF["resume"], "Cover": match.NO_PDF["cover_letter"]}
