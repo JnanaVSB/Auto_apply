@@ -79,7 +79,7 @@ NOT_ADDED_BY_YOU = (
 # Only another source's job: one source's separate postings with the same title stay separate. A job you add and a
 # job on feeds stay apart, whichever came first: both often have no places, and two visible jobs beat a hidden join.
 # A job only on feeds is joined only if it is free, and a feed joins only a free job.
-SAME_PLACES = f"""SELECT id FROM jobs j INDEXED BY jobs_match_key WHERE match_key = :key
+SAME_PLACES = f"""SELECT id, apply_url FROM jobs j INDEXED BY jobs_match_key WHERE match_key = :key
     AND id NOT IN (SELECT job_id FROM job_sources WHERE source = :source)
     AND (NOT {ON_FEEDS_ONLY} OR (:source != 'manual' AND {FREE}))
     AND (:source NOT LIKE 'feed:%' OR ({FREE} AND {NOT_ADDED_BY_YOU}))"""  # noqa: S608 (fixed text)
@@ -98,11 +98,17 @@ GH_LINKED = f"""SELECT id, company, apply_url FROM jobs j WHERE instr(apply_url,
 # The oldest free job with a company and title, whatever its places (see _same_name): for a feed, one it doesn't list
 # yet and you didn't add; for anything else, one on feeds and nothing else. By a range on match_key, on that index by
 # name: left to itself, SQLite would read every open job for each posting.
-FEED_JOINS = f"""SELECT id FROM jobs j INDEXED BY jobs_match_key WHERE match_key >= ? AND match_key < ?
+FEED_JOINS = f"""SELECT id, apply_url FROM jobs j INDEXED BY jobs_match_key WHERE match_key >= ? AND match_key < ?
     AND {FREE} AND {NOT_ADDED_BY_YOU}
-    AND id NOT IN (SELECT job_id FROM job_sources WHERE source = ?) ORDER BY id LIMIT 1"""  # noqa: S608 (fixed text)
+    AND id NOT IN (SELECT job_id FROM job_sources WHERE source = ?) ORDER BY id"""  # noqa: S608 (fixed text)
 JOINS_A_FEED = f"""SELECT id, apply_url FROM jobs j INDEXED BY jobs_match_key WHERE match_key >= ? AND match_key < ?
     AND {FREE} AND {ON_FEEDS_ONLY} ORDER BY id"""  # noqa: S608 (fixed text)
+# The Greenhouse ids a saved job has through its own board entries (its link's gh_jid is the other source of one)
+GH_IDS_OF = (
+    "SELECT source_job_id FROM job_sources WHERE job_id = ? AND source >= 'greenhouse:' AND source < 'greenhouse;'"
+)
+# A job whose link may be replaced by its board's own: free in the sense a gh_jid join uses
+REPAIRABLE = f"SELECT apply_url FROM jobs j WHERE id = ? AND {FREE} AND {NOT_ADDED_BY_YOU}"  # noqa: S608 (fixed text)
 TAKES_THE_LINK = f"SELECT 1 FROM jobs j WHERE id = ? AND {FREE} AND {ON_FEEDS_ONLY}"  # noqa: S608 (fixed text)
 # A feed's listed entries, but for jobs on the Tracker: switching a feed off must not turn a card closed.
 OFF_THE_TRACKER = f"""SELECT source_job_id FROM job_sources s WHERE source = ? AND listed = 1
@@ -300,12 +306,15 @@ def _save_one(
         # or a later source naming the same places would not find this job
         conn.execute("UPDATE jobs SET apply_url = ?, match_key = ? WHERE id = ?", (url, match_key(job), job_id))
     if not new and job.listed and job.source.startswith("greenhouse:"):
-        page, added_by_you = conn.execute("SELECT apply_url, added_by_you FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        row = conn.execute(REPAIRABLE, (job_id,)).fetchone()
         if (  # a company page with this posting's id: the board's own link is where the form is read and filled
-            page != url and not added_by_you and gh_jid_of(page) == job.source_job_id
+            row and row[0] != url and gh_jid_of(row[0]) == job.source_job_id
             and not conn.execute("SELECT 1 FROM jobs WHERE apply_url = ?", (url,)).fetchone()  # apply_url is UNIQUE
         ):  # fmt: skip
-            conn.execute("UPDATE jobs SET apply_url = ? WHERE id = ?", (url, job_id))  # match_key stays as it is
+            conn.execute(  # match_key stays as it is; the flag is only ever set for a link on simplify.jobs
+                "UPDATE jobs SET apply_url = ?, open_manually_only = ? WHERE id = ?",
+                (url, int(is_simplify_site(url)), job_id),
+            )
     if new:
         if not (job.listed and (chosen or wanted(job, roles))):
             return
@@ -352,6 +361,19 @@ def _leads(job: Job, url: str) -> bool:
     return job.listed and job.source != "manual" and not job.source.startswith("feed:") and not is_simplify_site(url)
 
 
+def _names_another(conn: sqlcipher3.Connection, job: Job, url: str, candidate: int, link: str) -> bool:
+    """Whether a saved job is known to be another Greenhouse posting than this entry: this entry's id (its board id, or
+    its link's gh_jid) is not among the ids the saved job has (its link's, its Greenhouse entries'). No id on either
+    side: no, so the joins go as they always did."""
+    mine = job.source_job_id if job.source.startswith("greenhouse:") else gh_jid_of(url)
+    theirs = {gh_jid_of(link), *(row[0] for row in conn.execute(GH_IDS_OF, (candidate,)))} - {None}
+    return bool(mine and theirs and mine not in theirs)
+
+
+def _first_that_fits(conn: sqlcipher3.Connection, job: Job, url: str, rows: list) -> int | None:
+    return next((found for found, link in rows if not _names_another(conn, job, url, found, link)), None)
+
+
 def _same_name(conn: sqlcipher3.Connection, job: Job, url: str) -> int | None:
     """The same company and title when a feed is one of the two: feeds rarely name the board's places."""
     company, title = _squash(job.company), _squash(job.title)
@@ -359,13 +381,10 @@ def _same_name(conn: sqlcipher3.Connection, job: Job, url: str) -> int | None:
         return None
     first, last = f"{company}|{title}|", f"{company}|{title}}}"  # } is the character after |
     if job.source.startswith("feed:"):
-        row = conn.execute(FEED_JOINS, (first, last, job.source)).fetchone()
-        return row[0] if row else None
-    mine = job.source_job_id if job.source.startswith("greenhouse:") else gh_jid_of(url)
-    rows = conn.execute(JOINS_A_FEED, (first, last)).fetchall()  # never a feed job that names another posting's id
-    return next(
-        (job_id for job_id, link in rows if not (mine and (theirs := gh_jid_of(link)) and theirs != mine)), None
-    )
+        rows = conn.execute(FEED_JOINS, (first, last, job.source)).fetchall()
+    else:
+        rows = conn.execute(JOINS_A_FEED, (first, last)).fetchall()
+    return _first_that_fits(conn, job, url, rows)
 
 
 def _gh_twin(conn: sqlcipher3.Connection, job: Job, url: str, linked: dict) -> int | None:
@@ -403,8 +422,9 @@ def _find(conn: sqlcipher3.Connection, job: Job, url: str, linked: dict) -> int 
             return row[0]
     if (twin := _gh_twin(conn, job, url, linked)) is not None:
         return twin
-    row = conn.execute(SAME_PLACES, {"key": match_key(job), "source": job.source}).fetchone()
-    return row[0] if row else _same_name(conn, job, url)
+    rows = conn.execute(SAME_PLACES, {"key": match_key(job), "source": job.source}).fetchall()
+    found = _first_that_fits(conn, job, url, rows)
+    return found if found is not None else _same_name(conn, job, url)
 
 
 def _status(entries: list[_Entry]) -> tuple[str, str | None]:

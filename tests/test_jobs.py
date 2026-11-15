@@ -577,6 +577,78 @@ def test_a_link_another_job_already_holds_is_never_taken_and_nothing_breaks(conn
     assert PAGE in links(conn) and links(conn).count(BOARD_LINK) == 1
 
 
+def twin_page(gh_jid, **changes):
+    """A list entry with the board postings' company, title and places: only its id tells the postings apart."""
+    url = f"https://careers.acme.example/jobs/ml?gh_jid={gh_jid}"
+    return simplify_job(url=url, title="Machine Learning Engineer", locations=["San Francisco, CA"], **changes)
+
+
+def two_postings():
+    return [board_job(), board_job(source_job_id="124", url="https://job-boards.greenhouse.io/acme/jobs/124")]
+
+
+@pytest.mark.parametrize("feed_first", [True, False])
+def test_a_feed_entry_naming_another_posting_never_joins_a_saved_posting_in_either_order(conn, feed_first):
+    named = "https://acme.example/careers/ml?gh_jid=124"
+    steps = [("greenhouse:acme", board_job()), (FEED, feed_job(source_job_id=named, url=named, locations=[]))]
+    for source, found in steps[::-1] if feed_first else steps:
+        jobs.save(conn, source, [found], ROLES, NOW)
+    assert len(rows(conn)) == 2
+
+
+@pytest.mark.parametrize("page_first", [True, False])
+def test_a_page_for_posting_124_and_a_board_listing_123_and_124_stay_two_fillable_jobs(conn, page_first):
+    steps = [(SIMPLIFY, twin_page("124")), ("greenhouse:acme", None)]
+    for source, found in steps if page_first else steps[::-1]:
+        jobs.save(conn, source, [found] if found else two_postings(), ROLES, NOW)
+    jobs.save(conn, SIMPLIFY, [twin_page("124")], ROLES, LATER)  # running again changes nothing
+    jobs.save(conn, "greenhouse:acme", two_postings(), ROLES, LATER)
+    held = "SELECT source_job_id, job_id FROM job_sources WHERE source = 'greenhouse:acme' ORDER BY source_job_id"
+    (_, id_123), (_, id_124) = conn.execute(held).fetchall()
+    assert id_123 != id_124 and len(rows(conn)) == 2
+    link = "SELECT apply_url FROM jobs WHERE id = ?"
+    assert conn.execute(link, (id_123,)).fetchone()[0] == BOARD_LINK  # 123 can be read and filled
+
+
+@pytest.mark.parametrize("page_first", [True, False])
+def test_a_list_entry_naming_a_posting_that_is_not_the_boards_never_takes_it_over(conn, page_first):
+    steps = [(SIMPLIFY, twin_page("999")), ("greenhouse:acme", board_job())]
+    for source, found in steps if page_first else steps[::-1]:
+        jobs.save(conn, source, [found], ROLES, NOW)
+    assert len(rows(conn)) == 2 and BOARD_LINK in links(conn)
+
+
+def test_a_saved_job_with_two_greenhouse_entries_still_accepts_a_newcomer_naming_either_id(conn):
+    jobs.save(conn, "greenhouse:acme", two_postings()[:1], ROLES, NOW)
+    with conn:  # one job, legitimately both postings (as an earlier join could leave it)
+        conn.execute(
+            "INSERT INTO job_sources (job_id, source, source_job_id, listed) VALUES (1, 'greenhouse:acme', '124', 1)"
+        )
+    for number, source in (("123", SIMPLIFY), ("124", "simplify:Other-List")):  # one list's entries never share a job
+        jobs.save(conn, source, [twin_page(number, source=source, source_job_id=f"s-{number}")], ROLES, NOW)
+    assert len(rows(conn)) == 1
+
+
+def test_the_link_repair_clears_the_open_by_hand_flag_and_leaves_jobs_that_are_not_free_alone(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET apply_url = ?, open_manually_only = 1", (PAGE,))
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert one_row(conn, "SELECT apply_url, open_manually_only FROM jobs") == (BOARD_LINK, 0)
+    for turned_off in ("status = 'closed'", "not_interested = 1"):
+        with conn:
+            conn.execute(f"UPDATE jobs SET apply_url = ?, {turned_off}", (PAGE,))  # noqa: S608 (test values)
+        jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+        assert links(conn) == [PAGE]
+        with conn:
+            conn.execute("UPDATE jobs SET status = 'open', not_interested = 0")
+
+
+def one_row(conn, sql):
+    return conn.execute(sql).fetchone()
+
+
 def test_a_link_naming_another_posting_is_never_replaced_by_this_boards(conn):
     jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
     jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
