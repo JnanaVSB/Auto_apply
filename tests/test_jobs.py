@@ -8,6 +8,7 @@ import sqlcipher3
 from app import jobs
 from app.config import RoleSettings
 from app.sources import Job, gh_jid_of
+from app.submit import fills
 
 ROLES = jobs.Roles.from_settings(
     RoleSettings(simplify_categories=["AI/ML/Data"], keywords=["machine learning", "AI", "RL"])
@@ -511,6 +512,121 @@ def test_a_company_page_with_the_boards_job_id_merges_with_the_board_job_in_eith
     assert len(rows(conn)) == 1 and conn.execute("SELECT count(*) FROM job_sources").fetchone()[0] == 2
 
 
+BOARD_LINK = "https://job-boards.greenhouse.io/acme/jobs/123"
+
+
+def links(conn):
+    return [row[0] for row in conn.execute("SELECT apply_url FROM jobs ORDER BY id")]
+
+
+def test_a_board_job_that_joined_a_company_page_takes_the_boards_own_link_and_can_be_filled(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert links(conn) == [BOARD_LINK]
+    found = dict(
+        zip(
+            ("apply_url", "open_manually_only"),
+            conn.execute("SELECT apply_url, open_manually_only FROM jobs").fetchone(),
+            strict=True,
+        )
+    )
+    assert fills.form_address(found) is not None  # Open and fill and Read the form work again
+
+
+def test_the_page_entry_saved_again_joins_the_same_job_and_never_moves_the_link_back(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, LATER)
+    assert len(rows(conn)) == 1 and links(conn) == [BOARD_LINK]
+
+
+def test_a_whole_second_collection_in_the_order_page_then_board_changes_nothing(conn):
+    for source, found in ((SIMPLIFY, page_job()), ("greenhouse:acme", board_job())):
+        jobs.save(conn, source, [found], ROLES, NOW)
+    again = [
+        jobs.save(conn, source, [found], ROLES, LATER)
+        for source, found in ((SIMPLIFY, page_job()), ("greenhouse:acme", board_job()))
+    ]
+    assert len(rows(conn)) == 1 and links(conn) == [BOARD_LINK]
+    assert all(counts.new == 0 for counts in again)
+
+
+def test_another_site_naming_the_company_and_the_id_never_keeps_the_job_on_its_link(conn):
+    jobs.save(conn, SIMPLIFY, [page_job(url="https://evil.example/apply?gh_jid=123")], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert links(conn) == [BOARD_LINK]
+
+
+def test_a_job_merged_the_wrong_way_before_is_repaired_by_the_next_collection(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET apply_url = ?", (PAGE,))  # as an earlier version left it
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert links(conn) == [BOARD_LINK]
+
+
+def test_a_link_another_job_already_holds_is_never_taken_and_nothing_breaks(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET apply_url = ?", (PAGE,))
+    other = simplify_job(source_job_id="s-9", title="Another Role", url=BOARD_LINK, locations=["Remote"])
+    jobs.save(conn, SIMPLIFY, [other], ROLES, NOW)  # another job now holds the board's link (apply_url is UNIQUE)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert PAGE in links(conn) and links(conn).count(BOARD_LINK) == 1
+
+
+def test_a_link_naming_another_posting_is_never_replaced_by_this_boards(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    other = PAGE.replace("gh_jid=123", "gh_jid=999")
+    with conn:
+        conn.execute("UPDATE jobs SET apply_url = ?", (other,))
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert links(conn) == [other]
+
+
+def test_a_job_you_added_keeps_its_own_link(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET apply_url = ?, added_by_you = 1", (PAGE,))
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert links(conn) == [PAGE]
+
+
+def test_a_feed_job_naming_another_posting_never_pairs_with_the_boards_posting_by_name(conn):
+    named = "https://acme.example/careers/ml?gh_jid=124"
+    jobs.save(conn, FEED, [feed_job(source_job_id=named, url=named, locations=[])], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job(locations=["New York, NY"])], ROLES, LATER)
+    assert len(rows(conn)) == 2  # posting 123 is not 124
+
+
+def test_of_two_feed_jobs_with_one_name_the_one_naming_no_posting_still_wins(conn):
+    named = "https://acme.example/careers/ml?gh_jid=124"
+    plain = "https://remoteok.com/remote-jobs/acme-2"
+    both = [
+        feed_job(source_job_id=named, url=named, locations=[]),
+        feed_job(source_job_id=plain, url=plain, locations=[]),
+    ]
+    jobs.save(conn, FEED, both, ROLES, NOW)  # one list, so both stay listed
+    jobs.save(conn, "greenhouse:acme", [board_job(locations=["New York, NY"])], ROLES, LATER)
+    held = "SELECT job_id FROM job_sources WHERE source = 'greenhouse:acme'"
+    assert conn.execute(held).fetchall() == [(2,)] and len(rows(conn)) == 2
+
+
+def test_two_feed_jobs_with_one_name_and_no_ids_anywhere_still_join_the_older(conn):
+    first, second = "https://remoteok.com/remote-jobs/acme-1", "https://remoteok.com/remote-jobs/acme-2"
+    both = [
+        feed_job(source_job_id=first, url=first, locations=[]),
+        feed_job(source_job_id=second, url=second, locations=[]),
+    ]
+    jobs.save(conn, FEED, both, ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job(locations=["New York, NY"])], ROLES, LATER)
+    assert conn.execute("SELECT job_id FROM job_sources WHERE source = 'greenhouse:acme'").fetchall() == [(1,)]
+
+
 def test_a_longer_or_different_id_is_not_the_same_job(conn):
     jobs.save(conn, SIMPLIFY, [page_job(url=PAGE.replace("123", "1234"))], ROLES, NOW)
     jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
@@ -609,10 +725,10 @@ def test_a_job_with_no_company_name_never_joins_through_a_link(conn, board_first
 def test_two_postings_of_one_board_never_land_on_one_job_through_a_saved_link(conn):
     listing = "https://acme.example/careers/ml?gh_jid=124"
     jobs.save(conn, FEED, [feed_job(source_job_id=listing, url=listing, locations=[])], ROLES, NOW)
-    postings = [board_job(locations=["New York, NY"]), board_job(source_job_id="124")]  # 123 joins the feed by name
+    postings = [board_job(locations=["New York, NY"]), board_job(source_job_id="124")]  # same name, but 123 is not 124
     jobs.save(conn, "greenhouse:acme", postings, ROLES, LATER)
     held = "SELECT job_id FROM job_sources WHERE source = 'greenhouse:acme' ORDER BY source_job_id"
-    assert [row[0] for row in conn.execute(held)] == [1, 2]
+    assert [row[0] for row in conn.execute(held)] == [2, 1]  # 123 is its own job; 124 joins the feed job that names it
 
 
 def test_two_entries_of_one_list_carrying_one_board_id_never_both_join_the_board_job(conn):

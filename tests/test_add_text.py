@@ -368,3 +368,16 @@ def test_text_you_paste_is_marked_yours_whether_the_job_is_new_or_saved_and_empt
 def test_a_job_added_with_text_is_marked_yours_at_once(conn):
     add(conn, "Train models.")
     assert (description(conn), mark_of(conn)) == ("Train models.", 1)
+
+
+def test_text_pasted_on_a_job_found_through_its_greenhouse_id_is_yours_and_a_board_text_never_replaces_it(conn):
+    page = "https://careers.acme.example/jobs/ml?gh_jid=123"
+    base = Job("simplify:Summer2027-Internships", "s-1", "Acme", "ML Engineer", page, ["Remote"], category="AI/ML/Data")
+    jobs.save(conn, "simplify:Summer2027-Internships", [base], ROLES, NOW)
+    mine = Job("manual", page, "Acme", "ML Engineer", page, ["Remote"], description="My pasted text.")
+    jobs.save(conn, "manual", [mine], ROLES, NOW)
+    assert one(conn, "SELECT count(*), max(text_by_you) FROM jobs") == (1, 1)
+    board = Job("greenhouse:acme", "123", "Acme", "ML Engineer", "https://job-boards.greenhouse.io/acme/jobs/123",
+                ["Remote"], description="The board's text.")  # fmt: skip
+    jobs.save(conn, "greenhouse:acme", [board], ROLES, NOW)
+    assert description(conn) == "My pasted text."
