@@ -39,6 +39,11 @@ SAVED = {
     "key": "Key saved.",
     "removed": "Key removed.",
 }
+OLD_KEY = {  # what became of the key of the address you moved away from
+    "removed": "The key for the old address was removed from this computer.",
+    "failed": "The key for the old address could not be removed from this computer's keychain.",
+    "laptop": "The key for the old address was not removed: remove it on the laptop.",
+}
 OWN_FIELDS = ("address", "model", "needs_key", "price_input", "price_output")
 UNTICKED = "Not saved: tick the box to confirm that your resume (contact details hidden) and job ads go to {}."
 
@@ -55,7 +60,8 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
 
     @app.post(f"{PAGE}/own")
     async def score_through_own_address(request: Request) -> Response:
-        return await _cloud(request, page, *_own(request.state.form), "own")
+        old = _keyed_host()
+        return _forget_old_key(request, old, await _cloud(request, page, *_own(request.state.form), "own"))
 
     @app.post(f"{PAGE}/paid")
     async def score_through_openai_or_anthropic(request: Request) -> Response:
@@ -154,6 +160,35 @@ def key_name(host: str) -> str:
     return f"own-scoring-{hashlib.sha256(host.encode()).hexdigest()[:16]}"
 
 
+def _forget_old_key(request: Request, old: str, response: Response) -> Response:
+    """After your own address was saved: the key of the old host, when the host really changed, goes from the
+    keychain and the page says what became of it. The save stands whatever happens to the key."""
+    new = _host(request.state.form.get("address", "").strip())
+    if response.status_code != 303 or not old or old == new:  # not saved, no key to leave behind, or the same host
+        return response
+    outcome = ""
+    if request.state.remote:  # the keychain is changed on the laptop only
+        outcome = "&old_key=laptop"
+    else:
+        try:
+            if get_secret(name := key_name(old)) is not None:  # a key never pasted needs no line
+                delete_secret(name)  # only the old host's own key, once the new address is saved
+                outcome = "&old_key=removed"
+        except KeychainError:  # the page says so, never the key's name
+            outcome = "&old_key=failed"
+    return RedirectResponse(f"{PAGE}?saved=own{outcome}", 303)
+
+
+def _keyed_host() -> str:
+    """The host of the saved own address when its key is this page's own key for that host (never the Writer page's)."""
+    try:
+        scorer = load_config().ai.evaluator
+    except ConfigError:
+        return ""
+    host = _host(scorer.address)
+    return host if scorer.own and host and scorer.key_name == key_name(host) else ""
+
+
 def _host(address: str) -> str:
     try:
         return urlsplit(address).hostname or ""
@@ -199,4 +234,5 @@ async def _view(
         own_host=_host(own["address"]), ticked=bool(own["address"]) and own["address"] == config.scoring.cloud_ok,
         presets=PRESETS, key=key, key_host=key_host, on_the_laptop=ON_THE_LAPTOP, paid=paid, problem=problem, test=test,
         saved=SAVED.get(request.query_params.get("saved", "")),
+        old_key=OLD_KEY.get(request.query_params.get("old_key", "")),
     )  # fmt: skip

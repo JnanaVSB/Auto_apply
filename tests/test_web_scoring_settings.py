@@ -1,6 +1,7 @@
 """Settings → Scoring model, on a temporary settings file and the fake keychain (never the real ones)."""
 
 from html import unescape
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -8,6 +9,7 @@ import yaml
 from helpers import csrf, log_in
 from keyring.errors import KeyringLocked
 from markupsafe import escape
+from starlette.responses import RedirectResponse
 from test_web_settings import ORIGINAL
 
 from app import config, llm
@@ -201,7 +203,8 @@ def test_a_key_is_saved_only_for_the_address_the_page_showed(client, fake_keycha
     assert changed in post(client, PAGE + "/key", remove="1", host="api.groq.com").text
     assert fake_keychain.store[openrouter_slot] == "fake-openrouter-222"  # an older tab's Remove removes nothing
     assert "Key removed." in post(client, PAGE + "/key", remove="1", host="openrouter.ai").text
-    assert openrouter_slot not in fake_keychain.store and fake_keychain.store[groq_slot] == FAKE_KEY
+    assert openrouter_slot not in fake_keychain.store
+    assert groq_slot not in fake_keychain.store  # removed when the address moved to another host
 
 
 def test_the_test_button_checks_the_scoring_model(client, monkeypatch):
@@ -277,3 +280,81 @@ def test_no_model_is_chosen_for_you_and_the_writers_keys_are_named_never_asked_f
     text = " ".join(client.get(PAGE).text.split())
     assert "OpenAI key: saved" in text and "Anthropic key: no key saved yet" in text and FAKE_KEY not in text
     assert text.count('name="key"') == 1  # only your own address's key box: one key per service, on the Writer page
+
+
+MOVED = OWN | {"address": "https://moved.example.net/v1"}
+OLD_NAME = scoring_settings.key_name("scoring.example.net")
+NEW_NAME = scoring_settings.key_name("moved.example.net")
+
+
+@pytest.fixture
+def keyed(client, fake_keychain):
+    """Your own address saved with a key, and a key for another host that must never be touched."""
+    post(client, PAGE + "/own", **OWN, needs_key="on", confirm="on")
+    post(client, PAGE + "/key", key=FAKE_KEY, host="scoring.example.net")
+    fake_keychain.store[(SERVICE, NEW_NAME)] = "fake-other-key"
+    return fake_keychain
+
+
+def test_moving_to_another_host_removes_only_the_old_hosts_key_and_says_so(client, keyed):
+    text = post(client, PAGE + "/own", **MOVED, confirm="on").text
+    assert "The key for the old address was removed from this computer." in text
+    assert (SERVICE, OLD_NAME) not in keyed.store and keyed.store[(SERVICE, NEW_NAME)] == "fake-other-key"
+    assert FAKE_KEY not in text and OLD_NAME not in text
+    assert "old_key" not in client.get(PAGE).text  # a plain reload says nothing more
+
+
+@pytest.mark.parametrize("change", [{"model": "other-model"}, {"address": "https://scoring.example.net/v2"}])
+def test_the_same_host_keeps_its_key(client, keyed, change):
+    text = post(client, PAGE + "/own", **OWN | change, needs_key="on", confirm="on").text
+    assert keyed.store[(SERVICE, OLD_NAME)] == FAKE_KEY and "old address" not in text
+
+
+def test_a_refused_save_keeps_the_old_key(client, keyed):
+    text = post(client, PAGE + "/own", **MOVED).text  # the tick is missing
+    assert "Not saved" in text and keyed.store[(SERVICE, OLD_NAME)] == FAKE_KEY
+
+
+def test_a_key_never_pasted_says_nothing_about_the_old_key(client, fake_keychain):
+    post(client, PAGE + "/own", **OWN, needs_key="on", confirm="on")  # "needs a key", but none saved
+    text = post(client, PAGE + "/own", **MOVED, confirm="on").text
+    assert "Saved: jobs are scored through your own address." in text and "old address" not in text
+
+
+def test_an_old_address_without_a_key_deletes_nothing(client, fake_keychain, monkeypatch):
+    post(client, PAGE + "/own", **OWN, confirm="on")
+    fake_keychain.store[(SERVICE, OLD_NAME)] = FAKE_KEY  # not this save's business: it said no key
+    post(client, PAGE + "/own", **MOVED, confirm="on")
+    assert fake_keychain.store[(SERVICE, OLD_NAME)] == FAKE_KEY
+
+
+def test_a_paid_service_is_never_the_old_key(client, keyed, monkeypatch):
+    model = next(iter(prices.models("openai")))
+    post(client, PAGE + "/paid", kind="openai", model=model, confirm="on")
+    keyed.store[(SERVICE, "openai")] = "fake-writer-key"
+    deleted = []
+    monkeypatch.setattr(scoring_settings, "delete_secret", deleted.append)
+    text = post(client, PAGE + "/own", **MOVED, confirm="on").text
+    assert deleted == [] and keyed.store[(SERVICE, "openai")] == "fake-writer-key" and "old address" not in text
+
+
+@pytest.mark.parametrize("trouble", ["read", "delete"])
+def test_a_keychain_that_fails_leaves_the_save_and_says_the_key_stayed_without_naming_it(
+    client, settings_file, keyed, monkeypatch, trouble
+):
+    def locked(*args):
+        raise KeyringLocked(f"locked while handling {FAKE_KEY}")
+
+    monkeypatch.setattr(keyed, "get_password" if trouble == "read" else "delete_password", locked)
+    text = post(client, PAGE + "/own", **MOVED, confirm="on").text
+    assert "Saved: jobs are scored through your own address." in text
+    assert "The key for the old address could not be removed from this computer" in text
+    assert scoring(settings_file)[0].address == MOVED["address"]
+    assert FAKE_KEY not in text and "scoring.example.net" not in text and OLD_NAME not in text
+
+
+def test_from_the_phone_the_old_key_stays_and_the_page_says_to_remove_it_on_the_laptop(keyed):
+    request = SimpleNamespace(state=SimpleNamespace(remote=True, form=MOVED))
+    response = scoring_settings._forget_old_key(request, "scoring.example.net", RedirectResponse(PAGE, 303))
+    assert response.headers["location"] == f"{PAGE}?saved=own&old_key=laptop"
+    assert keyed.store[(SERVICE, OLD_NAME)] == FAKE_KEY

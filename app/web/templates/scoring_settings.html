@@ -15,6 +15,7 @@
 {% else %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if saved %}<p class="result" role="status">{{ saved }}</p>{% endif %}
+{% if saved and old_key %}<p class="result" role="status">{{ old_key }}</p>{% endif %}
 
 {% if scorer.service == "ollama" %}
 <p>Now: <strong>{{ scorer.model }}</strong> on this computer (free; nothing leaves it).</p>
