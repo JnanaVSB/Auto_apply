@@ -7,10 +7,11 @@ PDF; a result without a made-up claim can be copied into the job as a normal ver
 
 import json
 import random
-from datetime import UTC, datetime
+from datetime import datetime
 
 import sqlcipher3
 
+from app import db
 from app.config import Config
 from app.council import flow, runs
 from app.scoring import ready
@@ -55,7 +56,7 @@ def create(conn: sqlcipher3.Connection, config: Config, jobs: list[int], seed: i
     with conn:
         return conn.execute(
             "INSERT INTO pilots (jobs, planted, rounds, turns, created_on) VALUES (?, ?, ?, ?, ?)",
-            (json.dumps(jobs), json.dumps(planted), ROUNDS, config.council.turns, _now()),
+            (json.dumps(jobs), json.dumps(planted), ROUNDS, config.council.turns, db.now()),
         ).lastrowid
 
 
@@ -141,7 +142,7 @@ def mark(conn: sqlcipher3.Connection, step: int, objection: str, useful: bool) -
         conn.execute(
             "INSERT INTO objection_marks (step_id, objection, useful, marked_on) VALUES (?, ?, ?, ?) "
             "ON CONFLICT (step_id, objection) DO UPDATE SET useful = excluded.useful, marked_on = excluded.marked_on",
-            (step, objection, int(useful), _now()),
+            (step, objection, int(useful), db.now()),
         )
 
 
@@ -149,7 +150,7 @@ def use(conn: sqlcipher3.Connection, preparation: int) -> int | None:
     """A finished pilot result without a made-up claim, copied into its job as your newest version (None: it can't
     be: not finished, or it holds a made-up claim). Its PDF is built by the caller."""
     with conn:
-        copied = conn.execute(COPY, (_now(), _now(), preparation))
+        copied = conn.execute(COPY, (db.now(), db.now(), preparation))
     return copied.lastrowid if copied.rowcount == 1 else None
 
 
@@ -162,7 +163,3 @@ def _caught(conn: sqlcipher3.Connection, steps: list, sources: str, planted: dic
                 if item["severity"] == "must" and item["where"] in (label, f"{label}.{planted['bullet'] + 1}"):
                     return True
     return False
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")

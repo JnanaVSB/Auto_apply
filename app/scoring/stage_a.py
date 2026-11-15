@@ -6,13 +6,13 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Iterable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
 import sqlcipher3
 from rapidfuzz import fuzz
 
+from app import db
 from app.config import ScoringSettings
 from app.resume import CONTROL, Resume
 from app.scoring.files import FILES, SKILLS
@@ -164,7 +164,7 @@ def run(
         chosen = json.dumps(ids[start : start + BATCH])
         rows = conn.execute(JOBS_BY_ID, (chosen,)).fetchall()
         checks = checker.check([(title, description) for _, title, description in rows])
-        now = datetime.now(UTC).isoformat(timespec="seconds")
+        now = db.now()
         results = [
             (job_id, setup, _json(check.keywords), check.job_skills, _json(check.shared_skills), check.meaning,
              check.title_only, check.trick, now)

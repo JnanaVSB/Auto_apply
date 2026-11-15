@@ -6,13 +6,12 @@ import json
 import re
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
 import sqlcipher3
 
-from app import llm
+from app import db, llm
 from app.config import AIRole, ScoringSettings
 from app.documents import privacy
 from app.resume import CONTROL, LOOK_ALIKES
@@ -176,7 +175,7 @@ def save(
     """One job's result for one model. A score replaces that model's older result for the job; a failure is kept
     apart when the job already has a score, so that score and its reasons stay. With a `day`, its time counts towards
     that day's scoring time. Saved together, never half-saved."""
-    now = datetime.now(UTC).isoformat(timespec="seconds")
+    now = db.now()
     with conn:
         if day:
             conn.execute(ADD_TIME, (day, result.seconds))

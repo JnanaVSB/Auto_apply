@@ -4,7 +4,6 @@ Users see the tiles as the "Resume Profile" page (/resume-profile, template tile
 (see app/documents/tiles.py); only the code keeps the word "tile"."""
 
 from collections.abc import Callable, Collection
-from datetime import UTC, datetime
 from pathlib import Path
 
 import sqlcipher3
@@ -13,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from app import questionnaire
+from app import db, questionnaire
 from app.config import ConfigError, load_config
 from app.council import flow, runner, runs
 from app.documents import latex, pdf, tile_sets, uploads, writer_sources
@@ -195,7 +194,7 @@ def add_routes(
             raise HTTPException(404)
         waived, alone = waived_of(request), request.state.form.get("writer_only") == "1"  # "Resume only"
         if not (problem := cannot(conn, current, job, waived, alone)):
-            ready.queue(conn, job_id, datetime.now(UTC).isoformat(timespec="seconds"))  # a second press: no change
+            ready.queue(conn, job_id, db.now())  # a second press: no change
             latest = runs.latest(conn, job_id)
             if runs.writable(latest, runs.current(conn, job_id)):  # Retry a change: the same words
                 failed = latest is not None and latest["status"] in runs.FAILED

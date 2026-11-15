@@ -12,6 +12,7 @@ import secrets
 import sqlite3
 import sys
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 import sqlcipher3
@@ -799,6 +800,16 @@ class DatabaseError(Exception):
 
 class _WrongKey(Exception):
     """The key or password does not open the file (unlike a locked or unreadable file)."""
+
+
+def now() -> str:
+    """The current UTC time, to the second, as stored in the database."""
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def as_dict(cursor: sqlcipher3.Cursor, row: tuple) -> dict:
+    """One row of a finished query, as {column name: value}."""
+    return dict(zip([column[0] for column in cursor.description], row, strict=True))
 
 
 def _raw_key(key_hex: str) -> str:

@@ -3,10 +3,10 @@ every job that a job can change. Prepare needs every chosen source's entries con
 
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 import sqlcipher3
 
+from app import db
 from app.documents import tile_sets, uploads
 
 PROFILE = "profile"  # your Resume Profile (resume.tex); an uploaded file is its id
@@ -83,7 +83,7 @@ def remove(conn: sqlcipher3.Connection, file_id: int) -> bool:
     """Stop offering an uploaded file (it is kept) and take it out of every choice: a job left with nothing uses
     your default, and the default is never left empty."""
     with conn:
-        if conn.execute(uploads.REMOVE, (datetime.now(UTC).isoformat(timespec="seconds"), file_id)).rowcount != 1:
+        if conn.execute(uploads.REMOVE, (db.now(), file_id)).rowcount != 1:
             return False
         if file_id in (sources := default(conn)):
             conn.execute(SAVE_DEFAULT, (json.dumps([source for source in sources if source != file_id] or [PROFILE]),))

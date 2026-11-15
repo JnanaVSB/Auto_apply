@@ -31,7 +31,7 @@ def built(monkeypatch):
 @pytest.fixture(autouse=True)
 def tonight(monkeypatch):
     """New versions are stamped NIGHT, the time the tests give automatic preparation, instead of the real time."""
-    monkeypatch.setattr(flow, "_now", lambda: NIGHT.astimezone(UTC).isoformat(timespec="seconds"))
+    monkeypatch.setattr(flow, "now", lambda: NIGHT.astimezone(UTC).isoformat(timespec="seconds"))
 
 
 def settings(data_dir, writer=LOCAL, reviewer=LOCAL, automatic_=True, daily_jobs=20, daily=15, **council):

@@ -6,10 +6,10 @@ beside your Profile."""
 import hashlib
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 import sqlcipher3
 
+from app import db
 from app.resume import CONTROL, MAX_BYTES, MIN_CHARACTERS, plain_text
 
 MAX_FILES = 5  # per upload
@@ -80,7 +80,7 @@ def upload(conn: sqlcipher3.Connection, form: dict[str, str]) -> int:
         else:
             names.add(name.lower())
             prints[fingerprint] = name
-            saved.append((name, latex, fingerprint, datetime.now(UTC).isoformat(timespec="seconds")))
+            saved.append((name, latex, fingerprint, db.now()))
     if problems:
         raise UploadError("; ".join(problems))
     with conn:  # all or nothing

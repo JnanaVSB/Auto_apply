@@ -11,7 +11,6 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import closing, suppress
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from queue import Empty, Queue
 from urllib.parse import urlsplit
@@ -86,8 +85,7 @@ ERRORS = (  # what a command reports in one line; score.ERRORS and the phone boo
 )  # fmt: skip
 
 
-def now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+now = db.now  # tests replace it
 
 
 def read_board(fetcher: Fetcher, kind: str, name: str) -> tuple[list[Job], int]:

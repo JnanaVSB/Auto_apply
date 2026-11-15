@@ -6,10 +6,10 @@ Users see a tile as an "entry" (see app/documents/tiles.py), so every message he
 import json
 import re
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 
 import sqlcipher3
 
+from app import db
 from app.documents.tiles import PREFIXES, Tile, new_id
 from app.resume import CONTROL
 
@@ -170,7 +170,7 @@ def confirm(conn: sqlcipher3.Connection, tiles: list[Tile], resume: str, file_id
     with conn:
         set_id = conn.execute(
             "INSERT INTO tile_sets (resume, confirmed_on, file_id) VALUES (?, ?, ?)",
-            (resume, datetime.now(UTC).isoformat(timespec="seconds"), file_id),
+            (resume, db.now(), file_id),
         ).lastrowid
         conn.executemany(SAVE_TILE, [
             (set_id, tile.tile_id, position, tile.kind, tile.section, json.dumps(tile.facts, ensure_ascii=False),

@@ -7,13 +7,13 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 
 import sqlcipher3
 
-from app import llm, questionnaire
+from app import db, llm, questionnaire
 from app.config import Config
 from app.council import reviewers, writer
 from app.documents import latex, pdf, privacy, tile_sets, uploads, writer_sources
@@ -64,7 +64,7 @@ def latest(conn: sqlcipher3.Connection, job_id: int, kind: str = KIND, query: st
     """The job's newest version of its resume (or cover letter), or None."""
     rows = conn.execute(query, (job_id, kind, *more))
     row = rows.fetchone()
-    return dict(zip([column[0] for column in rows.description], row, strict=True)) if row else None
+    return db.as_dict(rows, row) if row else None
 
 
 def last_done(conn: sqlcipher3.Connection, job_id: int, kind: str = KIND) -> dict | None:
@@ -235,19 +235,15 @@ def ended(
     with conn:
         conn.execute(ENDED, (
             status, *usage, cost, json.dumps(answer, ensure_ascii=False) if answer else None,
-            str(error)[:ERROR] if error else None, _now(), step,
+            str(error)[:ERROR] if error else None, db.now(), step,
         ))  # fmt: skip
         if status == "failed":
             came = reply if reply is not None else getattr(error, "reply", None)  # a keychain error has none
             cut = came is not None and len(came) > REPLY
             conn.execute(FAILED_TRY, (
-                *usage, cost, str(error), came[:REPLY] if cut else came, len(came) if cut else None, _now(), step,
+                *usage, cost, str(error), came[:REPLY] if cut else came, len(came) if cut else None, db.now(), step,
             ))  # fmt: skip
 
 
 def _set(conn: sqlcipher3.Connection, source) -> int | None:
     return tile_sets.latest_id(conn, None if source == writer_sources.PROFILE else source)
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")

@@ -10,7 +10,6 @@ changes that). Before every new step the job is checked: skipped, closed or made
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -20,6 +19,7 @@ from app import questionnaire
 from app.config import REVIEWERS, AIRole, Config
 from app.council import answers as form_answers  # "answers" names the reviewers' answers here
 from app.council import letter, reviewers, runs, writer
+from app.db import now
 from app.documents import pdf, privacy, writer_sources
 from app.resume import ResumeError, read_resume
 from app.submit import Field
@@ -92,7 +92,7 @@ def start(
         return conn.execute(START, (
             job_id, kind, job_id, kind, base and base["id"], feedback or None, json.dumps(runs.current(conn, job_id)),
             writer, json.dumps(council), json.dumps(sorted(waived)), mode, int(automatic), pilot and pilot[0],
-            pilot and pilot[1], _now(),
+            pilot and pilot[1], now(),
         )).lastrowid  # fmt: skip
 
 
@@ -101,7 +101,7 @@ def ask(conn: sqlcipher3.Connection, preparation: int, words: str) -> None:
     with conn:
         asked = json.loads(conn.execute("SELECT asked FROM preparations WHERE id = ?", (preparation,)).fetchone()[0])
         conn.execute("UPDATE preparations SET asked = ? WHERE id = ?",
-                     (json.dumps([*asked, {"words": words, "on": _now()}]), preparation))  # fmt: skip
+                     (json.dumps([*asked, {"words": words, "on": now()}]), preparation))  # fmt: skip
 
 
 def advance(conn: sqlcipher3.Connection, config: Config, preparation: int) -> list[Call]:
@@ -345,7 +345,7 @@ def _answered(conn: sqlcipher3.Connection, version: dict, draft: dict) -> None:
     """A form's answers done: each kept for the job as the Writer's, in one transaction with the version's end."""
     with conn:
         form_answers.save(conn, version["job_id"], version["id"], draft)
-        conn.execute(ENDED, ("done", None, None, None, None, _now(), version["id"]))
+        conn.execute(ENDED, ("done", None, None, None, None, now(), version["id"]))
 
 
 def _plant(conn: sqlcipher3.Connection, version: dict, found: dict) -> dict:
@@ -446,9 +446,5 @@ def end(
     with conn:
         conn.execute(ENDED, (
             status, problem, None if agreed is None else int(agreed), wording,
-            json.dumps(draft, ensure_ascii=False) if draft else None, _now(), preparation,
+            json.dumps(draft, ensure_ascii=False) if draft else None, now(), preparation,
         ))  # fmt: skip
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")

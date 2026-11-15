@@ -2,13 +2,14 @@
 
 import json
 import re
-from datetime import UTC, date, datetime
+from datetime import date
 from typing import Annotated, Literal
 
 import sqlcipher3
 import yaml
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, model_validator
 
+from app import db
 from app.resume import CONTROL
 
 NO_ANSWER = "I prefer not to answer"
@@ -266,7 +267,7 @@ def load(conn: sqlcipher3.Connection) -> tuple[dict, str | None, str | None]:
 
 def save(conn: sqlcipher3.Connection, answers: Answers) -> None:
     with conn:  # all or nothing
-        conn.execute(SAVE, (answers.model_dump_json(), datetime.now(UTC).isoformat(timespec="seconds")))
+        conn.execute(SAVE, (answers.model_dump_json(), db.now()))
 
 
 def remember(

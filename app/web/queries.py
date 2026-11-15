@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlencode
 import sqlcipher3
 from starlette.exceptions import HTTPException
 
-from app import jobs
+from app import db, jobs
 from app.collect import DISCOVERED, source_label, source_state
 from app.config import AISettings, ScoringSettings
 from app.scoring.ready import AT_READY, PREPARABLE, STATUS
@@ -312,8 +312,7 @@ def list_jobs(conn: sqlcipher3.Connection, view: Filters, scoring: Scoring = DEF
         f"{select} WHERE {where} ORDER BY {SORTS[view.sort]} LIMIT ? OFFSET ?",  # noqa: S608 (fixed rules)
         [*scoring.values(), *values, PAGE_SIZE, (number - 1) * PAGE_SIZE],
     )
-    names = [column[0] for column in rows.description]
-    found = [dict(zip(names, row, strict=True)) for row in rows]
+    found = [db.as_dict(rows, row) for row in rows]
     for job in found:
         job["locations"], job["reasons"] = json.loads(job["locations"]), json.loads(job["reasons"] or "[]")
         _resume_marks(job, scoring)
@@ -374,7 +373,7 @@ def job(conn: sqlcipher3.Connection, job_id: int) -> dict | None:
     row = rows.fetchone()
     if row is None:
         return None
-    found = dict(zip([column[0] for column in rows.description], row, strict=True))
+    found = db.as_dict(rows, row)
     found["locations"], found["terms"] = json.loads(found["locations"]), json.loads(found["terms"])
     # checked again here, not only when the job was first saved: the app must never open simplify.jobs
     found["open_manually_only"] = bool(found["open_manually_only"]) or is_simplify_site(found["apply_url"])
@@ -406,7 +405,7 @@ def job_scoring(conn: sqlcipher3.Connection, job_id: int, scoring: Scoring = DEF
     """One job's scoring: its status, the chosen model's score, the quick check, other models' scores and your
     answer-key mark. The job must exist."""
     rows = conn.execute(f"{SCORED.format(columns=JOB_SCORING)} WHERE jobs.id = ?", [*scoring.values(), job_id])  # noqa: S608
-    found = dict(zip([column[0] for column in rows.description], rows.fetchone(), strict=True))
+    found = db.as_dict(rows, rows.fetchone())
     for name in ("reasons", "keywords", "shared_skills"):
         found[name] = json.loads(found[name] or "[]")
     found["label"], found["model"] = SCORING_LABELS[found["status"]], scoring.model
