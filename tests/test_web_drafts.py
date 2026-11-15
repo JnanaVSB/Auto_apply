@@ -585,6 +585,19 @@ def test_a_failed_rebuild_after_the_wording_switch_leaves_no_pdf_to_show(client,
     assert "PDF could not be built: A PDF is being built" in client.get(f"/jobs/{job}/preparation").text
 
 
+def test_a_wording_switch_whose_latex_cannot_be_made_still_leaves_no_old_pdf(client, conn, data_dir, job, monkeypatch):
+    council_version(conn, job, agreed=0, draft=DRAFT | {"objected": [["profile", "exp-1"]]})
+    fake_pdf(data_dir, job)  # in your original wording
+
+    def damaged(conn, config, preparation):
+        raise main.council_view.ResumeError("The resume could not be read.")
+
+    monkeypatch.setattr(main.council_view.runs, "pdf_source", damaged)
+    client.post(f"/jobs/{job}/wording", data={"csrf_token": csrf(client), "wording": "writer"})
+    target = pdf.tailored(data_dir, job, 1)
+    assert not target.exists() and not target.with_suffix(".json").exists()
+
+
 def test_now_normal_price_switches_a_running_version_or_starts_one(client, conn, job):
     found = council_version(conn, job, status="writing")
     text = client.get(f"/jobs/{job}/preparation").text

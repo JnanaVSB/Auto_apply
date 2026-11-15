@@ -135,10 +135,12 @@ async def rebuild(conn: sqlcipher3.Connection, preparation: int) -> None:
     """The version's PDF built again, apart from the page (up to minutes the first time). The old one is removed
     first, so a failed build never leaves a PDF in other wording to show."""
     config = load_config()
+    job_id, kind, number = conn.execute(runs.VERSION, (preparation,)).fetchone()[:3]
+    stale = pdf.tailored(config.data_dir, job_id, number, kind)  # gone before the LaTeX is even made, which can fail
+    stale.unlink(missing_ok=True)
+    stale.with_suffix(".json").unlink(missing_ok=True)
     try:
         target, source, note = runs.pdf_source(conn, config, preparation)
-        target.unlink(missing_ok=True)
-        target.with_suffix(".json").unlink(missing_ok=True)
         await run_in_threadpool(pdf.build_kept, config.data_dir, target, source)
         runs.note_pdf(conn, preparation, note)
     except (pdf.PdfError, privacy.PrivacyError, ResumeError, OSError) as error:
