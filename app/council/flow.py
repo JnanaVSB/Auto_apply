@@ -41,7 +41,7 @@ ENDED = """UPDATE preparations SET status = ?, problem = ?, agreed = ?, wording 
 CLOSED = "Job closed: preparation stopped. Steps already sent were finished and saved."
 SKIPPED = "You skipped this job: preparation stopped. Steps already sent were finished and saved."
 CHANGED = "Your entries changed: preparation stopped. It starts again once you confirm them."
-NO_WRITER = "The Writer gave no valid answer twice in round {}: check by hand, or press Retry."
+NO_WRITER = "The Writer gave no valid answer twice in round {}: check by hand, then try again."
 ONE_PAGE = "The resume's PDF is {} pages: it must fit on one page."
 NOTHING_SENT = (privacy.PrivacyError, ResumeError, reviewers.NoInstructions, form_answers.NoQuestions)  # fix, Retry
 LETTER_UNCLEAR = ("No agreement: the Truth checker still objects to the letter as a whole or to an entry, so no "

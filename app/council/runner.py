@@ -29,7 +29,7 @@ WAITS = (5, 10, 20, 40)  # minutes a busy call waits, then an hour each time
 OLLAMA_AGAIN = timedelta(minutes=10)
 ADOPT_AFTER, GIVE_UP = timedelta(minutes=5), timedelta(hours=25)  # a batch whose id a crash lost
 REFUSED = "the answer was refused: "
-UNEXPECTED = "The council stopped on an unexpected error ({}): check it by hand, or press Retry."
+UNEXPECTED = "The council stopped on an unexpected error ({}): check it by hand, then try again."
 ANTHROPIC = AIRole(service="anthropic", model="batches", key_name="anthropic")  # for the batch pages: address and key
 WRITING = "SELECT id FROM preparations WHERE status = 'writing' ORDER BY automatic, created_on, id"
 HELD = """SELECT DISTINCT s.preparation_id FROM steps s JOIN preparations p ON p.id = s.preparation_id

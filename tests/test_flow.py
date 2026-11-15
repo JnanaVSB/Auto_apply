@@ -13,7 +13,7 @@ from test_writer import PROFILE, answer, bullet
 
 from app import questionnaire
 from app.config import AISettings, Config, CouncilSettings, CustomMember
-from app.council import flow, letter, reviewers, runs, writer
+from app.council import flow, letter, reviewers, runner, runs, writer
 from app.documents import tile_sets
 from app.resume import RESUME_FILE, from_latex
 
@@ -418,3 +418,7 @@ def test_the_discussion_stops_early_once_nobody_changes_anything(conn, data_dir,
                                                                             "quote": ""})})  # fmt: skip
     assert flow.advance(conn, config, version) == []  # no turn 2: agreed, with the suggestion noted
     assert one(conn, STATE)[:3] == ("done", 1, 1)
+
+
+def test_messages_never_name_a_button_that_the_page_may_not_have():
+    assert "Retry" not in flow.NO_WRITER and "Retry" not in runner.UNEXPECTED  # Write answers and letters have none
