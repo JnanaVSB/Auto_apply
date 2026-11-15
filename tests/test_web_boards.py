@@ -3,7 +3,7 @@
 import re
 
 import pytest
-from helpers import add_job, board_job, csrf, log_in, one
+from helpers import add_job, board_job, csrf, log_in, one, post
 
 from app.config import Config, RoleSettings
 from app.sources import greenhouse
@@ -33,10 +33,6 @@ def client(client, conn, data_dir, monkeypatch):
     monkeypatch.setattr(actions, "load_config", lambda: Config(data_dir=data_dir, roles=roles))
     log_in(client)
     return client
-
-
-def post(client, address, **form):
-    return client.post(address, data=form | {"csrf_token": csrf(client)}, follow_redirects=False)
 
 
 def rows(text):

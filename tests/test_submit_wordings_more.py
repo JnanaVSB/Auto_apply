@@ -37,13 +37,13 @@ def probed(**sections):
     } | sections)  # fmt: skip
 
 
-F1 = probed()
+PROBED = probed()
 GC = probed(work={"status": "permanent resident", "sponsorship_now": "no", "sponsorship_future": "no"})
 REUSED = probed(more=[{"question": "Why this company?", "answer": "Acme's mission is the reason",
                        "asked_by": "Acme Corp", "asked_on": "2026-11-01"}])  # fmt: skip
 
 
-def r(label, kind="single", key="question_7", answers=F1, **more):
+def r(label, kind="single", key="question_7", answers=PROBED, **more):
     return q(label, kind, key=key, answers=answers, **more)
 
 
@@ -538,7 +538,7 @@ HELPS = [
 @pytest.mark.parametrize("help_", HELPS)
 def test_a_form_saying_this_has_no_write_answers_and_says_so(help_):
     essay = Field("question_7", "Why do you want this job?", L, True, "company", help_)
-    lines, warnings = match.match(Form((essay,)), F1, "Acme")
+    lines, warnings = match.match(Form((essay,)), PROBED, "Acme")
     assert lines[0].status == "decide" and match.NO_AI_WARNING in warnings
 
 
@@ -555,7 +555,7 @@ def test_a_form_saying_this_has_no_write_answers_and_says_so(help_):
 )
 def test_a_promise_on_the_form_stops_the_writer_on_every_other_question(promise):
     essay = Field("q9", "Why this role?", L, True, "company")
-    lines, warnings = match.match(Form((promise, essay)), F1, "Acme")
+    lines, warnings = match.match(Form((promise, essay)), PROBED, "Acme")
     assert [line.status for line in lines] == ["left", "decide"] and match.NO_AI_WARNING in warnings
 
 
@@ -563,7 +563,7 @@ def test_a_writer_draft_on_a_form_that_later_forbids_ai_stays_open_with_the_warn
     essay = Field("q9", "Why this role?", L, True, "company")
     rule = Field("q1", "Rule", C, True, "company", "Do not use AI.")
     kept = {"q9": ("draft", "writer", match.wording(essay))}
-    lines, warnings = match.match(Form((rule, essay)), F1, "Acme", kept=kept)
+    lines, warnings = match.match(Form((rule, essay)), PROBED, "Acme", kept=kept)
     assert (lines[1].status, lines[1].source, lines[1].note) == ("suggested", "Writer draft", match.DRAFT_UNDER_RULE)
     assert match.DRAFTS_WARNING in warnings
 
@@ -571,7 +571,7 @@ def test_a_writer_draft_on_a_form_that_later_forbids_ai_stays_open_with_the_warn
 def test_a_writer_draft_on_a_question_that_is_now_legal_is_dropped():
     essay = Field("q9", "Why this role? Mention any visa needs", L, True, "company")
     kept = {"q9": ("draft", "writer", match.wording(essay))}
-    assert match.match(Form((essay,)), F1, "Acme", kept=kept)[0][0].status == "decide"
+    assert match.match(Form((essay,)), PROBED, "Acme", kept=kept)[0][0].status == "decide"
 
 
 WORDS = ("lantern", "copper", "meadow", "quartz", "harbor", "velvet", "thimble", "juniper", "sparrow", "gravel",
@@ -604,7 +604,7 @@ def test_random_words_are_never_filled_written_or_suggested(kind, part):
     rng = random.Random(f"{kind} {part}")  # noqa: S311 (made-up wordings, the same on every run)
     for _ in range(100):
         field = made_up_field(rng, kind, part)
-        line = match.match(Form((field,)), F1, "Acme", consents=EVERY_CONSENT, us_job=True)[0][0]
+        line = match.match(Form((field,)), PROBED, "Acme", consents=EVERY_CONSENT, us_job=True)[0][0]
         assert line.status in ("decide", "empty") and not line.value and not line.source, field
 
 

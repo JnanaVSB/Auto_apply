@@ -14,9 +14,7 @@ LEVER = "https://api.lever.co/v0/postings/acme?mode=json"
 GREENHOUSE = "https://boards-api.greenhouse.io/v1/boards/acme/jobs"
 
 
-@pytest.fixture(autouse=True)
-def clock(no_waiting):
-    return no_waiting
+pytestmark = pytest.mark.usefixtures("no_waiting")
 
 
 def fake_web(*replies):
@@ -163,10 +161,10 @@ def test_not_found_is_not_retried():
     assert len(requests) == 1
 
 
-def test_busy_site_is_retried_with_growing_waits(clock):
+def test_busy_site_is_retried_with_growing_waits(no_waiting):
     fetcher, _ = fake_web(httpx.Response(429), httpx.Response(503), httpx.Response(200, json=[]))
     assert fetcher.get_json(LEVER) == ([], None)
-    assert clock.waits == [2, 4]
+    assert no_waiting.waits == [2, 4]
 
 
 def test_timeouts_and_dropped_connections_are_retried():
@@ -198,14 +196,14 @@ def test_gives_up_after_three_retries_with_the_reason():
     assert len(requests) == 4
 
 
-def test_site_requested_wait_is_used_but_capped(clock):
+def test_site_requested_wait_is_used_but_capped(no_waiting):
     fetcher, _ = fake_web(
         httpx.Response(429, headers={"Retry-After": "3600"}),
         httpx.Response(429, headers={"Retry-After": "5"}),
         httpx.Response(200, json=[]),
     )
     fetcher.get_json(LEVER)
-    assert clock.waits == [fetch.MAX_RETRY_AFTER, 5]
+    assert no_waiting.waits == [fetch.MAX_RETRY_AFTER, 5]
 
 
 def test_oversized_reply_is_refused(monkeypatch):
@@ -227,12 +225,12 @@ def test_reply_that_is_not_json_is_refused():
         fetcher.get_json(LEVER)
 
 
-def test_one_request_per_second_per_website(clock):
+def test_one_request_per_second_per_website(no_waiting):
     fetcher, _ = fake_web(*[httpx.Response(200, json=[])] * 3)
     fetcher.get_json(LEVER)
     fetcher.get_json(GREENHOUSE)  # another website: no wait
     fetcher.get_json(LEVER)
-    assert clock.waits == [fetch.MIN_GAP_SECONDS]
+    assert no_waiting.waits == [fetch.MIN_GAP_SECONDS]
 
 
 def test_downloads_running_at_the_same_time_still_start_a_gap_apart(monkeypatch):
@@ -255,20 +253,20 @@ def test_downloads_running_at_the_same_time_still_start_a_gap_apart(monkeypatch)
     assert min(gaps) >= 0.045  # a little slack for coarse system clocks
 
 
-def test_more_requests_per_second_means_a_shorter_gap(clock):
+def test_more_requests_per_second_means_a_shorter_gap(no_waiting):
     fetcher, _ = fake_web(*[httpx.Response(200, json=[])] * 2)
     fetcher.per_second = 4
     fetcher.get_json(LEVER)
     fetcher.get_json(LEVER)
-    assert clock.waits == [0.25]
+    assert no_waiting.waits == [0.25]
 
 
-def test_common_crawl_is_asked_slowly_and_its_lines_are_read_as_text(clock):
+def test_common_crawl_is_asked_slowly_and_its_lines_are_read_as_text(no_waiting):
     index = "https://index.commoncrawl.org/CC-MAIN-2026-40-index?url=jobs.lever.co/*&output=json&fl=url"
     fetcher, _ = fake_web(*[httpx.Response(200, text='{"url": "a"}\n{"url": "b"}\n')] * 2)
     assert fetcher.get_text(index) == '{"url": "a"}\n{"url": "b"}\n'
     fetcher.get_text(index)
-    assert clock.waits == [fetch.COMMON_CRAWL_GAP_SECONDS]
+    assert no_waiting.waits == [fetch.COMMON_CRAWL_GAP_SECONDS]
 
 
 def test_reachable_means_any_answer_and_only_allowed_sites_are_asked():
@@ -354,12 +352,12 @@ def test_setup_file_larger_than_expected_is_refused(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_busy_site_or_incomplete_file_is_tried_again(tmp_path, clock):
+def test_busy_site_or_incomplete_file_is_tried_again(tmp_path, no_waiting):
     path, _ = download(
         tmp_path, httpx.Response(503), httpx.Response(200, content=CONTENT[:5]), httpx.Response(200, content=CONTENT)
     )
     assert path.read_bytes() == CONTENT
-    assert clock.waits == [2, 4]
+    assert no_waiting.waits == [2, 4]
 
 
 def test_setup_file_gives_up_after_three_retries(tmp_path):

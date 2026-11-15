@@ -125,7 +125,6 @@ def client(client, data_dir, tmp_path, monkeypatch):
     path.write_text(f"data_dir: {data_dir}\nai:\n" + "".join(f"  {m}:\n    model: gemma4:26b-a4b-it-q8_0\n"
                                                            for m in MEMBERS), encoding="utf-8")  # fmt: skip
     monkeypatch.setattr(settings, "CONFIG_PATH", path)
-    monkeypatch.setattr(client.app.state.preparer, "wake", lambda: None)
     log_in(client)
     return client
 

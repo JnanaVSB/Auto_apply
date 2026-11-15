@@ -6,7 +6,7 @@ from contextlib import closing
 
 import httpx
 import pytest
-from helpers import ACME_JOB, FakeWeb, add_job, board_job, csrf, lever_job, log_in, one
+from helpers import ACME_JOB, FakeWeb, add_job, board_job, csrf, lever_job, log_in, one, post
 
 from app import collect, jobs
 from app.config import Config, RoleSettings
@@ -40,10 +40,6 @@ def client(client, data_dir, monkeypatch):
     monkeypatch.setattr(actions, "load_config", lambda: Config(data_dir=data_dir, roles=roles))
     log_in(client)
     return client
-
-
-def post(client, address, **form):
-    return client.post(address, data=form | {"csrf_token": csrf(client)}, follow_redirects=False)
 
 
 def test_not_interested_hides_and_undo_shows_again(client, conn):

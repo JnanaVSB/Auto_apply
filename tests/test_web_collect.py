@@ -335,7 +335,7 @@ def test_an_unexpected_lock_error_never_freezes_the_dashboard(client, monkeypatc
 
 def test_collect_now_stops_waiting_after_a_time_limit(client, monkeypatch):
     def slow_lock(data_dir):
-        time.sleep(1)
+        time.sleep(0.3)
         raise collect.CollectError(collect.BUSY)
 
     monkeypatch.setattr(collector, "START_WAIT_SECONDS", 0.1)

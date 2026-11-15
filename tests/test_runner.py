@@ -12,7 +12,7 @@ from test_flow import APPROVE, GOOD, made_up_job
 from test_runs import LOCAL
 
 from app import collect, llm, score
-from app.config import AIRole, AISettings, Config, CouncilSettings, SpendingSettings
+from app.config import REVIEWERS, AIRole, AISettings, Config, CouncilSettings, SpendingSettings
 from app.council import flow, reviewers, runner, writer
 from app.keychain import SERVICE
 from app.llm.anthropic import send_batch
@@ -22,7 +22,6 @@ OPUS = AIRole(service="anthropic", model="claude-opus-5-5", key_name="anthropic"
 SOL = AIRole(service="openai-compatible", model="gpt-6.1-sol", address="https://api.openai.com/v1", key_name="openai")
 NOW = datetime(2026, 11, 1, 23, tzinfo=UTC)
 USED = llm.Usage(1000, 0, 200)
-MEMBERS = ("truth", "hiring", "editor", "ats", "domain")
 STATE = "SELECT status, round, agreed, problem FROM preparations"
 STEPS = "SELECT member, mode, status, tries, waits, retry_after IS NOT NULL FROM steps ORDER BY id"
 
@@ -38,7 +37,7 @@ def built(monkeypatch):
 
 
 def settings(data_dir, writer_=LOCAL, reviewer=LOCAL, daily=15, **roles):
-    ai = dict.fromkeys(MEMBERS, reviewer) | roles
+    ai = dict.fromkeys(REVIEWERS, reviewer) | roles
     return Config(data_dir=data_dir, ai=AISettings(writer=writer_, **ai), council=CouncilSettings(turns=0),
                   spending=SpendingSettings(daily=daily))  # fmt: skip
 
@@ -47,7 +46,7 @@ def member(system: str) -> str:
     """Which member a call is for, from its instructions."""
     if system.startswith(writer.SKILL_FILE.read_text(encoding="utf-8").strip()[:40]):
         return "writer"
-    return next(m for m in MEMBERS if system.startswith(reviewers.instructions(m, reviewers.SKILLS)[:40]))
+    return next(m for m in REVIEWERS if system.startswith(reviewers.instructions(m, reviewers.SKILLS)[:40]))
 
 
 @pytest.fixture
@@ -147,7 +146,7 @@ def test_ollama_off_waits_ten_minutes_and_says_why(conn, data_dir, job, models):
     assert "Waiting: Ollama isn't running" in one(conn, STATE)[3]
     run(conn, config, state, NOW + timedelta(minutes=9))
     assert len(calls) == 2
-    scripted.update({m: [llm.Busy("busy")] for m in MEMBERS[1:]})
+    scripted.update({m: [llm.Busy("busy")] for m in REVIEWERS[1:]})
     run(conn, config, state, NOW + timedelta(minutes=10))
     assert one(conn, STATE)[0] == "writing" and one(conn, STATE)[3] is None  # the note goes with the next answer
 
@@ -161,7 +160,7 @@ def test_a_refused_key_pauses_that_service_only(conn, data_dir, job, models, fak
     scripted["truth"] = [llm.StopScoring("The AI service refused the key (status 401): check the key.")]
     state = run(conn, config)
     assert state.paused == {"openai": "The AI service refused the key (status 401): check the key."}
-    assert {row[0]: row[2] for row in conn.execute(STEPS)} == {m: "done" for m in ("writer", *MEMBERS[1:])} | {
+    assert {row[0]: row[2] for row in conn.execute(STEPS)} == {m: "done" for m in ("writer", *REVIEWERS[1:])} | {
         "truth": "waiting"
     }
     run(conn, config, state, NOW + timedelta(hours=5))

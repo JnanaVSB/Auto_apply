@@ -57,8 +57,8 @@ def test_an_old_address_with_a_view_changes_nothing(client):
 
 @pytest.mark.parametrize(
     "back",
-    ["https://evil.example/", "https://evil.example/ready?page=2", "//evil.example/", "/\\evil.example", "/settings",
-     "/jobs/1", "/readyx", "", "javascript:alert(1)", "/?q=" + "x" * 5000, "//[x"],
+    ["https://evil.example/", "https://evil.example/ready?page=2", "//evil.example/", "http:/ready", "/\\evil.example",
+     "/settings", "/jobs/1", "/readyx", "", "javascript:alert(1)", "/?q=" + "x" * 5000, "//[x"],
 )  # fmt: skip
 def test_the_way_back_is_always_a_list_page(client, back):
     assert switch(client, "cards", back).headers["location"] == "/"

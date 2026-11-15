@@ -5,8 +5,7 @@ import re
 from datetime import date
 
 import pytest
-from helpers import ACME, ACME_JOB, add_job, csrf, log_in, one
-from test_tracker import version
+from helpers import ACME, ACME_JOB, add_job, csrf, log_in, one, place, version
 
 from app import collect, tracker
 from app.web import main
@@ -108,11 +107,7 @@ def test_add_with_a_bad_date_saves_nothing_and_keeps_what_was_typed(client, conn
 def test_show_all_lists_a_long_lane_whole_and_ignores_an_unknown_lane(client, conn):
     with conn:
         for _ in range(tracker.LANE_CARDS + 1):
-            job = add_job(conn, "Robotics Intern")
-            conn.execute(
-                "INSERT INTO tracker (job_id, stage, applied_on, changed_on) VALUES (?, 'applied', '2026-11-01', ?)",
-                (job, collect.now()),
-            )
+            place(conn, "applied", changed_on=collect.now())
     assert len(APPLIED_CARD.findall(client.get("/tracker").text)) == 30
     assert "Show all 31" in client.get("/tracker?all=offer").text
     whole = client.get("/tracker?all=applied").text
@@ -183,12 +178,7 @@ def test_the_tracker_keeps_the_same_safety_rules_as_every_page(client):
 def test_grey_cards_left_out_of_a_long_lane_are_counted_with_a_link(client, conn):
     with conn:
         for _ in range(tracker.LANE_CARDS + 1):
-            job = add_job(conn, "Robotics Intern")
-            conn.execute(
-                "INSERT INTO tracker (job_id, stage, applied_on, changed_on) VALUES (?, 'applied', '2026-09-01', "
-                "'2026-09-01T12:00:00+00:00')",
-                (job,),
-            )
+            place(conn, "applied", applied_on="2026-09-01", changed_on="2026-09-01T12:00:00+00:00")
     assert '<a href="/tracker?all=applied#lane-applied">1 card needs checking</a>' in client.get("/tracker").text
     assert "needs checking" not in client.get("/tracker?all=applied").text
 

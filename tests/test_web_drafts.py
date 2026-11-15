@@ -5,7 +5,7 @@ import json
 import threading
 
 import pytest
-from helpers import add_job, csrf, log_in, one
+from helpers import add_job, csrf, fake_start, log_in, one, use_local_writer
 from test_privacy import CONTACT
 from test_tiles import RESUME_CLS
 from test_web_scoring import CHOSEN, scored
@@ -14,7 +14,7 @@ from test_writer import PROFILE
 from app import config, questionnaire
 from app.documents import pdf, tile_sets
 from app.resume import RESUME_FILE
-from app.web import council_view, drafts, main, prepare, queries
+from app.web import council_view, drafts, main, queries
 
 DRAFT = {
     "entries": [
@@ -37,16 +37,7 @@ STEP = """INSERT INTO steps (preparation_id, service, model, status, cost, day, 
 
 @pytest.fixture
 def job(conn, data_dir, tmp_path, monkeypatch):
-    path = tmp_path / "config.yaml"
-    path.write_text(
-        f"data_dir: {data_dir}\nai:\n"
-        + "".join(
-            f"  {member}:\n    model: gemma4:26b-a4b-it-q8_0\n"
-            for member in ("writer", "truth", "hiring", "editor", "ats", "domain")
-        ),
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(config, "CONFIG_PATH", path)
+    use_local_writer(data_dir, tmp_path, monkeypatch)
     (data_dir / RESUME_FILE).write_text(RESUME_CLS, encoding="utf-8")
     questionnaire.save(conn, questionnaire.check({"contact": CONTACT}))
     tile_sets.confirm(conn, PROFILE, CHOSEN.resume)
@@ -59,15 +50,7 @@ def job(conn, data_dir, tmp_path, monkeypatch):
 @pytest.fixture
 def client(client, monkeypatch):
     monkeypatch.setattr(main, "_scoring", lambda: CHOSEN)
-    client.started, client.waived = [], []
-
-    def start(conn, config, job, kind="resume", feedback="", waived=frozenset(), mode="half", automatic=False,
-              writer_only=False):  # fmt: skip
-        client.started.append((job, feedback or kind) if feedback or kind != "resume" else job)
-        client.waived.append(waived)
-
-    monkeypatch.setattr(prepare.flow, "start", start)
-    monkeypatch.setattr(client.app.state.preparer, "wake", lambda: None)
+    fake_start(client, monkeypatch)
     log_in(client)
     return client
 

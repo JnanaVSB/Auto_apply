@@ -1237,6 +1237,12 @@ def test_the_guides_name_only_the_made_up_address():
         assert set(re.findall(r"[\w.-]+\.ts\.net", text)) <= {HOST}
 
 
+@pytest.mark.parametrize("refusal", [main.UNKNOWN_PHONE, main.NOT_TAILNET, main.PUBLIC])
+def test_the_guide_quotes_each_refusal_sentence_the_dashboard_gives(refusal):
+    guide = (PROJECT_DIR / "docs" / "phone-setup.md").read_text(encoding="utf-8")
+    assert f"{refusal.split('. ')[0].rstrip('.')}." in guide  # the guide quotes the first sentence of each
+
+
 FAILED_LINE = "The PDF could not be built: Undefined, line 9 of the generated file"
 KEPT_AT = " (kept with its log in /home/sam lee (old)/data/documents/export/failed-build)."
 

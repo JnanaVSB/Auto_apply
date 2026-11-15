@@ -1,8 +1,7 @@
 """E-mails to check, and the e-mail lines on Tracker cards and the job page (made-up jobs and e-mails)."""
 
 import pytest
-from helpers import add_job, csrf, log_in, one
-from test_tracker import version
+from helpers import add_job, log_in, one, post, version
 
 from app import tracker
 
@@ -33,10 +32,6 @@ def email(conn, message_id, label="interview", candidates="[]", job=None, to_che
           subject="Your <b>application</b>", received="2026-11-04T10:00:00+00:00"):  # fmt: skip
     with conn:
         conn.execute(SAVE, (message_id, received, label, job, to_check, subject if to_check else None, candidates))
-
-
-def post(client, address, **form):
-    return client.post(address, data=form | {"csrf_token": csrf(client)}, follow_redirects=False)
 
 
 def test_the_list_shows_each_e_mail_s_subject_as_text_and_its_likely_cards(client, conn, jobs):

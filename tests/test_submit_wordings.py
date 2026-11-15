@@ -103,7 +103,7 @@ POLARITY = (
     "Have you ever held a security clearance?",
 )
 ROWS = [
-    # The research's real AI-use and arbitration wordings, and the reviewer's m1.py
+    # The research's real AI-use and arbitration wordings
     (q("AI Policy for Application"), *LEFT),
     (q("Candidate AI Usage Attestation", choices=("I agree",)), *LEFT),
     (q("Please read the arbitration agreement below", help="Arbitration text...", choices=("Yes",)), *LEFT),
@@ -165,7 +165,7 @@ ROWS = [
     (q("Do you require visa sponsorship?", company="Visa"), LEGAL, "fill", "Yes", ""),
     (q("Are you authorized to work in the United States?", company="Work"), LEGAL, "fill", "Yes", ""),
     (long("Why Visa?", company="Visa"), *EYE),
-    # The reviewer's m2.py: wordings that flip or narrow the meaning, for someone who needs sponsorship and someone who
+    # Review round: wordings that flip or narrow the meaning, for someone who needs sponsorship and someone who
     # doesn't: both go to you
     *((q(label), *EYE) for label in POLARITY),
     *((q(label, answers=CITIZEN), *EYE) for label in POLARITY),
@@ -205,7 +205,7 @@ ROWS = [
     (long("What is your gender and race?"), *EYE),
     (long("Why do you want to relocate?"), *EYE),
     (long("Tell us about a project you are proud of"), THIS_COMPANY, "write", "", ""),
-    # The reviewer's m3.py: a remembered accept, on sentences that say the opposite or go further
+    # Review round: a remembered accept, on sentences that say the opposite or go further
     (q("I do not agree to receive marketing emails", "consent", consents=EVERY_CONSENT), *CONSENT),
     (q("I do not consent to text messages", consents=EVERY_CONSENT), *CONSENT),
     (q("Do you opt in to WhatsApp?", choices=("I do not consent",), consents=EVERY_CONSENT), *EYE),
@@ -215,7 +215,7 @@ ROWS = [
     (q("Please confirm you have read our Privacy Policy", consents=EVERY_CONSENT), *CONSENT),
     (q("I have read the privacy notice", "consent", consents=EVERY_CONSENT), *CONSENT),
     (q("I authorize a background check", consents=EVERY_CONSENT), *CONSENT),
-    # m3.py: saved answers across companies, and an answer naming the company that gave it
+    # Review round: saved answers across companies, and an answer naming the company that gave it
     (q("Have you worked at Beta before?", company="Beta", answers=SAVED), *OURS),
     (text("Why Beta?", company="Beta", answers=SAVED), *OURS),
     (q("Are you related to anyone at Beta?", company="Beta", answers=SAVED), *OURS),
@@ -225,12 +225,12 @@ ROWS = [
     (text("Which is your favourite robot?", company="Beta", answers=SAVED), ORDINARY, "suggested", "The small one", ""),
     (text("What is your favourite colour at work?", company="Beta", answers=SAVED), *ASKED),
     (q("Have you interviewed here before?", company="Beta", answers=SAVED), *OURS),
-    # m3.py: your own pick must close the question
+    # Review round: your own pick must close the question
     (q("Your favourite?", choices=("Yes", "Yes, with conditions", "No"), kept={"question_1": ("Yes", "you")}),
      ORDINARY, "fill", "Yes", ""),
     (q("Your favourite?", choices=("Remote", "remote"), kept={"question_1": ("remote", "you")}),
      ORDINARY, "fill", "remote", ""),
-    # m3.py and m4.py: an empty Questionnaire, and saved answers with no EEO values
+    # Review round: an empty Questionnaire, and saved answers with no EEO values
     (q("Are you legally authorized to work in the United States?", answers=EMPTY), *EYE),
     (q("Will you require sponsorship?", answers=EMPTY), *EYE),
     (q("Do you have a disability?", answers=EMPTY), *EYE),
@@ -346,7 +346,7 @@ def test_every_wording_gets_the_answer_you_would_want(asked, kind, status, value
     assert outcome(asked) == (kind, status, value, decision)
 
 
-NO_AI_HELP = [  # the reviewer's m3.py: every way of saying it must warn
+NO_AI_HELP = [  # review round: every way of saying it must warn
     "AI tools are strictly prohibited during the interview process",
     "I confirm the materials I submit are my own work",
     "All submitted materials are the candidate's own.",

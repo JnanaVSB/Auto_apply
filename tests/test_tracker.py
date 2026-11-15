@@ -1,10 +1,10 @@
 from contextlib import closing
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, timedelta
 
 import httpx
 import pytest
 import sqlcipher3
-from helpers import ACME, ACME_JOB, FakeWeb, add_job, board_job, one
+from helpers import ACME, ACME_JOB, NOW, FakeWeb, add_job, board_job, one, place, version
 
 from app import fetch, tracker
 
@@ -82,26 +82,6 @@ def test_an_unknown_round_is_refused(conn, job):
 def test_a_card_not_on_the_board_is_not_where_the_page_showed_it(conn, job):
     assert not tracker.move(conn, job, "applied", "interview", DAY)
     assert tracker.stage(conn, job) is None and moves(conn, job) == 0
-
-
-NOW = datetime(2026, 11, 4, 23, 30, tzinfo=timezone(timedelta(hours=-7)))  # already 5 November in UTC
-CHANGED = "INSERT INTO tracker (job_id, stage, round, applied_on, changed_on) VALUES (?, ?, ?, ?, ?)"
-
-
-def version(conn, job, status="done", on="2026-11-01T10:00:00+00:00"):
-    conn.execute(
-        "INSERT INTO preparations (job_id, kind, version, sources, writer, status, draft, created_on, finished_on) "
-        "VALUES (?, 'resume', 1, '[]', '{}', ?, '{}', ?, ?)",
-        (job, status, on, on),
-    )
-
-
-def place(conn, stage, days_ago=0, applied_on="2026-11-01", round_=None, **job):
-    """A made-up job already on the board, last changed `days_ago` days before NOW."""
-    job_id = add_job(conn, "Robotics Intern", **job)
-    changed = (NOW - timedelta(days=days_ago)).astimezone(UTC).isoformat(timespec="seconds")
-    conn.execute(CHANGED, (job_id, stage, round_, None if stage == "ready" else applied_on, changed))
-    return job_id
 
 
 def lane(conn, stage, stale_days=21, show_all=None):

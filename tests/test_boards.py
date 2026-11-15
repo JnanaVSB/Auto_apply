@@ -3,12 +3,27 @@
 from urllib.parse import urlsplit
 
 import pytest
-from helpers import ashby_job, greenhouse_job, lever_job
+from helpers import ashby_job, lever_job
 
 from app import jobs as rules
 from app.fetch import COLLECT_HOSTS
 from app.sources import SourceError, ashby, greenhouse, lever, posting_of
 from app.sources.boards import BOARDS
+
+
+def greenhouse_job(**changes):
+    job = {
+        "id": 123,
+        "title": "Research Scientist, RL",
+        "company_name": "Acme",
+        "absolute_url": "https://job-boards.greenhouse.io/acme/jobs/123",
+        "location": {"name": "San Francisco, CA | New York, NY"},
+        "offices": [{"location": "San Francisco, California, United States"}, {"location": None}],
+        "metadata": [{"name": "Team", "value": ["Research"]}, {"name": "Location Type", "value": "On-Site"}],
+        "content": "&lt;p&gt;Train &amp;amp; evaluate agents.&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;",
+        "first_published": "2026-10-19T11:17:24-04:00",
+    }
+    return job | changes
 
 
 def test_api_addresses():

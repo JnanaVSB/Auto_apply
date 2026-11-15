@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 import sqlcipher3
 from helpers import one
-from test_export import built, by_hand, root  # noqa: F401 (fixtures)
+from test_export import SECRET, built, by_hand, root  # noqa: F401 (fixtures)
 from test_pdf import CACHED
 
 from app import collect, config, db, export, tracker
@@ -20,7 +20,6 @@ from app.export import folder
 from app.web import exporter as exporter_module
 from app.web.exporter import BUSY, Exporter
 
-SECRET = "Sam-Lee-Park-private-answer"  # noqa: S105 (a made-up answer, not a password)
 NOW = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
 
@@ -86,16 +85,11 @@ def finish(exporter):
     assert not exporter.running
 
 
-def tried(conn, moment):
+def stamp(conn, column, moment):
+    """Sets the one export_runs row's `column` (tried_on or good_on)."""
     with conn:
-        conn.execute("INSERT INTO export_runs (id, tried_on) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET "
-                     "tried_on = excluded.tried_on", (moment.isoformat(timespec="seconds"),))  # fmt: skip
-
-
-def good(conn, moment):
-    with conn:
-        conn.execute("INSERT INTO export_runs (id, good_on) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET "
-                     "good_on = excluded.good_on", (moment,))  # fmt: skip
+        conn.execute(f"INSERT INTO export_runs (id, {column}) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET "  # noqa: S608 (a fixed column name)
+                     f"{column} = excluded.{column}", (moment,))  # fmt: skip
 
 
 def saved(conn):
@@ -141,7 +135,7 @@ def test_no_run_yet_is_due_at_once_and_never_on_the_callers_thread(conn, setting
                                           (timedelta(days=30), True), (timedelta(0), False)])  # fmt: skip
 def test_due_at_exactly_the_days_set_and_not_a_second_before(conn, settings, exporter, runs, clock, tmp_path, ago, due):
     settings(str(tmp_path), 7)
-    tried(conn, NOW - ago)
+    stamp(conn, "tried_on", (NOW - ago).isoformat(timespec="seconds"))
     exporter.tick(conn)
     finish(exporter)
     assert len(runs) == due
@@ -161,7 +155,7 @@ def test_two_checks_start_one_run(conn, settings, exporter, runs, tmp_path):
 
 def test_a_stopped_run_waits_the_days_too_and_keeps_the_last_good_run(conn, settings, exporter, runs, tmp_path):
     settings(str(tmp_path), 7)
-    good(conn, "2026-10-01T10:00:00+00:00")
+    stamp(conn, "good_on", "2026-10-01T10:00:00+00:00")
     runs.result = export.Result(selected=3, files=1, stopped="No space left on device: stopped after 1 of 3")
     exporter.tick(conn)
     finish(exporter)
@@ -236,13 +230,13 @@ def test_with_no_good_run_it_starts_the_days_back(conn, settings, exporter, runs
 
 
 def test_a_last_good_run_older_than_the_days_goes_back_to_it(conn, settings, exporter, runs, tmp_path):
-    good(conn, "2026-01-05T12:00:00+00:00")
+    stamp(conn, "good_on", "2026-01-05T12:00:00+00:00")
     assert schedule_start(conn, exporter, settings, runs, tmp_path, 7) == date(2026, 1, 5)
 
 
 def test_a_last_good_run_newer_than_the_days_still_starts_the_days_back(conn, settings, exporter, runs, tmp_path):
     recent = (datetime.now(UTC) - timedelta(days=1)).isoformat(timespec="seconds")
-    good(conn, recent)
+    stamp(conn, "good_on", recent)
     assert schedule_start(conn, exporter, settings, runs, tmp_path, 7) == date.today() - timedelta(days=7)
 
 
@@ -252,7 +246,7 @@ def test_the_last_good_run_is_read_as_a_local_date(conn, settings, exporter, run
     monkeypatch.setenv("TZ", place)
     time.tzset()
     try:
-        good(conn, "2026-10-19T23:30:00+00:00")
+        stamp(conn, "good_on", "2026-10-19T23:30:00+00:00")
         assert schedule_start(conn, exporter, settings, runs, tmp_path, 7) == day
     finally:
         monkeypatch.undo()
@@ -262,8 +256,8 @@ def test_the_last_good_run_is_read_as_a_local_date(conn, settings, exporter, run
 def test_a_three_week_gap_and_a_backdated_application_lose_nothing(conn, data_dir, settings, exporter, built, root):  # noqa: F811
     settings(str(root), 1)
     gap = (date.today() - timedelta(days=21)).isoformat()
-    good(conn, f"{gap}T12:00:00+00:00")
-    tried(conn, datetime.now(UTC) - timedelta(days=21))
+    stamp(conn, "good_on", f"{gap}T12:00:00+00:00")
+    stamp(conn, "tried_on", (datetime.now(UTC) - timedelta(days=21)).isoformat(timespec="seconds"))
     in_gap = by_hand(conn, data_dir, "In the gap", on=date.today() - timedelta(days=10))
     backdated = by_hand(conn, data_dir, "Backdated", on=date(2026, 1, 5))
     exporter.tick(conn)

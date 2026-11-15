@@ -12,12 +12,11 @@ from test_tiles import RESUME_CLS
 from test_writer import PROFILE, answer, bullet
 
 from app import questionnaire
-from app.config import AISettings, Config, CouncilSettings, CustomMember
+from app.config import REVIEWERS, AISettings, Config, CouncilSettings, CustomMember
 from app.council import flow, letter, reviewers, runner, runs, writer
 from app.documents import tile_sets
 from app.resume import RESUME_FILE, from_latex
 
-MEMBERS = ("truth", "hiring", "editor", "ats", "domain")
 APPROVE = review()  # no objections
 STATE = "SELECT status, round, agreed, wording, problem FROM preparations"
 STEP = """INSERT INTO steps (preparation_id, round, member, turn, service, model, status, answer, day, sent_on)
@@ -47,7 +46,7 @@ def built(monkeypatch):
 
 
 def settings(data_dir, rounds=3, turns=1, extra=()):
-    roles = dict.fromkeys(("writer", *MEMBERS), LOCAL)
+    roles = dict.fromkeys(("writer", *REVIEWERS), LOCAL)
     return Config(data_dir=data_dir, ai=AISettings(**roles, extra=list(extra)),
                   council=CouncilSettings(rounds=rounds, turns=turns))  # fmt: skip
 
@@ -69,7 +68,10 @@ def test_a_version_starts_with_its_members_as_they_are_now(conn, data_dir, job):
     config = settings(data_dir, extra=[added, CustomMember(id="x2", name="Scout", role=LOCAL)])
     first = flow.start(conn, config, job, waived=frozenset({"closed"}), mode="normal")
     council = json.loads(one(conn, "SELECT council FROM preparations WHERE id = ?", first)[0])
-    assert list(council["members"]) == [*MEMBERS, "x1", "x2"] and council["names"] == {"x1": "Recruiter", "x2": "Scout"}
+    assert list(council["members"]) == [*REVIEWERS, "x1", "x2"] and council["names"] == {
+        "x1": "Recruiter",
+        "x2": "Scout",
+    }
     assert one(conn, "SELECT waived, mode, round, status FROM preparations WHERE id = ?", first) == (
         '["closed"]', "normal", 1, "writing",
     )  # fmt: skip
@@ -87,7 +89,7 @@ def test_a_round_is_the_writer_then_each_reviewer_alone_then_agreed(conn, data_d
     assert "<entries>" in call.user and "<council>" not in call.user
     finish(conn, call, GOOD)
     calls = flow.advance(conn, config, version)
-    assert [(c.member, c.turn, c.shape) for c in calls] == [(m, 0, reviewers.SHAPE) for m in MEMBERS]
+    assert [(c.member, c.turn, c.shape) for c in calls] == [(m, 0, reviewers.SHAPE) for m in REVIEWERS]
     assert "E2.1: Trained a robot arm with PPO." in calls[0].user and len(built) == 1  # draft kept, PDF for pages
     answer_all(conn, calls, APPROVE)
     assert flow.advance(conn, config, version) == []
@@ -145,7 +147,7 @@ def test_objections_lead_to_a_discussion_then_a_revision_with_the_councils_updat
     finish(conn, flow.advance(conn, config, version)[0], GOOD)
     answer_all(conn, flow.advance(conn, config, version), {"truth": must()})
     discussion = flow.advance(conn, config, version)
-    assert [(c.member, c.turn) for c in discussion] == [(m, 1) for m in MEMBERS]
+    assert [(c.member, c.turn) for c in discussion] == [(m, 1) for m in REVIEWERS]
     assert "<discussion>" in discussion[0].user and "TC-1 | must | E2.1" in discussion[1].user
     answer_all(conn, discussion, {"truth": review({"id": "TC-1", "problem": "Still 95%."})})  # its last word
     [revision] = flow.advance(conn, config, version)

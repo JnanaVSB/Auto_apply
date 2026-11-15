@@ -9,8 +9,7 @@ from contextlib import closing
 
 import pytest
 import sqlcipher3
-from helpers import MASTER_PASSWORD as PASSWORD
-from helpers import add_job
+from helpers import MASTER_PASSWORD, add_job
 
 from app import db
 from app.config import Config
@@ -41,7 +40,7 @@ def test_setup_creates_files_and_daily_open_works(data_dir):
 
 def test_key_and_password_never_on_disk_in_plain_text(data_dir):
     key_hex = get_secret(db.KEY_NAME)
-    plain_secrets = [key_hex.encode(), bytes.fromhex(key_hex), PASSWORD.encode()]
+    plain_secrets = [key_hex.encode(), bytes.fromhex(key_hex), MASTER_PASSWORD.encode()]
     for path in data_dir.iterdir():
         content = path.read_bytes()
         assert not any(secret in content for secret in plain_secrets), path.name
@@ -64,7 +63,7 @@ def test_malformed_keychain_key_is_refused(data_dir):
 def test_setup_never_overwrites(data_dir):
     before = (data_dir / db.DB_FILE).read_bytes()
     with pytest.raises(db.DatabaseError, match="never overwrites"):
-        db.setup(data_dir, PASSWORD)
+        db.setup(data_dir, MASTER_PASSWORD)
     assert (data_dir / db.DB_FILE).read_bytes() == before
 
 
@@ -80,7 +79,7 @@ def test_failed_setup_leaves_no_files(tmp_path, monkeypatch):
 
     monkeypatch.setattr(db, "set_secret", broken_keychain)
     with pytest.raises(KeychainError):
-        db.setup(tmp_path / "data", PASSWORD)
+        db.setup(tmp_path / "data", MASTER_PASSWORD)
     assert not any((tmp_path / "data").iterdir())
 
 
@@ -92,16 +91,16 @@ def test_lost_keychain_entry_is_recovered_with_master_password(data_dir, fake_ke
     with pytest.raises(db.DatabaseError, match="Wrong master password"):
         db.recover(data_dir, NEW_PASSWORD)
     assert get_secret(db.KEY_NAME) is None
-    db.recover(data_dir, PASSWORD)
+    db.recover(data_dir, MASTER_PASSWORD)
     assert get_secret(db.KEY_NAME) == key_hex
     db.connect(data_dir).close()
 
 
 def test_change_master_password_relocks_only_the_recovery_file(data_dir):
     before = (data_dir / db.DB_FILE).read_bytes()
-    db.change_master_password(data_dir, PASSWORD, NEW_PASSWORD)
+    db.change_master_password(data_dir, MASTER_PASSWORD, NEW_PASSWORD)
     with pytest.raises(db.DatabaseError, match="Wrong master password"):
-        db.recover(data_dir, PASSWORD)
+        db.recover(data_dir, MASTER_PASSWORD)
     db.recover(data_dir, NEW_PASSWORD)
     assert (data_dir / db.DB_FILE).read_bytes() == before
 
@@ -111,20 +110,22 @@ def test_data_folder_and_files_are_private_to_the_user(tmp_path):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     data_dir.chmod(0o775)  # already exists and is open, as when created by hand for config.yaml
-    db.setup(data_dir, PASSWORD)
+    db.setup(data_dir, MASTER_PASSWORD)
     assert stat.S_IMODE(data_dir.stat().st_mode) == 0o700
     for path in data_dir.iterdir():
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
-@pytest.mark.parametrize(("answers", "code"), [([PASSWORD, PASSWORD], 0), ([PASSWORD, NEW_PASSWORD], 1)])
+@pytest.mark.parametrize(
+    ("answers", "code"), [([MASTER_PASSWORD, MASTER_PASSWORD], 0), ([MASTER_PASSWORD, NEW_PASSWORD], 1)]
+)
 def test_setup_command(tmp_path, monkeypatch, capsys, answers, code):
     replies = iter(answers)
     monkeypatch.setattr(db.getpass, "getpass", lambda prompt: next(replies))
     monkeypatch.setattr(db, "load_config", lambda: Config(data_dir=tmp_path / "data"))
     assert db.main(["setup"]) == code
     assert (tmp_path / "data" / db.DB_FILE).exists() == (code == 0)
-    assert PASSWORD not in capsys.readouterr().err
+    assert MASTER_PASSWORD not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(("folder", "reason"), [("data", "never overwrites"), ("other", "won't replace")])
@@ -159,11 +160,11 @@ def test_master_password_with_quote_marks_works(tmp_path, monkeypatch, fake_keyc
 
 def test_recover_refuses_a_recovery_file_from_another_setup(data_dir, tmp_path):
     key_hex = get_secret(db.KEY_NAME)
-    db.setup(tmp_path / "other", PASSWORD, replace_key=True)
+    db.setup(tmp_path / "other", MASTER_PASSWORD, replace_key=True)
     set_secret(db.KEY_NAME, key_hex)
     (tmp_path / "other" / db.RECOVERY_FILE).replace(data_dir / db.RECOVERY_FILE)
     with pytest.raises(db.DatabaseError, match="does not open app.db"):
-        db.recover(data_dir, PASSWORD)
+        db.recover(data_dir, MASTER_PASSWORD)
     assert get_secret(db.KEY_NAME) == key_hex
 
 
@@ -175,7 +176,7 @@ def test_connect_with_app_db_missing_creates_no_file(data_dir):
 
 
 def test_recovery_file_uses_the_custom_kdf_rounds(data_dir):
-    recovery, key = data_dir / db.RECOVERY_FILE, db._passphrase(PASSWORD)
+    recovery, key = data_dir / db.RECOVERY_FILE, db._passphrase(MASTER_PASSWORD)
     with pytest.raises(db._WrongKey):
         db._connect(recovery, key)  # SQLCipher's default rounds
     db._connect(recovery, key, db.RECOVERY_KDF_ITER).close()
@@ -185,17 +186,17 @@ def test_recovery_file_uses_the_custom_kdf_rounds(data_dir):
 def test_setup_never_replaces_an_existing_keychain_key(tmp_path):
     key_hex = get_secret(db.KEY_NAME)
     with pytest.raises(db.DatabaseError, match="setup won't replace it"):
-        db.setup(tmp_path / "other", PASSWORD)
+        db.setup(tmp_path / "other", MASTER_PASSWORD)
     assert get_secret(db.KEY_NAME) == key_hex
     assert not (tmp_path / "other").exists()
-    db.setup(tmp_path / "other", PASSWORD, replace_key=True)
+    db.setup(tmp_path / "other", MASTER_PASSWORD, replace_key=True)
     assert get_secret(db.KEY_NAME) != key_hex
 
 
 @pytest.mark.usefixtures("data_dir")
 def test_setup_command_with_replace_key(tmp_path, monkeypatch):
     key_hex = get_secret(db.KEY_NAME)
-    monkeypatch.setattr(db.getpass, "getpass", lambda prompt: PASSWORD)
+    monkeypatch.setattr(db.getpass, "getpass", lambda prompt: MASTER_PASSWORD)
     monkeypatch.setattr(db, "load_config", lambda: Config(data_dir=tmp_path / "other"))
     assert db.main(["setup", "--replace-key"]) == 0
     assert {path.name for path in (tmp_path / "other").iterdir()} == {db.DB_FILE, db.RECOVERY_FILE}
@@ -212,12 +213,12 @@ def test_replace_key_only_works_with_setup():
 )
 def test_damaged_recovery_file_gives_a_clear_error(data_dir, damage):
     key_hex = get_secret(db.KEY_NAME)
-    conn, _ = db._open_recovery(data_dir, PASSWORD)
+    conn, _ = db._open_recovery(data_dir, MASTER_PASSWORD)
     with closing(conn):
         conn.execute(damage)
         conn.commit()
     with pytest.raises(db.DatabaseError, match="recovery.key is damaged"):
-        db.recover(data_dir, PASSWORD)
+        db.recover(data_dir, MASTER_PASSWORD)
     assert get_secret(db.KEY_NAME) == key_hex
 
 
@@ -225,7 +226,7 @@ def test_damaged_recovery_file_gives_a_clear_error(data_dir, damage):
 def test_missing_recovery_file_points_to_new_recovery_key(data_dir, action):
     (data_dir / db.RECOVERY_FILE).unlink()
     with pytest.raises(db.DatabaseError, match="new-recovery-key") as error:
-        action(data_dir, PASSWORD)
+        action(data_dir, MASTER_PASSWORD)
     assert "setup" not in str(error.value)
 
 
@@ -236,7 +237,7 @@ def test_damaged_app_db_is_not_blamed_on_the_recovery_file(data_dir):
     with pytest.raises(db.DatabaseError, match="the key is wrong or the file is damaged"):
         db.connect(data_dir)
     with pytest.raises(db.DatabaseError, match="or app.db is damaged"):
-        db.recover(data_dir, PASSWORD)
+        db.recover(data_dir, MASTER_PASSWORD)
 
 
 def test_new_recovery_key_replaces_a_lost_recovery_file(data_dir):
@@ -251,7 +252,7 @@ def test_new_recovery_key_replaces_a_lost_recovery_file(data_dir):
 def test_new_recovery_key_replaces_the_old_master_password(data_dir):
     db.new_recovery_key(data_dir, NEW_PASSWORD)
     with pytest.raises(db.DatabaseError, match="Wrong master password"):
-        db.recover(data_dir, PASSWORD)
+        db.recover(data_dir, MASTER_PASSWORD)
     db.recover(data_dir, NEW_PASSWORD)
 
 
@@ -299,7 +300,7 @@ skip_without_unix_permissions = pytest.mark.skipif(
 def test_unreadable_file_is_not_called_a_wrong_key(data_dir, file, action):
     (data_dir / file).chmod(0)
     with pytest.raises(db.DatabaseError, match=f"{file} could not be read") as error:
-        db.recover(data_dir, PASSWORD) if action == "recover" else db.connect(data_dir)
+        db.recover(data_dir, MASTER_PASSWORD) if action == "recover" else db.connect(data_dir)
     assert "Wrong master password" not in str(error.value)
     assert "key is wrong" not in str(error.value)
 
@@ -316,9 +317,9 @@ def test_locked_app_db_says_locked(data_dir, monkeypatch):
 def test_interrupted_setup_can_be_retried_and_keeps_the_leftover(tmp_path):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    db._write_recovery(data_dir / db.RECOVERY_FILE, PASSWORD, "a" * 64)  # setup stopped before app.db
+    db._write_recovery(data_dir / db.RECOVERY_FILE, MASTER_PASSWORD, "a" * 64)  # setup stopped before app.db
     leftover = (data_dir / db.RECOVERY_FILE).read_bytes()
-    db.setup(data_dir, PASSWORD)
+    db.setup(data_dir, MASTER_PASSWORD)
     assert (data_dir / f"old-{db.RECOVERY_FILE}").read_bytes() == leftover
     db.connect(data_dir).close()
 
@@ -332,7 +333,7 @@ def test_failed_setup_leaves_the_keychain_unchanged(tmp_path, monkeypatch):
 
     monkeypatch.setattr(db, "_raw_key", disk_full)  # creating app.db fails, after recovery.key was written
     with pytest.raises(OSError):
-        db.setup(tmp_path / "other", PASSWORD, replace_key=True)
+        db.setup(tmp_path / "other", MASTER_PASSWORD, replace_key=True)
     assert get_secret(db.KEY_NAME) == key_hex  # even --replace-key lost nothing
     assert not any((tmp_path / "other").iterdir())
 
@@ -343,7 +344,7 @@ def test_empty_app_db_is_refused(data_dir):
     with pytest.raises(db.DatabaseError, match="app.db is empty or damaged"):
         db.connect(data_dir)
     with pytest.raises(db.DatabaseError, match="app.db is empty or damaged"):
-        db.recover(data_dir, PASSWORD)
+        db.recover(data_dir, MASTER_PASSWORD)
     assert get_secret(db.KEY_NAME) == key_hex
 
 
@@ -357,7 +358,7 @@ def test_empty_recovery_file_is_refused(data_dir, run):
 
 
 def test_commands_before_setup_point_to_setup(tmp_path):
-    for action in (lambda: db.recover(tmp_path, PASSWORD), lambda: db.connect(tmp_path)):
+    for action in (lambda: db.recover(tmp_path, MASTER_PASSWORD), lambda: db.connect(tmp_path)):
         with pytest.raises(db.DatabaseError, match="app.db not found.*run: python -m app.db setup"):
             action()
 
@@ -384,8 +385,8 @@ def test_non_english_master_password_works(tmp_path, fake_keychain):
 
 
 def test_recover_can_run_twice(data_dir):
-    db.recover(data_dir, PASSWORD)
-    db.recover(data_dir, PASSWORD)
+    db.recover(data_dir, MASTER_PASSWORD)
+    db.recover(data_dir, MASTER_PASSWORD)
     db.connect(data_dir).close()
 
 
@@ -393,18 +394,18 @@ def test_restored_data_folder_recovers_on_a_new_laptop(data_dir, tmp_path, fake_
     new_laptop = tmp_path / "new-laptop-data"
     shutil.copytree(data_dir, new_laptop)
     fake_keychain.store.clear()
-    db.recover(new_laptop, PASSWORD)
+    db.recover(new_laptop, MASTER_PASSWORD)
     db.connect(new_laptop).close()
 
 
 def test_recover_command(data_dir, fake_keychain, run):
     fake_keychain.store.clear()
-    assert run(["recover"], data_dir, [PASSWORD]) == (0, "")
+    assert run(["recover"], data_dir, [MASTER_PASSWORD]) == (0, "")
     db.connect(data_dir).close()
 
 
 def test_change_password_command(data_dir, run):
-    assert run(["change-password"], data_dir, [PASSWORD, NEW_PASSWORD, NEW_PASSWORD]) == (0, "")
+    assert run(["change-password"], data_dir, [MASTER_PASSWORD, NEW_PASSWORD, NEW_PASSWORD]) == (0, "")
     db.recover(data_dir, NEW_PASSWORD)
 
 
@@ -438,7 +439,7 @@ def test_cancelling_at_a_prompt_prints_cancelled(data_dir, monkeypatch, capsys, 
 
 def test_file_problem_gives_a_short_message(tmp_path, run):
     (tmp_path / "data").write_text("not a folder")
-    code, err = run(["setup"], tmp_path / "data", [PASSWORD, PASSWORD])
+    code, err = run(["setup"], tmp_path / "data", [MASTER_PASSWORD, MASTER_PASSWORD])
     assert code == 1
     assert err.strip() == "Error: File exists: data"
 
@@ -448,7 +449,7 @@ def test_unexpected_database_error_gives_a_short_message(data_dir, monkeypatch, 
         raise sqlcipher3.OperationalError("disk I/O error")
 
     monkeypatch.setattr(db, "recover", disk_error)
-    code, err = run(["recover"], data_dir, [PASSWORD])
+    code, err = run(["recover"], data_dir, [MASTER_PASSWORD])
     assert code == 1
     assert err.strip() == "Error: the database could not be read or written (disk I/O error)."
 
@@ -472,7 +473,7 @@ def v1_data_dir(tmp_path, monkeypatch):
     with monkeypatch.context() as phase_1:
         phase_1.setattr(db, "UPGRADES", db.UPGRADES[:1])
         phase_1.setattr(db, "SCHEMA_VERSION", 1)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
     return path
 
 
@@ -498,7 +499,7 @@ def test_version_2_database_gets_the_board_columns_after_a_backup(tmp_path, monk
     with monkeypatch.context() as phase_2:
         phase_2.setattr(db, "UPGRADES", db.UPGRADES[:2])
         phase_2.setattr(db, "SCHEMA_VERSION", 2)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
     with closing(db.connect(path)) as conn:
         assert {"misses", "retired_on"} <= {row[1] for row in conn.execute("PRAGMA table_info(sources)")}
     with _open_as_is(path / f"{db.DB_FILE}.bak-v2") as conn:
@@ -510,7 +511,7 @@ def test_version_3_keeps_saved_jobs_and_allows_not_us(tmp_path, monkeypatch):
     with monkeypatch.context() as phase_2:
         phase_2.setattr(db, "UPGRADES", db.UPGRADES[:2])
         phase_2.setattr(db, "SCHEMA_VERSION", 2)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             conn.execute(
                 "INSERT INTO jobs (apply_url, match_key, company, title, locations, us_location, remote, level, "
@@ -530,7 +531,7 @@ def test_version_4_never_hides_a_job_and_marks_your_own(tmp_path, monkeypatch):
     with monkeypatch.context() as phase_3:
         phase_3.setattr(db, "UPGRADES", db.UPGRADES[:3])
         phase_3.setattr(db, "SCHEMA_VERSION", 3)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             for number, (us, status) in enumerate([("no", "open"), ("yes", "closed"), ("yes", "open")], 1):
                 conn.execute(
@@ -561,7 +562,7 @@ def test_version_5_gives_each_job_that_is_not_open_a_reason(tmp_path, monkeypatc
     with monkeypatch.context() as phase_2:
         phase_2.setattr(db, "UPGRADES", db.UPGRADES[:4])
         phase_2.setattr(db, "SCHEMA_VERSION", 4)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             for number, status in enumerate(["open", "no longer listed", "no longer listed"], 1):
                 conn.execute(
@@ -601,7 +602,7 @@ def test_version_6_adds_the_dashboard_marks_and_keeps_jobs(tmp_path, monkeypatch
     with monkeypatch.context() as version_5:
         version_5.setattr(db, "UPGRADES", db.UPGRADES[:5])
         version_5.setattr(db, "SCHEMA_VERSION", 5)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             conn.execute(
                 "INSERT INTO jobs (apply_url, match_key, company, title, locations, us_location, remote, level, "
@@ -629,7 +630,7 @@ def test_version_7_lets_you_stop_reading_a_board(tmp_path, monkeypatch):
     with monkeypatch.context() as version_6:
         version_6.setattr(db, "UPGRADES", db.UPGRADES[:6])
         version_6.setattr(db, "SCHEMA_VERSION", 6)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             conn.execute("INSERT INTO sources (name) VALUES ('greenhouse:acme')")
     with closing(db.connect(path)) as conn:
@@ -643,7 +644,7 @@ def test_version_8_adds_the_phone_book_and_keeps_every_board(tmp_path, monkeypat
     with monkeypatch.context() as version_7:
         version_7.setattr(db, "UPGRADES", db.UPGRADES[:7])
         version_7.setattr(db, "SCHEMA_VERSION", 7)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             conn.execute("INSERT INTO sources (name) VALUES ('greenhouse:acme')")
     with closing(db.connect(path)) as conn:
@@ -661,7 +662,7 @@ def test_version_9_adds_scoring_and_keeps_every_job(tmp_path, monkeypatch):
     with monkeypatch.context() as version_8:
         version_8.setattr(db, "UPGRADES", db.UPGRADES[:8])
         version_8.setattr(db, "SCHEMA_VERSION", 8)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             conn.execute(
                 "INSERT INTO jobs (id, apply_url, match_key, company, title, locations, us_location, remote, level, "
@@ -684,7 +685,7 @@ def test_version_26_adds_paid_scorings_money_to_its_days_and_changes_nothing_els
     with monkeypatch.context() as version_25:
         version_25.setattr(db, "UPGRADES", db.UPGRADES[:25])
         version_25.setattr(db, "SCHEMA_VERSION", 25)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn:
             with conn:
                 _scored_job(conn)
@@ -718,7 +719,7 @@ def test_version_27_adds_the_computer_mark_to_jobs_and_changes_nothing_else(tmp_
     with monkeypatch.context() as version_26:
         version_26.setattr(db, "UPGRADES", db.UPGRADES[:26])
         version_26.setattr(db, "SCHEMA_VERSION", 26)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn:
             with conn:
                 _scored_job(conn)
@@ -750,7 +751,7 @@ def test_version_28_adds_the_pasted_text_mark_to_jobs_and_changes_nothing_else(t
     with monkeypatch.context() as version_27:
         version_27.setattr(db, "UPGRADES", db.UPGRADES[:27])
         version_27.setattr(db, "SCHEMA_VERSION", 27)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn:
             with conn:
                 _scored_job(conn)
@@ -795,7 +796,7 @@ def test_version_10_adds_failed_new_tries_and_keeps_every_score(tmp_path, monkey
     with monkeypatch.context() as version_9:
         version_9.setattr(db, "UPGRADES", db.UPGRADES[:9])
         version_9.setattr(db, "SCHEMA_VERSION", 9)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             _scored_job(conn)
     with closing(db.connect(path)) as conn:
@@ -814,7 +815,7 @@ def test_version_11_adds_documents_and_keeps_every_job(tmp_path, monkeypatch):
     with monkeypatch.context() as version_10:
         version_10.setattr(db, "UPGRADES", db.UPGRADES[:10])
         version_10.setattr(db, "SCHEMA_VERSION", 10)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             _scored_job(conn)
     with closing(db.connect(path)) as conn:
@@ -831,7 +832,7 @@ def test_version_12_adds_uploaded_resumes_and_keeps_confirmed_tiles(tmp_path, mo
     with monkeypatch.context() as version_11:
         version_11.setattr(db, "UPGRADES", db.UPGRADES[:11])
         version_11.setattr(db, "SCHEMA_VERSION", 11)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             _scored_job(conn)
             conn.execute("INSERT INTO tile_sets (id, resume, confirmed_on) VALUES (1, 'fp', 'now')")
@@ -850,7 +851,7 @@ def test_version_13_adds_preparations_and_steps_and_keeps_every_job(tmp_path, mo
     with monkeypatch.context() as version_12:
         version_12.setattr(db, "UPGRADES", db.UPGRADES[:12])
         version_12.setattr(db, "SCHEMA_VERSION", 12)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             _scored_job(conn)
     with closing(db.connect(path)) as conn:
@@ -866,7 +867,7 @@ def test_version_14_adds_failed_tries_and_keeps_every_step(tmp_path, monkeypatch
     with monkeypatch.context() as version_13:
         version_13.setattr(db, "UPGRADES", db.UPGRADES[:13])
         version_13.setattr(db, "SCHEMA_VERSION", 13)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             _scored_job(conn)
             conn.execute(PREPARATION.format(1, "resume", 1, "writing", "NULL"))
@@ -885,7 +886,7 @@ def test_version_15_rebuilds_versions_and_steps_for_the_council_and_keeps_every_
     with monkeypatch.context() as version_14:
         version_14.setattr(db, "UPGRADES", db.UPGRADES[:14])
         version_14.setattr(db, "SCHEMA_VERSION", 14)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             _scored_job(conn)
             conn.execute(PREPARATION.format(1, "resume", 1, "done", "'{}'"))
@@ -917,7 +918,7 @@ def test_version_16_adds_the_tracker_and_keeps_jobs(tmp_path, monkeypatch):
     with monkeypatch.context() as version_15:
         version_15.setattr(db, "UPGRADES", db.UPGRADES[:15])
         version_15.setattr(db, "SCHEMA_VERSION", 15)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             _scored_job(conn)
     card = "INSERT OR REPLACE INTO tracker (job_id, stage, round, applied_on, changed_on) VALUES (1, {}, 'now')"
@@ -948,7 +949,7 @@ def test_version_17_adds_the_gmail_tables_and_keeps_the_tracker(tmp_path, monkey
     with monkeypatch.context() as version_16:
         version_16.setattr(db, "UPGRADES", db.UPGRADES[:16])
         version_16.setattr(db, "SCHEMA_VERSION", 16)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             _scored_job(conn)
             conn.execute(
@@ -995,7 +996,7 @@ def test_version_22_adds_paired_browsers_and_changes_nothing_else(tmp_path, monk
     with monkeypatch.context() as version_21:
         version_21.setattr(db, "UPGRADES", db.UPGRADES[:21])
         version_21.setattr(db, "SCHEMA_VERSION", 21)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn:
             with conn:
                 _scored_job(conn)
@@ -1029,7 +1030,7 @@ def test_version_23_adds_fills_and_changes_nothing_else(tmp_path, monkeypatch):
     with monkeypatch.context() as version_22:
         version_22.setattr(db, "UPGRADES", db.UPGRADES[:22])
         version_22.setattr(db, "SCHEMA_VERSION", 22)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn:
             with conn:
                 _scored_job(conn)
@@ -1057,7 +1058,7 @@ def test_version_24_adds_two_columns_to_fills_and_changes_nothing_else(tmp_path,
     with monkeypatch.context() as version_23:
         version_23.setattr(db, "UPGRADES", db.UPGRADES[:23])
         version_23.setattr(db, "SCHEMA_VERSION", 23)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn:
             with conn:
                 _scored_job(conn)
@@ -1089,7 +1090,7 @@ def test_version_25_adds_six_columns_and_changes_nothing_else(tmp_path, monkeypa
     with monkeypatch.context() as version_24:
         version_24.setattr(db, "UPGRADES", db.UPGRADES[:24])
         version_24.setattr(db, "SCHEMA_VERSION", 24)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn:
             with conn:
                 _scored_job(conn)
@@ -1130,7 +1131,7 @@ def test_version_20_adds_the_export_tables_and_changes_nothing_else(tmp_path, mo
     with monkeypatch.context() as version_19:
         version_19.setattr(db, "UPGRADES", db.UPGRADES[:19])
         version_19.setattr(db, "SCHEMA_VERSION", 19)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn:
             with conn:
                 _scored_job(conn)
@@ -1149,7 +1150,7 @@ def test_version_20_adds_the_export_tables_and_changes_nothing_else(tmp_path, mo
             assert conn.execute("SELECT count(*) FROM exported").fetchone()[0] == 0
             assert conn.execute("SELECT count(*) FROM export_runs").fetchone()[0] == 0
     assert [name for name, _ in upgraded] == sorted(EXPORT_TABLES)
-    db.setup(tmp_path / "new", PASSWORD, replace_key=True)
+    db.setup(tmp_path / "new", MASTER_PASSWORD, replace_key=True)
     with closing(db.connect(tmp_path / "new")) as conn:
         assert _export_tables(conn) == upgraded  # a new database gets the very same tables
 
@@ -1193,7 +1194,7 @@ def test_version_19_adds_the_wording_of_each_answer_and_keeps_your_words(tmp_pat
     with monkeypatch.context() as version_18:
         version_18.setattr(db, "UPGRADES", db.UPGRADES[:18])
         version_18.setattr(db, "SCHEMA_VERSION", 18)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             _scored_job(conn)
             conn.execute("INSERT INTO form_answers VALUES (1, 'question_1', 'My words', 'you', NULL, 'then')")
@@ -1209,7 +1210,7 @@ def test_version_18_adds_the_form_tables_and_keeps_every_preparation(tmp_path, m
     with monkeypatch.context() as version_17:
         version_17.setattr(db, "UPGRADES", db.UPGRADES[:17])
         version_17.setattr(db, "SCHEMA_VERSION", 17)
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             _scored_job(conn)
             conn.execute(PREPARATION.format(1, "resume", 1, "done", "'{}'"))
@@ -1507,7 +1508,7 @@ def old_jobs(tmp_path, monkeypatch):
     path = tmp_path / "data"
     with monkeypatch.context() as earlier:
         _use_steps(earlier, db.UPGRADES[: REBUILD - 1])
-        db.setup(path, PASSWORD)
+        db.setup(path, MASTER_PASSWORD)
         with closing(db.connect(path)) as conn, conn:
             conn.execute("PRAGMA ignore_check_constraints = ON")
             add_job(

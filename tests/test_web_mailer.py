@@ -6,9 +6,8 @@ from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
-from helpers import add_job, one
+from helpers import add_job, one, version
 from test_gmail_client import FakeGoogle
-from test_tracker import version
 
 from app import config, tracker
 from app.gmail import client, sync

@@ -3,8 +3,8 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from helpers import add_job
-from test_tracker import DAY, card, moves, place, version
+from helpers import add_job, place, version
+from test_tracker import DAY, card, moves
 
 from app import tracker
 from app.gmail.apply import update

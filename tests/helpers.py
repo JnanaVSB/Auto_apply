@@ -1,12 +1,14 @@
 """Plain helpers shared by the tests (fixtures live in conftest.py): fake values, a fake web, made-up jobs, login."""
 
+from datetime import UTC, datetime, timedelta, timezone
 from itertools import count
 
 import httpx
 
+from app import config
 from app.config import Config, RoleSettings, SimplifyList, SourceSettings
 from app.sources import hn
-from app.web import security
+from app.web import prepare, security
 
 PASSWORD = "fake dashboard words here"  # noqa: S105 (fake value, tests only)
 MASTER_PASSWORD = "fake-master-password-1"  # noqa: S105 (fake value, tests only)
@@ -38,6 +40,29 @@ def csrf(client):
     return client.app.state.logins.sessions[client.cookies[security.COOKIE]].csrf
 
 
+def use_local_writer(data_dir, tmp_path, monkeypatch):
+    """A made-up settings file with a local model chosen for the Writer and all five reviewers."""
+    path = tmp_path / "config.yaml"
+    members = ("writer", *config.REVIEWERS)
+    path.write_text(
+        f"data_dir: {data_dir}\nai:\n" + "".join(f"  {m}:\n    model: gemma4:26b-a4b-it-q8_0\n" for m in members),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config, "CONFIG_PATH", path)
+
+
+def fake_start(client, monkeypatch):
+    """`client.started` lists the jobs Prepare started the Writer on, `client.waived` what was waived (never run)."""
+    client.started, client.waived = [], []
+
+    def start(conn, config, job, kind="resume", feedback="", waived=frozenset(), mode="half", automatic=False,
+              writer_only=False):  # fmt: skip
+        client.started.append((job, feedback or kind) if feedback or kind != "resume" else job)
+        client.waived.append(waived)
+
+    monkeypatch.setattr(prepare.flow, "start", start)
+
+
 def box(client, job):
     """The job's Application form part, as the dashboard draws it."""
     return client.get(f"/jobs/{job}/form").text
@@ -63,6 +88,31 @@ def add_job(conn, title, sources=("greenhouse:acme",), **values):
 
 def one(conn, sql, *values):
     return conn.execute(sql, values).fetchone()
+
+
+def post(client, address, **form):
+    """A form sent with the anti-forgery token; redirects are not followed."""
+    return client.post(address, data=form | {"csrf_token": csrf(client)}, follow_redirects=False)
+
+
+NOW = datetime(2026, 11, 4, 23, 30, tzinfo=timezone(timedelta(hours=-7)))  # already 5 November in UTC
+CHANGED = "INSERT INTO tracker (job_id, stage, round, applied_on, changed_on) VALUES (?, ?, ?, ?, ?)"
+
+
+def version(conn, job, status="done", on="2026-11-01T10:00:00+00:00"):
+    conn.execute(
+        "INSERT INTO preparations (job_id, kind, version, sources, writer, status, draft, created_on, finished_on) "
+        "VALUES (?, 'resume', 1, '[]', '{}', ?, '{}', ?, ?)",
+        (job, status, on, on),
+    )
+
+
+def place(conn, stage, days_ago=0, applied_on="2026-11-01", round_=None, changed_on=None, **job):
+    """A made-up job already on the board, last changed `days_ago` days before NOW (or on `changed_on`, as given)."""
+    job_id = add_job(conn, "Robotics Intern", **job)
+    changed = changed_on or (NOW - timedelta(days=days_ago)).astimezone(UTC).isoformat(timespec="seconds")
+    conn.execute(CHANGED, (job_id, stage, round_, None if stage == "ready" else applied_on, changed))
+    return job_id
 
 
 def entry(**changes):
@@ -102,21 +152,6 @@ class FakeWeb:
         if etag and request.headers.get("If-None-Match") == etag:
             return httpx.Response(304)
         return httpx.Response(200, json=data, headers={"ETag": etag} if etag else {})
-
-
-def greenhouse_job(**changes):
-    job = {
-        "id": 123,
-        "title": "Research Scientist, RL",
-        "company_name": "Acme",
-        "absolute_url": "https://job-boards.greenhouse.io/acme/jobs/123",
-        "location": {"name": "San Francisco, CA | New York, NY"},
-        "offices": [{"location": "San Francisco, California, United States"}, {"location": None}],
-        "metadata": [{"name": "Team", "value": ["Research"]}, {"name": "Location Type", "value": "On-Site"}],
-        "content": "&lt;p&gt;Train &amp;amp; evaluate agents.&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;",
-        "first_published": "2026-10-19T11:17:24-04:00",
-    }
-    return job | changes
 
 
 def lever_job(**changes):

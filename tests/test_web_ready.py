@@ -1,7 +1,7 @@
 """Ready to Apply: which jobs, Prepare (needs confirmed tiles, never twice), Skip with Undo, and the job page's box."""
 
 import pytest
-from helpers import add_job, csrf, log_in, one
+from helpers import add_job, csrf, fake_start, log_in, one, use_local_writer
 from test_tiles import RESUME_CLS
 from test_uploads import OTHER, form
 from test_web_scoring import CHOSEN, scored
@@ -12,7 +12,7 @@ from app.documents import tile_sets, uploads, writer_sources
 from app.documents.tiles import read_tiles
 from app.scoring import ready
 from app.submit import preview
-from app.web import main, prepare, preparer
+from app.web import main, preparer
 
 
 @pytest.fixture
@@ -33,31 +33,14 @@ def jobs(conn):
 @pytest.fixture
 def writer_chosen(tmp_path, data_dir, monkeypatch):
     """A made-up settings file with a local Writer chosen."""
-    path = tmp_path / "config.yaml"
-    path.write_text(
-        f"data_dir: {data_dir}\nai:\n"
-        + "".join(
-            f"  {member}:\n    model: gemma4:26b-a4b-it-q8_0\n"
-            for member in ("writer", "truth", "hiring", "editor", "ats", "domain")
-        ),
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(config, "CONFIG_PATH", path)
+    use_local_writer(data_dir, tmp_path, monkeypatch)
 
 
 @pytest.fixture
 def client(client, writer_chosen, monkeypatch):
     """Logged in; `client.started` lists the jobs Prepare started the Writer on (never really run here)."""
     monkeypatch.setattr(main, "_scoring", lambda: CHOSEN)
-    client.started, client.waived = [], []
-
-    def start(conn, config, job, kind="resume", feedback="", waived=frozenset(), mode="half", automatic=False,
-              writer_only=False):  # fmt: skip
-        client.started.append((job, feedback or kind) if feedback or kind != "resume" else job)
-        client.waived.append(waived)
-
-    monkeypatch.setattr(prepare.flow, "start", start)
-    monkeypatch.setattr(client.app.state.preparer, "wake", lambda: None)
+    fake_start(client, monkeypatch)
     log_in(client)
     return client
 

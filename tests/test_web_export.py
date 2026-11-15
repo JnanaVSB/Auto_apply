@@ -11,6 +11,7 @@ import pytest
 import yaml
 from helpers import csrf, log_in
 from test_export import built, by_hand, root  # noqa: F401 (fixtures)
+from test_web_exporter import finish
 from test_web_settings import form as settings_form
 
 from app import config
@@ -380,9 +381,7 @@ def test_a_press_really_runs_and_the_page_says_what_happened(client, conn, data_
     by_hand(conn, data_dir)
     settings(folder=str(root))
     assert post(client, "/run", tick="on").status_code == 303
-    thread = client.app.state.exporter._thread
-    if thread:
-        thread.join(10)
+    finish(client.app.state.exporter)
     assert "1 new folder, 5 files added" in client.get(PAGE).text
     assert [path.name for path in root.iterdir()] == ["2026-10-17"]
 
@@ -411,7 +410,5 @@ def test_main_gets_only_its_three_touches():
 
 def test_a_press_with_nothing_to_export_says_so_in_plain_words(client, chosen, built):  # noqa: F811
     post(client, "/run", tick="on")
-    thread = client.app.state.exporter._thread
-    if thread:
-        thread.join(10)
+    finish(client.app.state.exporter)
     assert "No applications to export yet" in client.get(PAGE).text

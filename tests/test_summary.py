@@ -5,8 +5,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from helpers import add_job, log_in
-from test_tracker import CHANGED, version
+from helpers import CHANGED, add_job, log_in, version
 from test_web_scoring import CHOSEN, scored
 
 from app.web import main, summary

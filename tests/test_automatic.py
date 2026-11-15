@@ -11,7 +11,7 @@ from test_runs import LOCAL
 from test_web_ready import CHOSEN, scored
 
 from app import prepare
-from app.config import AIRole, AISettings, Config, CouncilSettings, CustomMember, SpendingSettings
+from app.config import REVIEWERS, AIRole, AISettings, Config, CouncilSettings, CustomMember, SpendingSettings
 from app.council import automatic, estimate, flow, runner
 from app.keychain import SERVICE
 from app.resume import from_latex
@@ -19,7 +19,6 @@ from app.resume import from_latex
 OPUS = AIRole(service="anthropic", model="claude-opus-5-5", key_name="anthropic", thinking="high")
 SOL = AIRole(service="openai-compatible", model="gpt-6.1-sol", address="https://api.openai.com/v1", key_name="openai",
              thinking="high")  # fmt: skip
-MEMBERS = ("truth", "hiring", "editor", "ats", "domain")
 NIGHT = datetime(2026, 11, 2, 23, 30).astimezone()  # inside the default council hours, on this computer's clock
 DAY = datetime(2026, 11, 2, 14, 0).astimezone()
 
@@ -37,7 +36,7 @@ def tonight(monkeypatch):
 
 def settings(data_dir, writer=LOCAL, reviewer=LOCAL, automatic_=True, daily_jobs=20, daily=15, **council):
     return Config(
-        data_dir=data_dir, ai=AISettings(writer=writer, **dict.fromkeys(MEMBERS, reviewer)),
+        data_dir=data_dir, ai=AISettings(writer=writer, **dict.fromkeys(REVIEWERS, reviewer)),
         council=CouncilSettings(automatic=automatic_, daily_jobs=daily_jobs, **council),
         spending=SpendingSettings(daily=daily),
     )  # fmt: skip
@@ -57,7 +56,7 @@ def ready_jobs(conn, data_dir):
 
 
 def test_the_estimate_counts_every_call_at_the_round_limit_and_the_laptop_is_free(conn):
-    assert estimate.version(conn, LOCAL, dict.fromkeys(MEMBERS, LOCAL), 3, 1, half=True) == 0
+    assert estimate.version(conn, LOCAL, dict.fromkeys(REVIEWERS, LOCAL), 3, 1, half=True) == 0
     one_round = estimate.version(conn, OPUS, {}, 1, 0, half=True)
     assert one_round == pytest.approx((6500 * 2 + (3000 + 3000) * 10) / 1e6)  # the first draft, thinking at high
     two = estimate.version(conn, OPUS, {"truth": SOL}, 2, 1, half=True)
