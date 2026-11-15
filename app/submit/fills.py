@@ -56,7 +56,10 @@ CONNECTED = "SELECT 1 FROM paired_browsers WHERE plugin IS NOT NULL LIMIT 1"
 UNUSED = """SELECT id FROM fills WHERE job_id = ? AND state = 'waiting' AND started_on BETWEEN ? AND ?
     ORDER BY id DESC LIMIT 1"""
 COUNTED = "SELECT count(*) FROM fills WHERE started_on BETWEEN ? AND ?"
-TOOLBAR_COUNTED = "SELECT count(*) FROM fills WHERE toolbar = 1 AND started_on BETWEEN ? AND ?"
+# only fills a browser that is still paired could have made: once every browser that was there is removed (a new key
+# made, as the warning asks), they stop counting
+TOOLBAR_COUNTED = """SELECT count(*) FROM fills WHERE toolbar = 1 AND started_on BETWEEN ? AND ?
+    AND EXISTS (SELECT 1 FROM paired_browsers WHERE added_on <= fills.started_on)"""  # noqa: S608 (fixed text)
 NEWEST = "SELECT max(started_on) FROM fills WHERE started_on <= ?"
 NEW = """INSERT INTO fills (job_id, address, started_on, toolbar, browser, state)
     VALUES (?, ?, ?, ?, ?, 'waiting')"""
@@ -322,13 +325,18 @@ class Tickets:
         if not late or (found := preview.preview(conn, data_dir, ticket.job)) is None:
             return []
         passed, changes = compare.compare(found.lines, fields, SITES[ticket.site].DRAWN)
+        failed = late - {drawn.key for _, drawn in passed}
+        ticket.drawn -= failed  # a late question that failed the compare may come again, drawn right
         fresh = [(line, drawn) for line, drawn in passed if drawn.key in late and line.field.kind != "file"]
         answers, unsent = compare.pack(fresh, {})
-        asked = {line.field.label for line, _ in fresh}
+        # the questions now seen: answered ones and failed ones, which say their real reason, not "didn't see it"
+        asked = {line.field.label for line, _ in fresh} | {
+            line.field.label for line in found.lines if line.field.key in failed
+        }
         now_seen = [change for change in changes if change["question"] in asked]
 
-        def kept(older: list[dict]) -> list[dict]:  # without the "didn't see this" notes of the questions now answered
-            return [change for change in older if not (change["question"] in asked and change["what"] == compare.GONE)]
+        def kept(older: list[dict]) -> list[dict]:  # without the older notes of the questions just compared again
+            return [change for change in older if change["question"] not in asked]
 
         updated = [*kept(ticket.changes), *now_seen, *unsent]
         with conn:

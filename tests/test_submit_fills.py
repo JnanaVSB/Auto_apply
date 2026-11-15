@@ -51,10 +51,10 @@ def tickets(clock):
     return fills.Tickets(clock)
 
 
-def browser(conn, name, plugin):
-    add = "INSERT INTO paired_browsers (name, key_hash, plugin, added_on) VALUES (?, ?, ?, 'then')"
+def browser(conn, name, plugin, added_on="2026-11-01T00:00:00+00:00"):
+    add = "INSERT INTO paired_browsers (name, key_hash, plugin, added_on) VALUES (?, ?, ?, ?)"
     with conn:
-        return conn.execute(add, (name, f"hash-{name}", plugin)).lastrowid
+        return conn.execute(add, (name, f"hash-{name}", plugin, added_on)).lastrowid
 
 
 def job(conn, link=LINK):
@@ -88,6 +88,19 @@ def test_button_fills_and_yesterday_s_toolbar_fills_do_not_count_toward_the_warn
         toolbar_fill(conn, EARLIER, toolbar=0)
         toolbar_fill(conn, YESTERDAY)
     assert not fills.toolbar_heavy(conn, lambda: 10)
+
+
+def test_the_warning_goes_once_every_browser_that_was_there_is_removed_not_when_one_is_added(conn, laptop, at):
+    for _ in range(5):
+        toolbar_fill(conn, EARLIER)
+    assert fills.toolbar_heavy(conn, lambda: 10)
+    browser(conn, "Phone", "chrome-extension://" + "b" * 32, added_on=NOON)  # a new one beside the old key
+    assert fills.toolbar_heavy(conn, lambda: 10)
+    with conn:
+        conn.execute("DELETE FROM paired_browsers WHERE id = ?", (laptop,))  # the old key made new, as asked
+    assert not fills.toolbar_heavy(conn, lambda: 10)
+    toolbar_fill(conn, NOON)  # a fill after the new browser was added counts again
+    assert fills.toolbar_started(conn) == 1
 
 
 def test_a_heavy_toolbar_never_blocks_a_fill_below_the_limit(conn, laptop, at):

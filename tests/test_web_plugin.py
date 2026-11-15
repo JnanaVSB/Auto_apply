@@ -661,6 +661,7 @@ def test_the_plugin_works_while_the_dashboard_was_used_in_the_last_5_minutes_and
 
 @pytest.mark.parametrize(("made", "shown"), [(4, False), (5, True)])
 def test_the_toolbar_warning_shows_at_half_the_limit_and_links_to_the_keys(owner, conn, limits, made, shown):
+    pair(conn)  # a browser with a key that could have made them
     with conn:
         for _ in range(made):
             conn.execute(
@@ -2244,6 +2245,24 @@ def test_more_answers_only_for_a_question_that_appeared_late_and_only_twice(door
     assert {"question": "Tell us about your visa", "what": compare.GONE} not in changes(conn)
     assert send_more(door, ticket, [NAME_BOX, LATE_BOX]).json() == {"go": True, "pack": [], "unsent": NOTHING_UNSENT}
     assert refused(send_more(door, ticket, [NAME_BOX, LATE_BOX]), 404, "no-ticket")  # only twice
+
+
+def test_a_late_question_that_fails_the_compare_says_its_real_reason_and_may_come_again_drawn_right(
+    door, conn, data_dir, paired
+):
+    ticket = running(door, conn, data_dir, late_job(conn))
+    send(door, ticket, [NAME_BOX])
+    wrong = send_more(door, ticket, [NAME_BOX, LATE_BOX | {"kind": "long_text"}]).json()
+    assert wrong["pack"] == []  # nothing is sent for a box of another kind
+    assert {"question": "Tell us about your visa", "what": compare.GONE} not in changes(conn)
+    assert [item["what"] for item in wrong["unsent"]["shown"] if item["question"] == "Tell us about your visa"] == [
+        "the kind of box changed"
+    ]
+    assert send_more(door, ticket, [NAME_BOX, LATE_BOX]).json() == {
+        "go": True,
+        "pack": [LATE_PACK],
+        "unsent": NOTHING_UNSENT,
+    }
 
 
 def test_more_never_asks_again_about_a_key_the_first_scan_saw(door, conn, data_dir, paired):
