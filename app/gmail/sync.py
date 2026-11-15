@@ -28,7 +28,10 @@ THREAD = "SELECT job_id FROM emails WHERE thread_id = ? AND job_id IS NOT NULL O
 SAVE = """INSERT INTO emails (message_id, thread_id, received_on, sender_domain, label, labelled_by, job_id, moved,
     to_check, subject, candidates) VALUES (?, ?, ?, ?, ?, 'rules', ?, ?, ?, ?, ?)"""
 RESULT = "UPDATE gmail_sync SET last_result = ? WHERE id = 1"
-DONE = "UPDATE gmail_sync SET history_id = ?, last_sync_on = ?, last_result = ? WHERE id = 1"  # a good pass only
+# a good pass only, and only while the sign-in it began with is still the one there (Disconnect clears it)
+DONE = "UPDATE gmail_sync SET history_id = ?, last_sync_on = ?, last_result = ? WHERE id = 1 AND connected_on IS ?"
+CONNECTED = "SELECT connected_on FROM gmail_sync WHERE id = 1"
+DISCONNECTED = "Gmail was disconnected, so this check stopped."
 MODEL_BATCH = 20  # unclear e-mails the local model sorts per pass
 # Still on your list (one you dismissed is left alone), newest first: new mail matters most for the board, and an old
 # one the model never answers stays on the list for you
@@ -40,6 +43,23 @@ SORTED_OFF = f"""UPDATE emails SET label = ?, labelled_by = 'local model', moved
     candidates = '[]' WHERE message_id = ? AND {STILL}"""  # noqa: S608 (fixed text)
 SORTED = f"UPDATE emails SET label = ?, labelled_by = 'local model' WHERE message_id = ? AND {STILL}"  # noqa: S608
 WAITING = f"SELECT 1 FROM emails WHERE message_id = ? AND {STILL}"  # noqa: S608
+
+
+def _watch(conn: sqlcipher3.Connection) -> tuple[Callable[[], None], str | None]:
+    """The sign-in this pass began with, and a check that raises once Disconnect (or a new connect) has changed it:
+    read afresh each time, so another connection's change is seen."""
+
+    def now() -> str | None:
+        row = conn.execute(CONNECTED).fetchone()  # a period may be read before any pass made the row
+        return row[0] if row else None
+
+    first = now()
+
+    def check() -> None:
+        if now() != first:
+            raise GmailError(DISCONNECTED)
+
+    return check, first
 
 
 def run(
@@ -59,15 +79,17 @@ def run(
     with conn:
         conn.execute("INSERT OR IGNORE INTO gmail_sync (id) VALUES (1)")
     history_id, last_sync = conn.execute("SELECT history_id, last_sync_on FROM gmail_sync WHERE id = 1").fetchone()
+    watch, first = _watch(conn)
     try:
         ids, newest = _new_ids(gmail, history_id, last_sync, lookback_days, now, read_all)
-        result = _said(*_read(conn, gmail, ids, role, scoring, read_all))
+        result = _said(*_read(conn, gmail, ids, role, scoring, read_all, watch))
+        with conn:
+            if conn.execute(DONE, (newest, now.isoformat(timespec="seconds"), result, first)).rowcount != 1:
+                raise GmailError(DISCONNECTED)  # the position of a pass that was cut off is never written back
     except GmailError as error:
         with conn:
             conn.execute(RESULT, (str(error),))
         raise
-    with conn:
-        conn.execute(DONE, (newest, now.isoformat(timespec="seconds"), result))
     return result
 
 
@@ -84,8 +106,9 @@ def period(
     in plain words. Nothing of the regular sync's is saved (its position, time and result); a GmailError is raised as
     it is. Gmail lists the newest first, so past the search limit the oldest wait for a period that ends earlier."""
     since = f"after:{start:%Y/%m/%d} before:{end + timedelta(days=1):%Y/%m/%d}"
+    watch, _ = _watch(conn)
     ids = gmail.search(QUERY.format(since=since) + ("" if read_all else JOB_SIGNS))
-    result = _said(*_read(conn, gmail, ids, role, scoring, read_all), f" from {start} to {end}")
+    result = _said(*_read(conn, gmail, ids, role, scoring, read_all, watch), f" from {start} to {end}")
     if len(ids) >= SEARCH_LIMIT:
         result += (
             " That is the most one search reads: if the period has more, the oldest were not read; choose a period"
@@ -101,24 +124,27 @@ def _read(
     role: AIRole | None,
     scoring: Callable[[], bool],
     read_all: bool,
+    watch: Callable[[], None],
 ) -> tuple[int, int, int, int]:
     """Each e-mail of `ids` sorted, matched and saved (each only once), then the unclear ones the local model sorts;
     how many were read, moved a card, wait to check, and were sorted by the model."""
     read = moved = to_check = 0
     cards = match.cards(conn)
     for message_id in ids:
+        watch()
         if conn.execute("SELECT 1 FROM emails WHERE message_id = ?", (message_id,)).fetchone():
             continue  # each e-mail is read once
         try:
             message = gmail.message(message_id)
         except Gone:  # deleted meanwhile, or a draft Gmail replaced: nothing to read
             continue
+        watch()  # one in flight when Disconnect was pressed is dropped, not stored
         if SKIPPED.intersection(message["labels"]):
             continue
         found = _one(conn, message, cards, read_all)
         read, moved, to_check = read + 1, moved + found[0], to_check + found[1]
     local = role is not None and role.service == "ollama"  # an e-mail's text never goes to a cloud model
-    by_model = _sort_unclear(conn, gmail, role, scoring) if local else 0
+    by_model = _sort_unclear(conn, gmail, role, scoring, watch) if local else 0
     return read, moved, to_check, by_model
 
 
@@ -179,21 +205,26 @@ def _one(conn: sqlcipher3.Connection, message: dict, cards: list[dict], read_all
     return moved, check
 
 
-def _sort_unclear(conn: sqlcipher3.Connection, gmail: Gmail, role: AIRole, scoring: Callable[[], bool]) -> int:
+def _sort_unclear(
+    conn: sqlcipher3.Connection, gmail: Gmail, role: AIRole, scoring: Callable[[], bool], watch: Callable[[], None]
+) -> int:
     """The local model labels the unclear e-mails still on your list; how many it sorted. Its text is read for this
     and never saved. One with its card moves that card and leaves the list; one without stays for you to choose the
     card, unless it is "other". It stops when scoring takes the graphics card or the model can't answer at all."""
     done = 0
     for message_id, subject, job, received_on in conn.execute(UNCLEAR, (MODEL_BATCH,)).fetchall():
+        watch()
         if scoring():
             break
         try:
             found = model.label(role, subject or "", gmail.message(message_id)["snippet"], gmail.body(message_id))
         except Gone:  # deleted in Gmail: off your list, and never fetched again
+            watch()
             apply.dismiss(conn, message_id)
             continue
         except model.Unavailable:
             break
+        watch()  # nothing of an e-mail read after Disconnect is saved
         if found is None or not conn.execute(WAITING, (message_id,)).fetchone():  # no answer, or you decided meanwhile
             continue
         moved = job is not None and apply.update(conn, job, found, datetime.fromisoformat(received_on))

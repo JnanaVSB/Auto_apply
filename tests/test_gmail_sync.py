@@ -1,12 +1,13 @@
 """One Gmail sync pass against a stand-in Gmail built from made-up e-mails (no HTTP, no keychain)."""
 
+from contextlib import closing
 from datetime import UTC, date, datetime
 
 import pytest
 from helpers import add_job, one
 from test_tracker import version
 
-from app import tracker
+from app import db, tracker
 from app.config import AIRole
 from app.gmail import apply, model, sync
 from app.gmail.client import GmailError, Gone, HistoryTooOld
@@ -27,7 +28,7 @@ class FakeGmail:
     def __init__(self, *messages):
         self.messages, self.added, self.position = {}, [], 100
         self.queries, self.arrives_during_search, self.too_old, self.broken, self.bodies = [], None, False, set(), []
-        self.gone = set()
+        self.gone, self.during_message, self.during_history = set(), None, None
         for message in messages:
             self.deliver(message)
 
@@ -48,6 +49,8 @@ class FakeGmail:
         return found
 
     def history(self, start):
+        if self.during_history:
+            self.during_history()
         if self.too_old:
             raise HistoryTooOld("too old")
         return [message_id for position, message_id in self.added if position > int(start)], str(self.position)
@@ -59,6 +62,8 @@ class FakeGmail:
         return self.messages[message_id].get("body", "")
 
     def message(self, message_id):
+        if self.during_message:
+            self.during_message(message_id)
         if message_id in self.gone:
             raise Gone("gone")
         if message_id in self.broken:
@@ -435,3 +440,102 @@ def test_a_stranger_s_mail_about_no_card_needs_a_job_word_in_its_subject(conn, a
     )
     sync.run(conn, gmail, 60, NOW)
     assert row(conn, "mum") is None and row(conn, "agency")[:4] == ("interview", None, 0, 1)
+
+
+# Disconnect while a pass runs: done through a second connection, as the dashboard's route does
+
+SIGNED_IN = "2026-11-01T09:00:00+00:00"
+
+
+def signed_in(conn):
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO gmail_sync (id) VALUES (1)")
+        conn.execute("UPDATE gmail_sync SET connected_on = ? WHERE id = 1", (SIGNED_IN,))
+
+
+def disconnect(data_dir, to=None):
+    """What Settings → Gmail → Disconnect does (or a new connect, with `to`), on its own connection."""
+    with closing(db.connect(data_dir)) as other, other:
+        other.execute("UPDATE gmail_sync SET connected_on = ?, history_id = NULL WHERE id = 1", (to,))
+
+
+def three_mails():
+    return FakeGmail(
+        email("m1", "Acme <no-reply@greenhouse.io>", "Thank you for applying to Acme"),
+        email("m2", "Acme <no-reply@greenhouse.io>", "Acme: we would like to schedule an interview"),
+        email("m3", "Initrode <jobs@initrode.example>", "Your application", "Unfortunately, not moving forward."),
+    )
+
+
+@pytest.mark.parametrize("to", [None, "2026-11-04T09:00:00+00:00"])  # Disconnect, or a connect to another account
+def test_a_pass_stops_when_disconnect_comes_during_an_e_mail_s_download_and_that_e_mail_is_dropped(
+    conn, data_dir, acme, to
+):
+    signed_in(conn)
+    gmail = three_mails()
+    gmail.during_message = lambda message_id: message_id == "m2" and disconnect(data_dir, to)
+    with pytest.raises(GmailError, match="Gmail was disconnected, so this check stopped."):
+        sync.run(conn, gmail, 60, NOW)
+    assert row(conn, "m1")[0] == "confirmation" and row(conn, "m2") is None and row(conn, "m3") is None
+    saved = one(conn, "SELECT history_id, last_sync_on, last_result FROM gmail_sync")
+    assert saved == (None, None, "Gmail was disconnected, so this check stopped.")  # nothing of an e-mail in it
+
+
+def test_a_pass_that_needs_no_gmail_call_after_disconnect_cannot_write_its_old_position_back(conn, data_dir, acme):
+    signed_in(conn)
+    gmail = FakeGmail(email("m1", "Acme <no-reply@greenhouse.io>", "Thank you for applying to Acme"))
+    sync.run(conn, gmail, 60, NOW)
+    assert one(conn, "SELECT history_id FROM gmail_sync")[0] == "101"
+    gmail.during_history = lambda: disconnect(data_dir)  # nothing new to read after it: only the position is left
+    with pytest.raises(GmailError, match="disconnected"):
+        sync.run(conn, gmail, 60, NOW)
+    assert one(conn, "SELECT history_id, last_sync_on FROM gmail_sync") == (None, NOW.isoformat())  # the old time stays
+
+
+def test_a_chosen_period_stops_the_same_way(conn, data_dir, acme):
+    signed_in(conn)
+    gmail = three_mails()
+    gmail.during_message = lambda message_id: message_id == "m2" and disconnect(data_dir)
+    with pytest.raises(GmailError, match="disconnected"):
+        sync.period(conn, gmail, date(2026, 11, 1), date(2026, 11, 4))
+    assert row(conn, "m1") is not None and row(conn, "m2") is None
+
+
+def test_the_local_model_stops_and_saves_nothing_after_disconnect(conn, data_dir, acme, answers):
+    signed_in(conn)
+    answers["A quick note about your application"] = "interview"
+    gmail, calls = unclear_mailbox(), []
+
+    def second_look(message_id):  # the first look is the read; the second is the model's
+        calls.append(message_id)
+        if calls.count("m1") == 2:
+            disconnect(data_dir)
+
+    gmail.during_message = second_look
+    with pytest.raises(GmailError, match="disconnected"):
+        sync.run(conn, gmail, 60, NOW, LOCAL)
+    assert row(conn, "m1") == ("unclear", acme, 0, 1, "A quick note about your application", f"[{acme}]")  # not sorted
+    assert tracker.stage(conn, acme) is None
+
+
+def test_a_pass_with_the_same_sign_in_all_through_saves_its_position_as_before(conn, acme):
+    signed_in(conn)
+    result = sync.run(conn, three_mails(), 60, NOW)
+    assert one(conn, "SELECT history_id, last_result FROM gmail_sync") == ("103", result)
+
+
+def test_a_pass_cut_off_between_two_e_mails_does_not_download_the_next(conn, data_dir, acme, monkeypatch):
+    signed_in(conn)
+    gmail, asked = three_mails(), []
+    gmail.during_message = asked.append
+    real = sync._one
+
+    def one_then_disconnect(*args):
+        found = real(*args)
+        disconnect(data_dir)  # during the work on the first e-mail, after its download
+        return found
+
+    monkeypatch.setattr(sync, "_one", one_then_disconnect)
+    with pytest.raises(GmailError, match="disconnected"):
+        sync.run(conn, gmail, 60, NOW)
+    assert asked == ["m1"]  # the second was never fetched
