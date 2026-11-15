@@ -209,6 +209,11 @@ def originals(conn: sqlcipher3.Connection, sources: str) -> list[writer.Entry]:
     return writer.in_order([(found["source"], tile_sets.tiles(conn, found["set"])) for found in json.loads(sources)])
 
 
+def entry_names(entries: list[writer.Entry]) -> dict:
+    """Each entry's name by (source, entry id), for showing the drafts side by side."""
+    return {(e.source, e.tile.tile_id): e.tile.facts.get("name") or e.label for e in entries}
+
+
 def shield_for(
     conn: sqlcipher3.Connection, config: Config, entries: list[writer.Entry], contact: dict, old_names: bool = False
 ) -> privacy.Shield:

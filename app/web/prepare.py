@@ -258,7 +258,7 @@ def add_routes(
         waived = waived_of(request)
         if refused := cannot(conn, scoring(), job, waived):
             problem = PROBLEMS[refused]
-        elif _busy(conn, job_id):
+        elif runs.writing(conn, job_id):
             problem = BUSY_JOB
         else:
             flow.start(conn, load_config(), job_id, runs.LETTER, waived=waived)
@@ -291,7 +291,7 @@ def add_routes(
         giving_way = scorer.automatic or scorer.stopping
         started = not held and job_id in preparer.waited and runner.laptop_work(conn, job_id)
         (preparer.waited.add if held else preparer.waited.discard)(job_id)
-        free, doubts = not _busy(conn, job_id), _doubts(conn, current, job)
+        free, doubts = not runs.writing(conn, job_id), _doubts(conn, current, job)
         missing = writer_sources.unconfirmed(writer_sources.offered(conn, current.resume), chosen)
         config = settings()  # read once for the whole box
         writer, answers = writer_chosen(config), runs.latest(conn, job_id, runs.ANSWERS)
@@ -343,11 +343,6 @@ def cannot(
     if not writer_chosen(config):
         return "writer"
     return None if alone or _council_chosen(config) else "council"
-
-
-def _busy(conn: sqlcipher3.Connection, job_id: int) -> bool:
-    """Whether a version of this job (resume or cover letter) is being written."""
-    return runs.writing(conn, job_id)
 
 
 def _doubts(conn: sqlcipher3.Connection, current: queries.Scoring, job: dict) -> list[str]:

@@ -438,7 +438,7 @@ UPGRADES = (
         version INTEGER NOT NULL CHECK (version >= 1),  -- 1, 2, ... per job and kind
         based_on INTEGER REFERENCES preparations (id),  -- the version Request changes started from
         feedback TEXT,  -- your words from Request changes
-        asked TEXT NOT NULL DEFAULT '[]',  -- JSON: your words sent while the council worked, each with its round
+        asked TEXT NOT NULL DEFAULT '[]',  -- JSON: your words sent while the council worked, each with its time
         sources TEXT NOT NULL,  -- JSON: each source used with its confirmed tile set
         writer TEXT NOT NULL,  -- JSON: the Writer's settings at the start (never a key)
         council TEXT,  -- JSON: the reviewers' settings at the start (never a key); NULL: a Writer-only version (4b)
@@ -626,7 +626,7 @@ UPGRADES = (
         version INTEGER NOT NULL CHECK (version >= 1),  -- 1, 2, ... per job and kind
         based_on INTEGER REFERENCES preparations (id),  -- the version Request changes started from
         feedback TEXT,  -- your words from Request changes
-        asked TEXT NOT NULL DEFAULT '[]',  -- JSON: your words sent while the council worked, each with its round
+        asked TEXT NOT NULL DEFAULT '[]',  -- JSON: your words sent while the council worked, each with its time
         sources TEXT NOT NULL,  -- JSON: each source used with its confirmed tile set
         writer TEXT NOT NULL,  -- JSON: the Writer's settings at the start (never a key)
         council TEXT,  -- JSON: the reviewers' settings at the start (never a key); NULL: a Writer-only version (4b)

@@ -10,10 +10,10 @@ from starlette.exceptions import HTTPException
 
 from app.config import load_config
 from app.council import pilot, runs
-from app.resume import ResumeError, read_resume
+from app.resume import fingerprint_or_none
 from app.scoring import ready
 from app.web import council_view, queries
-from app.web.council_settings import MEMBERS, NAMES, PRESETS
+from app.web.council_settings import NAMES, PRESETS, preset_roles
 
 PAGE = "/pilot"
 OFFERED = 60  # ready jobs offered to choose from
@@ -26,7 +26,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
         conn, config = request.app.state.conn, load_config()
         found = conn.execute(LATEST).fetchone()
         if found is None:
-            resume = _resume(config)
+            resume = fingerprint_or_none(config.data_dir)
             offered = ready.newest(conn, config.ai.evaluator.model, config.scoring.ready_threshold, resume, OFFERED)
             return page(request, "pilot.html", pilot=None, jobs=[queries.job(conn, job) for job in offered],
                         chosen=set(pilot.suggest(conn, config, resume)))  # fmt: skip
@@ -51,8 +51,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
         """The line-up on every job of the pilot, through the council like any press (its own models)."""
         if lineup not in PRESETS:
             raise HTTPException(404)
-        roles = dict(zip(MEMBERS, PRESETS[lineup], strict=True))
-        pilot.run(request.app.state.conn, load_config(), number, lineup, roles)
+        pilot.run(request.app.state.conn, load_config(), number, lineup, preset_roles(lineup))
         request.app.state.preparer.wake()
         return RedirectResponse(PAGE, 303)
 
@@ -88,13 +87,6 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
         return RedirectResponse(f"/jobs/{job_id}#preparation", 303)
 
 
-def _resume(config) -> str | None:
-    try:
-        return read_resume(config.data_dir).fingerprint
-    except ResumeError:
-        return None
-
-
 def _labels(conn, found: dict) -> dict:
     """Each entry's name by (source, entry id), for showing the drafts side by side."""
     names = {}
@@ -102,6 +94,5 @@ def _labels(conn, found: dict) -> dict:
         if result and result["draft"]:
             preparation = result["id"]
             recorded = conn.execute("SELECT sources FROM preparations WHERE id = ?", (preparation,)).fetchone()[0]
-            names |= {(e.source, e.tile.tile_id): e.tile.facts.get("name") or e.label
-                      for e in runs.originals(conn, recorded)}  # fmt: skip
+            names |= runs.entry_names(runs.originals(conn, recorded))
     return names

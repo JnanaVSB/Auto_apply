@@ -99,6 +99,7 @@ MARKER = re.compile(  # marker look-alikes in any text sent, yours or another mo
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 DASHES = re.compile(r"[‐-―-]+")
 LONG_DASH = re.compile(r"[‒–—―]|--")  # an AI's habit: never in your resume or letter (owner)
+LONG_DASH_FAULT = "uses a long dash (— or –) or '--': use a plain '-' or rewrite the sentence"
 
 
 class BadAnswer(Exception):  # noqa: N818 (what the model is told when it answers again)
@@ -331,7 +332,7 @@ def _bullets(entry: Entry, bullets: object) -> list[dict]:
         if not text or len(text) > MAX_BULLET or CONTROL.search(bullet["text"]):
             raise BadAnswer(f"{where} is empty, far too long, or holds invisible characters")
         if LONG_DASH.search(text):
-            raise BadAnswer(f"{where} uses a long dash (— or –) or '--': use a plain '-' or rewrite the sentence")
+            raise BadAnswer(f"{where} {LONG_DASH_FAULT}")
         if not isinstance(cited, list) or not cited or any(type(index) is not int for index in cited):
             raise BadAnswer(f'{where}: "from" must list the numbers of the original bullets it is based on')
         if len(set(cited)) != len(cited) or not all(0 <= index < len(tile.bullets) for index in cited):
@@ -403,7 +404,7 @@ def final_text(where: str, given: object, most: int) -> str:
     if not text or len(text) > most or CONTROL.search(given):
         raise BadAnswer(f"{where} is empty, far too long, or holds invisible characters")
     if LONG_DASH.search(text):
-        raise BadAnswer(f"{where} uses a long dash (— or –) or '--': use a plain '-' or rewrite the sentence")
+        raise BadAnswer(f"{where} {LONG_DASH_FAULT}")
     if PLACEHOLDER.search(text):
         raise BadAnswer(f"{where} uses a placeholder: write no name or contact details, they are added separately")
     try:

@@ -32,8 +32,11 @@ def history(conn: sqlcipher3.Connection, job_id: int, recorded: dict | None) -> 
     first = next((move for move in moves if (move["from_stage"], move["to_stage"]) == ("ready", "applied")), None)
     card = conn.execute("SELECT applied_on FROM tracker WHERE job_id = ?", (job_id,)).fetchone()
     applied = recorded["submitted_on"] if recorded else card and first and card[0]
-    lines = [] if recorded else [NO_RECORD]
-    lines += [f"{applied}  {STAGES['applied']}"] if applied else []
+    lines = []
+    if not recorded:
+        lines.append(NO_RECORD)
+    if applied:
+        lines.append(f"{applied}  {STAGES['applied']}")
     lines += [f"{day(move['moved_on'])}  {_move(move)}" for move in moves if move is not first or not applied]
     return "".join(f"{line}\n" for line in lines)
 
@@ -87,7 +90,11 @@ def _move(move: dict) -> str:
 def _answer(row: dict) -> str:
     """The value, or its "from" words if there is none, and the note: a record with no form read has no note."""
     value, source = row["value"], row["from"]
-    lines = [source] if not value.strip() else [value, *([f"From: {source}"] if source and source != value else [])]
+    lines = [source]
+    if value.strip():
+        lines = [value]
+        if source and source != value:
+            lines.append(f"From: {source}")
     return "\n".join([*lines, *filter(None, [row.get("note")])])
 
 

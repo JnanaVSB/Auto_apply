@@ -65,8 +65,8 @@ def run(conn: sqlcipher3.Connection, config: Config, state: State, now: datetime
     while True:  # until nothing more can go now: each round of sending uses up tries or answers, so it ends
         calls = [call for call in _due(conn, config, now) if _open(call.role, state, now)]
         sent = _reserve(conn, config, calls, now)
-        _send_batch(conn, config, state, [found for found in sent if found[2] == "batch"], now)
-        moved = _send_direct(conn, config, state, [found for found in sent if found[2] != "batch"], now)
+        _send_batch(conn, state, [found for found in sent if found[2] == "batch"], now)
+        moved = _send_direct(conn, state, [found for found in sent if found[2] != "batch"], now)
         saved += moved
         if not moved:
             return saved
@@ -157,7 +157,7 @@ def _reserve(conn: sqlcipher3.Connection, config: Config, calls: list[flow.Call]
     return sent
 
 
-def _send_batch(conn: sqlcipher3.Connection, config: Config, state: State, sent: list[tuple], now: datetime) -> None:
+def _send_batch(conn: sqlcipher3.Connection, state: State, sent: list[tuple], now: datetime) -> None:
     """This pass's Anthropic calls at half price, as one batch; its id is saved the moment it is known."""
     if not sent:
         return
@@ -186,7 +186,7 @@ def _send_batch(conn: sqlcipher3.Connection, config: Config, state: State, sent:
         conn.executemany("UPDATE steps SET batch_id = ? WHERE id = ?", [(batch, step) for _, step, *_ in sent])
 
 
-def _send_direct(conn: sqlcipher3.Connection, config: Config, state: State, sent: list[tuple], now: datetime) -> int:
+def _send_direct(conn: sqlcipher3.Connection, state: State, sent: list[tuple], now: datetime) -> int:
     """The other calls: up to AT_ONCE cloud calls together, then the laptop's one at a time, grouped by model. Answers
     are saved here, one by one; returns how many moved their version on (an answer or a used try)."""
     cloud = [found for found in sent if found[0].role.service != "ollama"]
@@ -197,24 +197,22 @@ def _send_direct(conn: sqlcipher3.Connection, config: Config, state: State, sent
     with ThreadPoolExecutor(AT_ONCE) as pool:
         futures = [(found, pool.submit(_ask, found, _text(conn, *found[0:2], found[4]))) for found in cloud]
         for found in laptop:
-            saved += _settled(conn, config, state, futures, now)  # cloud answers already in: saved before it
+            saved += _settled(conn, state, futures, now)  # cloud answers already in: saved before it
             if not _open(found[0].role, state, now):  # Ollama went off in this pass: the rest wait
                 _wait_all(conn, [found], state.ollama_after, state.paused.get("ollama", "Ollama isn't running"))
                 continue
-            saved += _outcome(conn, config, state, found, _ask(found, _text(conn, *found[0:2], found[4])), now)
-        saved += _settled(conn, config, state, futures, now, wait=True)
+            saved += _outcome(conn, state, found, _ask(found, _text(conn, *found[0:2], found[4])), now)
+        saved += _settled(conn, state, futures, now, wait=True)
     return saved
 
 
-def _settled(
-    conn: sqlcipher3.Connection, config: Config, state: State, futures: list, now: datetime, wait: bool = False
-) -> int:
+def _settled(conn: sqlcipher3.Connection, state: State, futures: list, now: datetime, wait: bool = False) -> int:
     """Saves the cloud answers that have come (with `wait`, all of them, waiting for each), taking them off the
     list, so a stop during a long laptop call loses none already paid for."""
     saved = 0
     for item in [item for item in futures if wait or item[1].done()]:
         futures.remove(item)
-        saved += _outcome(conn, config, state, item[0], item[1].result(), now)
+        saved += _outcome(conn, state, item[0], item[1].result(), now)
     return saved
 
 
@@ -230,7 +228,7 @@ def _ask(found: tuple, user: str) -> llm.Reply | Exception:
 
 
 def _outcome(
-    conn: sqlcipher3.Connection, config: Config, state: State, found: tuple, result: llm.Reply | Exception,
+    conn: sqlcipher3.Connection, state: State, found: tuple, result: llm.Reply | Exception,
     now: datetime,
 ) -> int:  # fmt: skip
     """Saves one call's result: the checked answer, a failed try (sent again once), or a wait. Returns 1 when the
@@ -315,7 +313,7 @@ def _collect(conn: sqlcipher3.Connection, config: Config, state: State, now: dat
                                    Exception("Its version could not be checked any more"))  # fmt: skip
                         continue
                     found = (call, step, "batch", _reserved(conn, step), _tries(conn, step))
-                    saved += _outcome(conn, config, state, found, result, now)
+                    saved += _outcome(conn, state, found, result, now)
                 with conn:
                     conn.execute("UPDATE batches SET status = 'saved', saved_on = ? WHERE batch_id = ?",
                                  (now.isoformat(timespec="seconds"), batch))  # fmt: skip

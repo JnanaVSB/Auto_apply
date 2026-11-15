@@ -45,6 +45,14 @@ PRESETS = {  # Writer, Truth checker, Hiring manager, Writing editor, ATS screen
     "high": (_claude("opus", "xhigh"), _gpt("sol", "xhigh"), _claude("sonnet", "high"), _claude("opus", "high"),
              _gpt("sol", "high"), _claude("sonnet", "high")),
 }  # fmt: skip
+
+
+def preset_roles(name: str) -> dict:
+    """The roles a preset sets, by member."""
+
+    return dict(zip(MEMBERS, PRESETS[name], strict=True))
+
+
 NAMES = {"laptop": "Laptop", "low": "Low", "recommended": "Recommended", "high": "High"}
 SAVED = {"preset": "Preset applied.", "council": "Saved.", "member": "Member saved.", "removed": "Member removed."}
 SAME = ("The Truth checker uses the same {} as the Writer: it may go easier on the Writer's work. A different one is "
@@ -61,7 +69,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
         name = request.state.form.get("preset", "")
         if name not in PRESETS:
             raise HTTPException(404)
-        roles = dict(zip(MEMBERS, PRESETS[name], strict=True))
+        roles = preset_roles(name)
         return _saved(
             request, page, "preset", lambda old: old | {"ai": dict(old.get("ai") or {}) | roles | {"tier": name}}
         )

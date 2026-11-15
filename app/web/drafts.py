@@ -192,7 +192,7 @@ def council(conn: sqlcipher3.Connection, job_id: int, config: Config | None) -> 
     objected, no_truth = [], False
     if latest and latest["status"] == "done" and latest["agreed"] == 0:
         entries, draft = runs.originals(conn, latest["sources"]), json.loads(latest["draft"])
-        labels = {(entry.source, entry.tile.tile_id): entry.tile.facts.get("name") or entry.label for entry in entries}
+        labels = runs.entry_names(entries)
         objected = [labels.get(tuple(key), "an entry") for key in draft.get("objected", [])]
         no_truth = draft.get("no_truth", False)  # the Truth checker gave no valid answer: these are unchecked
     return {

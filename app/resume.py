@@ -44,6 +44,14 @@ def read_resume(data_dir: Path) -> Resume:
     return from_latex(read_latex(data_dir))
 
 
+def fingerprint_or_none(data_dir: Path) -> str | None:
+    """The resume's fingerprint, or None when it can't be read (missing or almost empty)."""
+    try:
+        return read_resume(data_dir).fingerprint
+    except ResumeError:
+        return None
+
+
 def from_latex(latex: str) -> Resume:
     """The resume read from its LaTeX, so a page that also needs the LaTeX reads the file only once."""
     text = plain_text(latex)

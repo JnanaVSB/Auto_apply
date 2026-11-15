@@ -297,13 +297,13 @@ def _titles_of(conn: sqlcipher3.Connection, board: str, titles: dict[str, set[st
 def _check(
     conn: sqlcipher3.Connection,
     board: str,
-    name: tuple[str, str | None],
+    origin: tuple[str, str | None],
     download: Download | None,
     titles: dict[str, set[str]],
     roles: jobs.Roles,
 ) -> str:
     """Record what the site's API said about one name; returns the result, as the summary counts it."""
-    found_by, cross_of = name
+    found_by, cross_of = origin
     if isinstance(download, NotFound):
         result, found, company = "not found", [], None
     elif download is None or isinstance(download, FetchError | SourceError):

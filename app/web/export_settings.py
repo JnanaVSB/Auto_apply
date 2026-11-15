@@ -13,7 +13,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.config import ConfigError, ExportSettings, load_config
 from app.documents import pdf
-from app.export import folder, papers
+from app.export import folder
+from app.export.papers import day
 from app.web import actions, security
 from app.web.exporter import Exporter
 
@@ -65,14 +66,15 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
             problem = TICK
         if problem is None and not settings.folder:
             problem = folder.CHOOSE
-        if problem is None:
-            try:
-                start, end = _date(form.get("start", "")), _date(form.get("end", ""))
-                problem = DATE_ORDER if start and end and end < start else None
-            except ValueError:
-                problem = BAD_DATE
-        problem = problem or request.app.state.exporter.start(start, end)
         if problem:
+            return _view(request, page, 400, problem=problem, **typed)
+        try:
+            start, end = _date(form.get("start", "")), _date(form.get("end", ""))
+        except ValueError:
+            return _view(request, page, 400, problem=BAD_DATE, **typed)
+        if start and end and end < start:
+            return _view(request, page, 400, problem=DATE_ORDER, **typed)
+        if problem := request.app.state.exporter.start(start, end):
             return _view(request, page, 400, problem=problem, **typed)
         return RedirectResponse(PAGE, 303)
 
@@ -127,7 +129,7 @@ def _view(request: Request, page: Callable[..., HTMLResponse], status: int = 200
     settings, problem = _settings()
     values["problem"] = values.get("problem") or problem
     status_values = _status(request)
-    last_run = status_values["tried_on"] and papers.day(status_values["tried_on"])
+    last_run = status_values["tried_on"] and day(status_values["tried_on"])
     if last_run and settings.every_days:
         values["last_run"] = last_run
         values["next_run"] = (date.fromisoformat(last_run) + timedelta(days=settings.every_days)).isoformat()

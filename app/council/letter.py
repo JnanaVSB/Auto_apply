@@ -5,7 +5,6 @@ adds your name, contact line, the date, the greeting and the sign-off when the P
 import json
 
 from app.config import PROJECT_DIR
-from app.council import writer
 from app.council.writer import (
     DATA_RULE,
     BadAnswer,
@@ -18,6 +17,9 @@ from app.council.writer import (
     original,
     responses,
     revision,
+)
+from app.council.writer import (
+    SHAPE as WRITER_SHAPE,
 )
 from app.documents.privacy import Shield
 from app.resume import CONTROL
@@ -34,7 +36,7 @@ SHAPE = {
         "paragraphs": {"type": "array", "items": {"type": "string"}},
         "from": {"type": "array", "items": {"type": "string"}},
         "notes": {"type": "string"},
-        "responses": writer.SHAPE["properties"]["responses"],  # replies to the council, as the resume's
+        "responses": WRITER_SHAPE["properties"]["responses"],  # replies to the council, as the resume's
     },
     "required": ["paragraphs", "from", "notes", "responses"],
     "additionalProperties": False,

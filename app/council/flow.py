@@ -19,9 +19,9 @@ from app import questionnaire
 from app.config import REVIEWERS, AIRole, Config
 from app.council import answers as form_answers  # "answers" names the reviewers' answers here
 from app.council import letter, reviewers, runs, writer
-from app.db import now
+from app.db import as_dict, now
 from app.documents import pdf, privacy, writer_sources
-from app.resume import ResumeError, read_resume
+from app.resume import ResumeError, fingerprint_or_none
 from app.submit import Field
 
 MOST_ROUNDS = 6  # the round limit is at most 5; one more when your words came after the last Writer
@@ -30,9 +30,10 @@ START = """INSERT INTO preparations (job_id, kind, version, based_on, feedback, 
     automatic, pilot_id, lineup, status, created_on) VALUES (?, ?, (SELECT coalesce(max(version), 0) + 1 FROM
     preparations WHERE job_id = ? AND kind = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'writing', ?)"""
 VERSION = """SELECT p.id, p.job_id, p.kind, p.version, p.based_on, p.feedback, p.asked, p.sources, p.writer, p.council,
-    p.waived, p.round, p.status, p.draft, j.status, j.not_interested, b.draft, b.version, t.rounds, t.turns, t.planted,
-    p.planted FROM preparations p JOIN jobs j ON j.id = p.job_id LEFT JOIN preparations b ON b.id = p.based_on
-    LEFT JOIN pilots t ON t.id = p.pilot_id WHERE p.id = ?"""
+    p.waived, p.round, p.status, p.draft, j.status AS job_status,
+    j.not_interested, b.draft AS base, b.version AS base_version, t.rounds AS pilot_rounds, t.turns AS pilot_turns,
+    t.planted AS claims, p.planted FROM preparations p JOIN jobs j ON j.id = p.job_id
+    LEFT JOIN preparations b ON b.id = p.based_on LEFT JOIN pilots t ON t.id = p.pilot_id WHERE p.id = ?"""
 STEPS = "SELECT round, member, turn, status, answer, sent_on FROM steps WHERE preparation_id = ?"
 ROUND = "UPDATE preparations SET round = ? WHERE id = ?"
 DRAFT = "UPDATE preparations SET draft = ?, flags = ? WHERE id = ?"
@@ -76,8 +77,9 @@ def start(
     (kind answers): the Writer alone, refused (NoQuestions) when the form has nothing for it."""
     if kind == runs.ANSWERS:
         form_answers.questions(conn, job_id)
+    pilot_id, line_up, roles = pilot or (None, None, None)
     if pilot:  # a pilot's version: only its line-up's models, whatever Settings say
-        kind, roles = "pilot", pilot[2]
+        kind = "pilot"
         writer, council = json.dumps(roles["writer"]), {"members": {m: roles[m] for m in REVIEWERS}, "names": {}}
     else:
         letters = {*reviewers.LETTER_MEMBERS, *(added.id for added in config.ai.extra if added.letters)}
@@ -91,8 +93,8 @@ def start(
     with conn:
         return conn.execute(START, (
             job_id, kind, job_id, kind, base and base["id"], feedback or None, json.dumps(runs.current(conn, job_id)),
-            writer, json.dumps(council), json.dumps(sorted(waived)), mode, int(automatic), pilot and pilot[0],
-            pilot and pilot[1], now(),
+            writer, json.dumps(council), json.dumps(sorted(waived)), mode, int(automatic), pilot_id,
+            line_up, now(),
         )).lastrowid  # fmt: skip
 
 
@@ -154,7 +156,7 @@ def _next(conn: sqlcipher3.Connection, config: Config, version: dict, waiting: b
             _answered(conn, version, found["draft"])
         else:
             end(conn, preparation, "done", None)
-            _build(conn, config, preparation)
+            _build(conn, config, version)
         return []
     answers, before = None, None
     rounds, turns = version["pilot_rounds"] or config.council.rounds, version["pilot_turns"]
@@ -174,7 +176,7 @@ def _next(conn: sqlcipher3.Connection, config: Config, version: dict, waiting: b
     late = [asked for asked in json.loads(version["asked"]) if not given or asked["on"] > written[2]]
     if all(answer and answer["verdict"] == "approve" for answer in answers.values()) and not late:
         end(conn, preparation, "done", None, agreed=True)
-        _build(conn, config, preparation)
+        _build(conn, config, version)
         return []
     if number < rounds or (late and number < MOST_ROUNDS):
         with conn:
@@ -325,7 +327,7 @@ def _no_agreement(conn: sqlcipher3.Connection, config: Config, version: dict, dr
         wording = "original" if objected else None
     end(conn, version["id"], "done", None, agreed=False, wording=wording,
         draft=draft | {"objected": objected, "no_truth": truth is None})  # fmt: skip
-    _build(conn, config, version["id"])
+    _build(conn, config, version)
 
 
 def _keep(conn: sqlcipher3.Connection, config: Config, version: dict, found: dict) -> None:
@@ -338,7 +340,7 @@ def _keep(conn: sqlcipher3.Connection, config: Config, version: dict, found: dic
         conn.execute(DRAFT, (draft, json.dumps(found["flags"]), version["id"]))
     version["draft"] = draft
     if version["kind"] not in (runs.LETTER, runs.ANSWERS):  # a letter has no page limit, answers no PDF
-        _build(conn, config, version["id"], in_progress=True)
+        _build(conn, config, version, in_progress=True)
 
 
 def _answered(conn: sqlcipher3.Connection, version: dict, draft: dict) -> None:
@@ -370,10 +372,11 @@ def _plant(conn: sqlcipher3.Connection, version: dict, found: dict) -> dict:
     return found
 
 
-def _build(conn: sqlcipher3.Connection, config: Config, preparation: int, in_progress: bool = False) -> None:
+def _build(conn: sqlcipher3.Connection, config: Config, version: dict, in_progress: bool = False) -> None:
     """The version's PDF; `in_progress`, a Writer draft's, under its own name, so a failed final build can never
     leave it where the finished PDF is shown."""
-    if conn.execute("SELECT kind FROM preparations WHERE id = ?", (preparation,)).fetchone()[0] == "pilot":
+    preparation = version["id"]
+    if version["kind"] == "pilot":
         return  # never a PDF of a pilot's version: it may hold a made-up claim
     try:
         target, source, note = runs.pdf_source(conn, config, preparation)
@@ -421,10 +424,7 @@ def _stopped(conn: sqlcipher3.Connection, config: Config, version: dict) -> str 
         return CLOSED
     if version["not_interested"] and "skipped" not in waived:
         return SKIPPED
-    try:
-        resume = read_resume(config.data_dir).fingerprint
-    except ResumeError:
-        resume = None
+    resume = fingerprint_or_none(config.data_dir)
     sources = [found["source"] for found in json.loads(version["sources"])]
     current = runs.current(conn, version["job_id"])
     if runs.outdated(version, current) or writer_sources.unconfirmed(writer_sources.offered(conn, resume), sources):
@@ -433,10 +433,8 @@ def _stopped(conn: sqlcipher3.Connection, config: Config, version: dict) -> str 
 
 
 def _version(conn: sqlcipher3.Connection, preparation: int) -> dict:
-    names = ("id", "job_id", "kind", "version", "based_on", "feedback", "asked", "sources", "writer", "council",
-             "waived", "round", "status", "draft", "job_status", "not_interested", "base", "base_version",
-             "pilot_rounds", "pilot_turns", "claims", "planted")  # fmt: skip
-    return dict(zip(names, conn.execute(VERSION, (preparation,)).fetchone(), strict=True))
+    cursor = conn.execute(VERSION, (preparation,))
+    return as_dict(cursor, cursor.fetchone())
 
 
 def end(

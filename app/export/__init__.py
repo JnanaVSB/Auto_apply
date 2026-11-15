@@ -244,11 +244,9 @@ class _Run:
         else:
             relative = row[0]
         gone = folder.missing(self.root / relative)
-        try:
-            where = folder.enter(self.root, relative)
-        except folder.Refused as refusal:
+        where = self._enter(relative, _name(job))
+        if where is None:
             self.again = True
-            self._problem(_name(job), str(refusal))
             return None, False
         if row is None:
             self.result.folders += 1
@@ -317,13 +315,13 @@ class _Run:
             return
         try:
             paper = make()
-            source = paper and latex.report(*paper)
+            if paper is None:
+                if absent:
+                    self._problem(name, f"{file}: {absent}")
+                return
+            source = latex.report(*paper)
         except DAMAGED as error:
             self._damaged(name, file, error)
-            return
-        if paper is None:
-            if absent:
-                self._problem(name, f"{file}: {absent}")
             return
         work = self.data_dir / "documents" / "export" / "paper.pdf"
         try:
@@ -370,13 +368,20 @@ class _Run:
             if job_id not in seen and not folder.missing(self.root / relative / folder.HISTORY):
                 self._safely(self._refresh_one, job_id, relative, name=f"Application {job_id}", file=folder.HISTORY)
 
+    def _enter(self, relative: str, name: str) -> Path | None:
+        """The folder to write into, or None after saying why it was refused."""
+        try:
+            return folder.enter(self.root, relative)
+        except folder.Refused as refusal:
+            self._problem(name, str(refusal))
+            return None
+
     def _refresh_one(self, job_id: int, relative: str) -> None:
         name = _name(self._job(job_id))
         try:
-            self._history(folder.enter(self.root, relative), job_id, self._read_record(job_id)[0], name)
-            self.failed = 0
-        except folder.Refused as refusal:
-            self._problem(name, str(refusal))
+            if where := self._enter(relative, name):
+                self._history(where, job_id, self._read_record(job_id)[0], name)
+                self.failed = 0
         except ODD_ITEM as error:
             self._odd_item(name, error)
 
