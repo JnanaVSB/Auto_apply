@@ -101,8 +101,8 @@ class Logins:
             session.last_seen = self.clock()
         return session
 
-    def live(self, idle: int = PLUGIN_ACTIVE_SECONDS) -> bool:
-        """Whether the dashboard was used in the last `idle` seconds, a few minutes unless said. It only looks, so the
+    def live(self, idle: int) -> bool:
+        """Whether the dashboard was used in the last `idle` seconds. It only looks, so the
         plugin can never keep a login alive, and the dashboard's own 30-minute session is untouched."""
         # a copy: a login can land from its thread
         return any(not self._ended(session, idle) for session in list(self.sessions.values()))

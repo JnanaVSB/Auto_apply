@@ -65,19 +65,19 @@ def test_the_plugin_sees_a_login_only_while_the_dashboard_was_used_in_the_last_5
     log_in(client)
     logins = client.app.state.logins
     clock.now += security.PLUGIN_ACTIVE_SECONDS - 1
-    assert logins.live()
+    assert logins.live(security.PLUGIN_ACTIVE_SECONDS)
     clock.now += 2
-    assert not logins.live()
+    assert not logins.live(security.PLUGIN_ACTIVE_SECONDS)
     # the dashboard's own 30-minute session is untouched: a request at 6 minutes idle still works, and wakes the plugin
     assert client.get("/", follow_redirects=False).status_code == 200
-    assert logins.live()
+    assert logins.live(security.PLUGIN_ACTIVE_SECONDS)
 
 
 def test_the_plugin_can_be_asked_about_the_dashboard_s_own_30_minutes(client, clock):
     log_in(client)
     logins = client.app.state.logins
     clock.now += security.IDLE_SECONDS - 1
-    assert logins.live(security.IDLE_SECONDS) and not logins.live()
+    assert logins.live(security.IDLE_SECONDS) and not logins.live(security.PLUGIN_ACTIVE_SECONDS)
     clock.now += 2
     assert not logins.live(security.IDLE_SECONDS)
 

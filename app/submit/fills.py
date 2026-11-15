@@ -133,10 +133,15 @@ def why_not(conn: sqlcipher3.Connection, job: dict, found: preview.Preview | Non
     return None
 
 
+def toolbar_started(conn: sqlcipher3.Connection) -> int:
+    """How many fills the toolbar started today."""
+    moment = now()
+    return conn.execute(TOOLBAR_COUNTED, (_midnight(moment), moment)).fetchone()[0]
+
+
 def toolbar_heavy(conn: sqlcipher3.Connection, cap: int) -> bool:
     """Whether the toolbar started half of today's limit or more: the key of its browser may not be only yours."""
-    moment = now()
-    return 2 * conn.execute(TOOLBAR_COUNTED, (_midnight(moment), moment)).fetchone()[0] >= cap
+    return 2 * toolbar_started(conn) >= cap
 
 
 def why_not_read(conn: sqlcipher3.Connection, job: dict) -> str | None:
@@ -166,10 +171,9 @@ class Ticket:
     taken: bool = False
     answered: bool = False  # the browser has had its answer: it gets one, so a reload can't fill again
     changes: list[dict] = field(default_factory=list)  # all the compare said, uncut, so a report's count stays true
-    drawn: frozenset[str] = (
-        frozenset()
-    )  # every key the form has shown so far, so a late question is told from a seen one
-    more: int = 0  # how many times the browser asked again
+    # every key the form has shown so far, so a late question is told from a seen one
+    drawn: frozenset[str] = frozenset()
+    asked_again: int = 0  # how many times the browser asked again for questions that appeared late
     unsent: list[dict] = field(default_factory=list)  # the answers of yours the compare kept out, each with its reason
     questions: dict[str, str] = field(default_factory=dict)  # each key in the pack, with the app's own saved label
     reported: bool = False  # the browser has said how it went: it says so once
@@ -304,7 +308,7 @@ class Tickets:
         """The lines for questions that appeared after the first answer: only keys the form hadn't shown yet, never a
         file, never one twice, and only MAX_MORE times. The trail is saved before they go out. BadForm if the list can't
         be read."""
-        ticket.more += 1
+        ticket.asked_again += 1
         if len(items) > MAX_FIELDS:
             return []
         try:
@@ -313,25 +317,22 @@ class Tickets:
             raise BadForm from None
         late = {drawn.key for drawn in fields} - ticket.drawn
         ticket.drawn |= late
-        found = preview.preview(conn, data_dir, ticket.job)
-        if not late or found is None:
+        if not late or (found := preview.preview(conn, data_dir, ticket.job)) is None:
             return []
         passed, changes = compare.compare(found.lines, fields, SITES[ticket.site].DRAWN)
         fresh = [(line, drawn) for line, drawn in passed if drawn.key in late and line.field.kind != "file"]
         answers, unsent = compare.pack(fresh, {})
         asked = {line.field.label for line, _ in fresh}
-        gone = [
-            change for change in ticket.changes if not (change["question"] in asked and change["what"] == compare.GONE)
-        ]
-        updated = [*gone, *(change for change in changes if change["question"] in asked), *unsent]
+        now_seen = [change for change in changes if change["question"] in asked]
+
+        def kept(older: list[dict]) -> list[dict]:  # without the "didn't see this" notes of the questions now answered
+            return [change for change in older if not (change["question"] in asked and change["what"] == compare.GONE)]
+
+        updated = [*kept(ticket.changes), *now_seen, *unsent]
         with conn:
             conn.execute(MORE, (_json(compare.at_most(updated)), ticket.fill))
         ticket.changes = updated
-        ticket.unsent = [
-            *(c for c in ticket.unsent if not (c["question"] in asked and c["what"] == compare.GONE)),
-            *(c for c in compare.not_sent(found.lines, changes) if c["question"] in asked),
-            *unsent,
-        ]
+        ticket.unsent = [*kept(ticket.unsent), *compare.not_sent(found.lines, now_seen), *unsent]
         labels = {line.field.key: line.field.label for line, _ in fresh}
         ticket.questions |= {answer["key"]: labels[answer["key"]] for answer in answers}
         return answers

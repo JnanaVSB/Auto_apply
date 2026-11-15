@@ -199,8 +199,7 @@ def add_routes(app: FastAPI, data_dir: Path) -> None:
             raise HTTPException(400, BAD_REQUEST) from None
         if answers is None:
             return JSONResponse(STOP)
-        unsent = {"count": len(ticket.unsent), "shown": compare.at_most(ticket.unsent)}
-        return JSONResponse({"go": True, "pack": answers, "unsent": unsent})
+        return JSONResponse({"go": True, "pack": answers, "unsent": compare.counted(ticket.unsent)})
 
     @app.post(PREFIX + "more")
     async def more(request: Request) -> Response:
@@ -215,7 +214,7 @@ def add_routes(app: FastAPI, data_dir: Path) -> None:
             or ticket.mode != "fill"
             or not ticket.answered
             or ticket.reported
-            or ticket.more >= fills.MAX_MORE
+            or ticket.asked_again >= fills.MAX_MORE
             or tickets.closed_by_record(conn, ticket)
         ):
             raise HTTPException(404, NO_TICKET)
@@ -226,8 +225,7 @@ def add_routes(app: FastAPI, data_dir: Path) -> None:
             pack = tickets.more(conn, data_dir, ticket, items)
         except fills.BadForm:
             raise HTTPException(400, BAD_REQUEST) from None
-        unsent = {"count": len(ticket.unsent), "shown": compare.at_most(ticket.unsent)}
-        return JSONResponse({"go": True, "pack": pack, "unsent": unsent})
+        return JSONResponse({"go": True, "pack": pack, "unsent": compare.counted(ticket.unsent)})
 
     @app.post(PREFIX + "report")
     async def report(request: Request) -> Response:
@@ -260,7 +258,7 @@ def add_routes(app: FastAPI, data_dir: Path) -> None:
         elif not ticket.reported:
             said = tickets.report(conn, ticket, stop, list(values), left)  # only the keys: an answer goes no further
             if said:  # what the plugin left for you, in the app's own words; nothing to say, nothing sent
-                return JSONResponse({"ok": True, "left": {"count": len(said), "shown": compare.at_most(said)}})
+                return JSONResponse({"ok": True, "left": compare.counted(said)})
         return JSONResponse({"ok": True})
 
     @app.post(PREFIX + "file")

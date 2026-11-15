@@ -626,34 +626,34 @@ def session(started, last_seen):
 
 
 def test_nobody_logged_in_is_not_live(clock):
-    assert not security.Logins(clock).live()
+    assert not security.Logins(clock).live(security.PLUGIN_ACTIVE_SECONDS)
 
 
 def test_live_finds_a_login_and_marks_nothing(clock):
     logins = security.Logins(clock, {"one": session(clock.now, clock.now)})
     clock.now += security.PLUGIN_ACTIVE_SECONDS
-    assert logins.live()
+    assert logins.live(security.PLUGIN_ACTIVE_SECONDS)
     assert logins.sessions["one"].last_seen == clock.now - security.PLUGIN_ACTIVE_SECONDS  # the plugin keeps none alive
 
 
 def test_live_applies_the_idle_limit_and_deletes_nothing(clock):
     logins = security.Logins(clock, {"one": session(clock.now, clock.now)})
     clock.now += security.IDLE_SECONDS + 1
-    assert not logins.live()
+    assert not logins.live(security.PLUGIN_ACTIVE_SECONDS)
     assert "one" in logins.sessions
     assert logins.session("one") is None and "one" not in logins.sessions  # the usual check still forgets it
 
 
 def test_live_applies_the_twelve_hour_limit_though_in_use(clock):
     logins = security.Logins(clock, {"one": session(clock.now - security.MAX_SESSION_SECONDS - 1, clock.now)})
-    assert not logins.live()
+    assert not logins.live(security.PLUGIN_ACTIVE_SECONDS)
     assert "one" in logins.sessions
 
 
 def test_one_live_login_among_ended_ones_is_enough(clock):
     logins = security.Logins(clock, {"old": session(0.0, 0.0), "new": session(clock.now, clock.now)})
     clock.now += security.PLUGIN_ACTIVE_SECONDS
-    assert logins.live()
+    assert logins.live(security.PLUGIN_ACTIVE_SECONDS)
 
 
 # What a report keeps

@@ -15,6 +15,7 @@ The rules, in order, for each field:
 8. The last rule: a required question is yours to decide, an optional one is left empty."""
 
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -229,21 +230,21 @@ def label_slot(field: Field) -> str | None:
 
 def _named_slot(text: str) -> str | None:
     words = clean(text)
-    named = [slot for slot, pattern in UPLOAD_WORDS.items() if pattern.search(words)]
-    return named[0] if len(named) == 1 and not NOT_THIS_ONE.search(words) else None
-
-
-def _two_boxes(slot: str | None) -> str:
-    return TWO_BOXES.format((slot or "").replace("_", " "))
+    named = {slot for slot, pattern in UPLOAD_WORDS.items() if pattern.search(words)}
+    return named.pop() if len(named) == 1 and not NOT_THIS_ONE.search(words) else None
 
 
 def _one_box(lines: tuple[Line, ...]) -> tuple[Line, ...]:
     """A document with more than one box that could take it goes to none of them."""
-    kept = [line.field.kind == "file" and line.source != MINE and line.status in ("fill", "empty") for line in lines]
-    slots = [slot_of(line.field) if kept_one else None for line, kept_one in zip(lines, kept, strict=True)]
-    twice = {slot for slot in slots if slot and slots.count(slot) > 1}
+    slots = [
+        slot_of(line.field) if line.field.kind == "file" and line.source != MINE and line.status in ("fill", "empty")
+        else None
+        for line in lines
+    ]  # fmt: skip
+    twice = {slot for slot, count in Counter(slots).items() if slot and count > 1}
     return tuple(
-        replace(line, status="decide", decision="choose_file", value="", source="", note=_two_boxes(slot))
+        replace(line, status="decide", decision="choose_file", value="", source="",
+                note=TWO_BOXES.format(slot.replace("_", " ")))
         if slot in twice else line
         for line, slot in zip(lines, slots, strict=True)
     )  # fmt: skip
