@@ -23,7 +23,7 @@
   {% for name, words, count, week, badge in [
     ("briefcase", "Open jobs", open, open_week, "found this week"),
     ("send", "Ready to review", ready, ready_week, "written this week"),
-    ("check", "Applied", applied, applied_week, "this week"),
+    ("check", "Active", active, applied_week, "applied this week"),
     ("mail", "Replies", replies, replies_week, "this week")] %}
   <li class="panel stat"><p class="stat-label">{{ icon(name) }}{{ words }}</p>
     <p class="stat-figure"><span class="stat-value" data-n="{{ count }}">{{ num(count) }}</span>{% if week %}<span class="mark ok">+{{ num(week) }} {{ badge }}</span>{% endif %}</p></li>

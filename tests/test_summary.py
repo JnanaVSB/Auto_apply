@@ -107,7 +107,29 @@ def test_the_pipeline_counts_each_stage_reached_by_jobs_found_in_30_days(conn):
     pipeline = [counts[name] for name in ("collected", "p_scored", "p_written", "p_ready", "p_applied", "p_replied",
                                           "p_rejected")]  # fmt: skip
     assert pipeline == [5, 2, 4, 1, 3, 1, 1]
-    assert (counts["applied"], counts["replies"], counts["replies_week"]) == (3, 1, 1)
+    assert (counts["active"], counts["replies"], counts["replies_week"]) == (2, 1, 1)  # the rejected one is not active
+
+
+def test_the_headline_counts_active_applications_only_but_sent_ones_all_count(conn):
+    with conn:
+        for stage in ("applied", "assessment", "interview", "offer", "rejected"):
+            job = add_job(conn, stage, **found(TODAY))
+            conn.execute(CHANGED, (job, stage, "1" if stage == "interview" else None, str(TODAY), utc(TODAY, 8)))
+    counts = gather(conn)
+    assert (counts["active"], counts["applied_week"], counts["p_applied"]) == (4, 5, 5)  # rejected was still sent
+    assert counts["charts"][7]["sent"] == 5
+    steps = [count for _, count, _ in counts["pipeline"]]
+    assert steps[4:] == [5, 3, 1]  # Applied, Replied (assessment, interview, offer) and Rejected
+
+
+@pytest.mark.parametrize(("stage", "active"), [("applied", 1), ("assessment", 1), ("interview", 1), ("offer", 1),
+                                              ("rejected", 0), ("ready", 0)])  # fmt: skip
+def test_each_active_stage_counts_once_and_the_others_not(conn, stage, active):
+    with conn:
+        job = add_job(conn, "One")
+        on = None if stage == "ready" else str(TODAY)
+        conn.execute(CHANGED, (job, stage, "1" if stage == "interview" else None, on, utc(TODAY, 8)))
+    assert gather(conn)["active"] == active
 
 
 def test_waiting_leaves_out_failed_scores_and_quick_check_turn_downs(conn):
@@ -151,7 +173,7 @@ def test_badges_and_sent_count_this_week_from_today_and_the_6_days_before(conn):
             job = add_job(conn, "Applied")
             conn.execute(CHANGED, (job, "offer", None, str(applied), moved))
     counts = gather(conn)
-    assert (counts["applied"], counts["applied_week"], counts["replies"], counts["replies_week"]) == (2, 1, 2, 1)
+    assert (counts["active"], counts["applied_week"], counts["replies"], counts["replies_week"]) == (2, 1, 2, 1)
     assert (counts["charts"][7]["sent"], counts["charts"][30]["sent"]) == (1, 2)
     assert [row[3] for row in counts["moved"]] == ["Offer"]
 
@@ -231,6 +253,17 @@ def test_each_counted_figure_names_the_number_it_shows(client, conn):
     assert ("1000", "1,000") in counted and len(counted) == text.count("data-n=")
     assert all(int(shown.replace(",", "")) == int(n) for n, shown in counted)
     assert ">–<" in text and not re.search(r'data-n="[^"]*">–', text)
+
+
+def test_the_headline_is_labelled_active_and_its_badge_says_what_it_counts(client, conn):
+    log_in(client)
+    with conn:
+        for stage, day in (("applied", date.today()), ("rejected", date.today())):
+            job = add_job(conn, stage)
+            conn.execute(CHANGED, (job, stage, None, str(day), utc(day, 8)))
+    text = client.get("/summary").text
+    assert "Active</p>" in text and "Applied</p>" not in text
+    assert "+2 applied this week" in text  # sent this week, the rejected one too
 
 
 def test_aa_opens_summary_and_the_phone_menu_starts_with_it(client):

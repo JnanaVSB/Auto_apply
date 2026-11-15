@@ -16,6 +16,7 @@ from app.web import queries
 DAYS = 91  # the longest chart: 13 columns of 7 days ending today
 PERIODS = {7: (7, 1), 30: (30, 1), 90: (DAYS, 7)}  # the chart's switch: days shown, and days per column
 REPLIES = "'assessment', 'interview', 'offer'"  # the stages a reply moves a card to
+ACTIVE = f"'applied', {REPLIES}"  # the stages of an application still going: sent, not turned down
 REPLY_LABELS = {**STAGES, "rejected": "Not moving on"}
 # Each job's newest finished resume version (r), as the Tracker counts it
 WRITTEN = """LEFT JOIN (SELECT job_id, max(coalesce(finished_on, created_on)) AS done_on FROM preparations
@@ -34,7 +35,7 @@ COUNTS = (
     count(CASE WHEN {REVIEW} THEN 1 END),
     count(CASE WHEN {REVIEW} AND r.done_on >= d.week_at THEN 1 END),
     count(CASE WHEN {READY} AND r.done_on IS NULL THEN 1 END),
-    count(t.applied_on), count(CASE WHEN t.applied_on >= d.week THEN 1 END),
+    count(CASE WHEN t.stage IN ({ACTIVE}) THEN 1 END), count(CASE WHEN t.applied_on >= d.week THEN 1 END),
     count(CASE WHEN t.stage IN ({REPLIES}) THEN 1 END),
     count(CASE WHEN t.stage IN ({REPLIES}) AND t.changed_on >= d.week_at THEN 1 END),
     count(CASE WHEN {SCORED} THEN 1 END), count(CASE WHEN {SCORED} AND s.score >= chosen.threshold THEN 1 END),
@@ -52,7 +53,7 @@ COUNTS = (
     LEFT JOIN tracker t ON t.job_id = jobs.id {WRITTEN}"""
 )
 NAMES = (
-    "open", "open_week", "ready", "ready_week", "unwritten", "applied", "applied_week", "replies", "replies_week",
+    "open", "open_week", "ready", "ready_week", "unwritten", "active", "applied_week", "replies", "replies_week",
     "scored", "passed", "scored_today", "passed_today", "waiting", "failed",
     "collected", "p_scored", "p_written", "p_ready", "p_applied", "p_replied", "p_rejected",
 )  # fmt: skip
