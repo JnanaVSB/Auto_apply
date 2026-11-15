@@ -194,6 +194,27 @@ def test_a_made_up_claim_is_caught_only_by_a_truth_checker_must_in_round_1(conn,
     assert pilot.summary(conn, number, "laptop")["kept"] == 0  # only the Writer's reply still names it
 
 
+def test_the_pilot_counts_the_objections_that_were_copied_and_the_ones_renumbered(conn, data_dir, jobs):
+    number = pilot.create(conn, config(data_dir), jobs[:1], seed=1)
+    version = flow.start(conn, config(data_dir), jobs[0], pilot=(number, "laptop", LAPTOP))
+    answer = json.loads(review({"where": "E2", "quote": QUOTE})) | {
+        "renumbered": [{"wrote": "HM-1", "now": "TC-1"}],
+        "copied": [{"of": "HM-1", "severity": "must"}] * 2,
+    }
+    with conn:
+        conn.execute(
+            "UPDATE preparations SET status = 'done', round = 1, draft = '{}', finished_on = created_on WHERE id = ?",
+            (version,),
+        )
+        conn.execute(
+            "INSERT INTO steps (preparation_id, round, member, service, model, status, answer, day, sent_on) "
+            "VALUES (?, 1, 'truth', 'ollama', 'm', 'done', ?, 'd', 'now')",
+            (version, json.dumps(answer)),
+        )
+    found = pilot.summary(conn, number, "laptop")
+    assert (found["copied"], found["renumbered"]) == (2, 1)
+
+
 def test_a_pilot_running_on_a_job_leaves_your_own_versions_alone(conn, data_dir, jobs):
     number = pilot.create(conn, config(data_dir), jobs[:1], seed=1)
     flow.start(conn, config(data_dir), jobs[0], pilot=(number, "laptop", LAPTOP))

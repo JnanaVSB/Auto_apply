@@ -24,7 +24,8 @@
     ("Tokens per job", "tokens"), ("Dollars per job", "cost"), ("Made-up claims caught (round 1)", "caught"),
     ("Made-up claims still in the final wording", "kept"), ("Objections you marked useful", "useful"),
     ("Objections you marked not useful", "not_useful"), ("Writer's missed replies", "missed"),
-    ("of which must", "missed_must"), ("Renumbered objections", "renumbered")] %}
+    ("of which must", "missed_must"), ("Renumbered objections", "renumbered"),
+    ("Copied objections (now agree votes)", "copied")] %}
   {% for label, key in rows %}<tr><td>{{ label }}</td>{% for lineup in names %}{% set found = summaries[lineup] %}
     <td>{% if not found.jobs %}-{% elif key in ("rounds", "minutes") %}{{ "%.1f" | format(found[key]) }}{% elif key == "cost" %}${{ "%.3f" | format(found[key]) }}{% elif key == "caught" %}{{ found.caught }} of {{ found.planted }}{% else %}{{ found[key] }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
   <tr><td></td>{% for lineup in names %}<td>{% if not summaries[lineup].jobs %}

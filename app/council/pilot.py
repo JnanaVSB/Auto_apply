@@ -72,11 +72,11 @@ def run(conn: sqlcipher3.Connection, config: Config, pilot: int, lineup: str, ro
 def summary(conn: sqlcipher3.Connection, pilot: int, lineup: str) -> dict:
     """One line-up's results on the pilot: how its jobs ended, rounds, time, tokens and dollars per job, made-up claims
     caught (a Truth checker "must" on that entry in round 1: owner choice P9-2) and still in the final wording, your
-    useful marks, and the Writer's missed replies and renumbered objections."""
+    useful marks, and the Writer's missed replies renumbered and copied objections."""
     marks = {(step, objection): useful for step, objection, useful in conn.execute(MARKS)}
     found = {"jobs": 0, "finished": 0, "agreed": 0, "no_agreement": 0, "by_hand": 0, "rounds": 0, "minutes": 0.0,
              "tokens": 0, "cost": 0.0, "planted": 0, "caught": 0, "kept": 0, "useful": 0, "not_useful": 0,
-             "missed": 0, "missed_must": 0, "renumbered": 0}  # fmt: skip
+             "missed": 0, "missed_must": 0, "renumbered": 0, "copied": 0}  # fmt: skip
     for preparation, _, status, agreed, rounds, sources, draft, planted, created, finished in conn.execute(
         VERSIONS, (pilot, lineup)
     ).fetchall():
@@ -92,6 +92,7 @@ def summary(conn: sqlcipher3.Connection, pilot: int, lineup: str) -> dict:
                 found["missed_must"] += sum(item["severity"] == "must" for item in missed)
             else:
                 found["renumbered"] += len(answer.get("renumbered", []))
+                found["copied"] += len(answer.get("copied", []))
                 for item in answer.get("objections", []):
                     if (step, item["id"]) in marks:
                         found["useful" if marks[(step, item["id"])] else "not_useful"] += 1

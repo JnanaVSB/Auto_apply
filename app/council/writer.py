@@ -260,14 +260,10 @@ def checked(text: str, entries: list[Entry], shield: Shield, objections: dict[st
     _no_twins([entry for entry, _, _ in chosen.values()])
     twins = {_twin(entry) for entry, _, _ in chosen.values()}
     for entry in entries:  # education and the summary the Writer left out, unless the same one is already there
-        if entry.tile.kind in ALWAYS and entry.label not in chosen and _twin(entry) not in twins:
-            twins.add(_twin(entry))
+        if entry.tile.kind in ALWAYS and entry.label not in chosen and (key := _twin(entry)) not in twins:
+            twins.add(key)
             seen = _as_seen(entry, shield)
-            chosen[entry.label] = (
-                seen,
-                [{"text": text, "from": [number]} for number, text in enumerate(seen.tile.bullets)],
-                [],
-            )
+            chosen[entry.label] = (seen, _as_written(seen.tile), [])
     picked = [chosen[entry.label] for entry in entries if entry.label in chosen]  # your resume's order
     draft = [
         {"source": entry.source, "tile_id": entry.tile.tile_id, "bullets": bullets, "skills": skills}
@@ -320,7 +316,7 @@ def _bullets(entry: Entry, bullets: object) -> list[dict]:
     if tile.kind == "skills" or kept_as_written(tile):
         if bullets and tile.kind == "skills":  # tested first: kept_as_written() is true for skills groups too
             raise BadAnswer(f"{label} is a skills group: send no bullets for it")
-        return [{"text": bullet, "from": [number]} for number, bullet in enumerate(tile.bullets)]
+        return _as_written(tile)
     if not bullets:
         raise BadAnswer(f"{label} needs at least one bullet (or leave the entry out)")
     if len(bullets) > MAX_BULLETS:
@@ -351,6 +347,11 @@ def _bullets(entry: Entry, bullets: object) -> list[dict]:
             raise BadAnswer(f"{where} uses a placeholder that its original bullets don't have")
         found.append({"text": text, "from": cited})
     return found
+
+
+def _as_written(tile: Tile) -> list[dict]:
+    """A tile's own bullets, each based on itself."""
+    return [{"text": bullet, "from": [number]} for number, bullet in enumerate(tile.bullets)]
 
 
 def _skills(entry: Entry, skills: object) -> list[str]:

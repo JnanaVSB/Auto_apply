@@ -19,7 +19,7 @@ from app.documents.privacy import PrivacyStop, Shield
 from app.resume import CONTROL
 
 SKILLS = PROJECT_DIR / "skills"
-MEMBERS = {  # the five permanent reviewers: their name and their objections' prefix
+PERMANENT = {  # the five permanent reviewers: their name and their objections' prefix
     "truth": ("Truth checker", "TC"), "hiring": ("Hiring manager", "HM"), "editor": ("Writing editor", "WE"),
     "ats": ("ATS screener", "AT"), "domain": ("Domain expert", "DE"),
 }  # fmt: skip
@@ -110,11 +110,11 @@ class Places(NamedTuple):
 
 def name(member: str, added: dict[str, str]) -> str:
     """A member's name as pages and the council show it; `added`: the names of the members you added, by id."""
-    return MEMBERS[member][0] if member in MEMBERS else added[member]
+    return PERMANENT[member][0] if member in PERMANENT else added[member]
 
 
 def prefix(member: str) -> str:
-    return MEMBERS[member][1] if member in MEMBERS else member.upper()
+    return PERMANENT[member][1] if member in PERMANENT else member.upper()
 
 
 def instructions(member: str, data_dir: Path) -> str:
@@ -260,7 +260,7 @@ def _numbered(
     found, kept, slips, copied = [], set(), [], []
     last = max((int(number.rsplit("-", 1)[1]) for number in own), default=0)
     for count, item in enumerate(objections, 1):
-        if not isinstance(item, dict) or set(item) != {"id", *("where", "severity"), *FIELDS}:
+        if not isinstance(item, dict) or set(item) != {"id", "where", "severity", *FIELDS}:
             raise BadAnswer(f'objection {count} must have exactly the fields "id", "where", "severity", "problem", '
                             '"fix" and "quote"')  # fmt: skip
         number = item["id"]

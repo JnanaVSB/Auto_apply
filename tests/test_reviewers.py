@@ -25,7 +25,7 @@ DRAFT = {
     "notes": "",
 }  # fmt: skip
 LETTER = {"paragraphs": ["I want to join Acme.", "I trained a robot arm with PPO.", "Thank you."]}
-NAMES = {member: reviewers.MEMBERS[member][0] for member in reviewers.MEMBERS} | {"x1": "Recruiter"}
+NAMES = {member: reviewers.PERMANENT[member][0] for member in reviewers.PERMANENT} | {"x1": "Recruiter"}
 QUOTE = "Trained a pretend robot arm with PPO, reaching 90% success."
 
 
@@ -230,7 +230,7 @@ def test_the_council_update_lists_every_member_with_the_votes_and_what_the_write
 
 
 def test_instructions_come_from_the_shipped_files_or_yours(tmp_path):
-    for member in reviewers.MEMBERS:
+    for member in reviewers.PERMANENT:
         assert len(reviewers.instructions(member, tmp_path)) > 200
     with pytest.raises(reviewers.NoInstructions, match="instructions for x1 are missing"):
         reviewers.instructions("x1", tmp_path)
@@ -243,7 +243,7 @@ def test_instructions_come_from_the_shipped_files_or_yours(tmp_path):
 
 
 def test_the_shipped_instructions_hold_no_personal_data():
-    for member in reviewers.MEMBERS:
+    for member in reviewers.PERMANENT:
         privacy.last_check(reviewers.instructions(member, reviewers.SKILLS))  # no address, phone or link
     assert "copy" in reviewers.instructions("truth", reviewers.SKILLS).lower()
     assert "--" in reviewers.instructions("editor", reviewers.SKILLS)  # long dashes are its to catch
