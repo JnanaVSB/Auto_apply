@@ -157,6 +157,11 @@ def test_the_drag_scripts_are_served_and_only_the_tracker_loads_them(client):
         assert not any(script in client.get(page).text for script in scripts)
 
 
+def test_a_page_restored_from_the_browsers_cache_is_asked_for_again(client):
+    script = client.get("/static/tracker.js").text
+    assert 'addEventListener("pageshow"' in script and "event.persisted" in script and "location.reload()" in script
+
+
 def test_the_local_sortable_file_is_the_recorded_release():
     """README: sortablejs@1.15.7, Sortable.min.js. Any change to the file, by accident or not, fails here."""
     content = (main.HERE / "static" / "sortable.min.js").read_bytes()

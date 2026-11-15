@@ -15,3 +15,9 @@ if (window.Sortable && matchMedia("(width >= 40rem)").matches) {
     });
   }
 }
+
+// Back (or forward) to this page can show it as a card was dropped on it, even when the move never went through:
+// a page restored from the browser's cache is asked for again, so the lanes are the server's.
+addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
+});
