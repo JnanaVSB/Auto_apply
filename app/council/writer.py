@@ -114,7 +114,8 @@ class Entry:
 
 class Checked(NamedTuple):
     draft: dict  # {"entries": [{"source", "tile_id", "bullets": [{"text", "from"}], "skills"}], "notes", "details",
-    # "responses": [{"objection", "action", "why"}], "missed": [{"objection", "severity"}]}
+    # "responses": [{"objection", "action", "why"}], "missed": [{"objection", "severity"}],
+    # "kept": [{"source", "tile_id"}] (keep-as-written entries whose bullets the Writer sent: dropped)}
     flags: list[dict]  # numbers not in the cited originals: {"source", "tile_id", "bullet", "numbers"}
 
 

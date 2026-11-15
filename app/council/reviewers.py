@@ -254,8 +254,9 @@ def _numbered(
     """Each objection checked; kept ones keep their number, new ones get the next: TC-1, TC-2, ... A number that is
     not the member's own (or its own twice) makes a new one too, and the slip is kept so you can see how often it
     happens (owner). A new one that copies another member's objection from the last turn is not listed: it is kept in
-    `copied` (to become an agree vote), unless it is a Truth checker's "must" whose quote passes. A Truth checker's
-    kept "must" whose new quote fails keeps the quote it had in the last turn, if that one passes for its place."""
+    `copied` (to become an agree vote), unless it is a Truth checker's "must", which always stays its own and must
+    quote your original. A Truth checker's kept "must" whose new quote fails keeps the quote it had in the last turn,
+    if that one passes for its place."""
     others = _others(member, previous)
     found, kept, slips, copied = [], set(), [], []
     last = max((int(number.rsplit("-", 1)[1]) for number in own), default=0)
@@ -270,11 +271,7 @@ def _numbered(
         texts = {field: _plain(item[field], f'objection {count}\'s "{field}"') for field in FIELDS}
         place = _place(item["where"], where, count)
         truth_must = member == "truth" and item["severity"] == "must"
-        if (
-            fresh
-            and (twin := _copy_of(texts, others))
-            and not (truth_must and _passes(texts["quote"], place, where, count))
-        ):
+        if fresh and not truth_must and (twin := _copy_of(texts, place, others)):  # a Truth "must" is never a copy
             copied.append({"of": twin, "severity": item["severity"]})
             continue
         if fresh:
@@ -350,13 +347,17 @@ def _alike(text: str) -> str:
     return " ".join(re.sub(r"[\W_]+", " ", text.lower()).split())
 
 
-def _copy_of(texts: dict[str, str], others: list[dict]) -> str | None:
-    """The number of another member's objection that this one copies: the same problem and fix once case, spaces and
-    punctuation are ignored, or both at least COPY_RATIO alike (difflib). None, if a text is empty."""
+def _copy_of(texts: dict[str, str], place: str, others: list[dict]) -> str | None:
+    """The number of another member's objection that this one copies: the same "where" and the same numbers in the
+    same order, and the same problem and fix once case, spaces and punctuation are ignored, or both at least
+    COPY_RATIO alike (difflib). None, if a text is empty."""
     mine = [_alike(texts["problem"]), _alike(texts["fix"])]
     if not all(mine):
         return None
+    digits = re.findall(r"\d+", f"{texts['problem']} {texts['fix']}")
     for item in others:
+        if item["where"] != place or re.findall(r"\d+", f"{item['problem']} {item['fix']}") != digits:
+            continue
         theirs = [_alike(item["problem"]), _alike(item["fix"])]
         if mine == theirs or all(_near(first, second) for first, second in zip(mine, theirs, strict=True)):
             return item["id"]

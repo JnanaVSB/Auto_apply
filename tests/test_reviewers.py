@@ -301,13 +301,21 @@ def test_a_truth_must_copy_with_a_passing_quote_stays_its_own_and_keeps_the_verd
     assert (found["verdict"], found["votes"], found["copied"]) == ("object", [], [])
 
 
-def test_a_truth_must_copy_with_a_failing_quote_is_converted_not_refused():
-    found = checked(review({"quote": "Not in your entries at all.", **VAGUE}), "truth", previous_turn())
-    assert (found["objections"], found["verdict"], found["votes"]) == ([], "approve", [
-        {"objection": "HM-1", "agree": True, "why": "copied"}])  # fmt: skip
-    assert found["copied"] == [{"of": "HM-1", "severity": "must"}]
-    with pytest.raises(BadAnswer, match="copied exactly"):  # not a copy: still refused for its quote
-        checked(review({"quote": "Not in your entries at all."}), "truth", previous_turn())
+def test_a_truth_must_copy_with_a_failing_quote_is_refused_not_converted():
+    with pytest.raises(BadAnswer, match="copied exactly"):
+        checked(review({"quote": "Not in your entries at all.", **VAGUE}), "truth", previous_turn())
+    should = checked(review({"severity": "should", "quote": "", **VAGUE}), "truth", previous_turn())
+    assert (should["objections"], should["copied"]) == ([], HM_1["copied"])  # only its "must" is never a copy
+
+
+def test_a_copy_names_the_same_place_and_the_same_numbers():
+    numbers = {"problem": "Says 95% where the original says 90%.", "fix": "Write 90%.", "quote": ""}
+    before = previous_turn() | {"hiring": checked(review(numbers), member="hiring")}
+    same = numbers | {"severity": "should", "problem": "Says 95%, where the original says 90%!"}
+    assert checked(review(same), "ats", before)["copied"] == [{"of": "HM-1", "severity": "should"}]
+    for other in (same | {"problem": "Says 97% where the original says 92%."}, same | {"where": "E3"},
+                  same | {"where": "E2"}, same | {"problem": "Says 90% where the original says 95%."}):  # fmt: skip
+        assert checked(review(other), "ats", before)["copied"] == []
 
 
 def test_a_copy_never_makes_a_second_vote():

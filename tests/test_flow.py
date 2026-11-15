@@ -211,6 +211,38 @@ def test_a_truth_checker_discussion_turn_without_a_valid_answer_keeps_its_own_re
     assert QUOTE.replace("%", r"\%") in built[-1][1] and "Trained a robot arm with PPO." not in built[-1][1]
 
 
+@pytest.mark.parametrize("number", ["", "TC-9", "tc-1"])
+def test_a_truth_checker_raising_its_objection_again_with_a_slipped_number_never_gets_it_agreed_away(
+    conn, data_dir, job, number
+):
+    config = settings(data_dir, rounds=1, turns=1)  # fmt: skip
+    version = flow.start(conn, config, job)
+    finish(conn, flow.advance(conn, config, version)[0], GOOD)
+    answer_all(conn, flow.advance(conn, config, version), {"truth": must(), "hiring": review({"quote": ""})})
+    calls = flow.advance(conn, config, version)  # the discussion turn: HM-1 says the same as TC-1
+    slipped = review({"id": number, "quote": QUOTE.replace("PPO", "ppo")})  # a slightly wrong quote
+    with pytest.raises(writer.BadAnswer, match="copied exactly"):
+        next(call for call in calls if call.member == "truth").check(slipped)
+    for call in calls:
+        finish(conn, call, None if call.member == "truth" else APPROVE)  # refused twice: no valid answer
+    assert flow.advance(conn, config, version) == []
+    assert one(conn, STATE) == ("done", 1, 0, "original", None)  # not agreed: TC-1 still stands
+    assert json.loads(one(conn, "SELECT draft FROM preparations")[0])["objected"] == [["profile", "exp-1"]]
+
+
+def test_a_kept_truth_objection_reuses_its_earlier_quote_and_still_ends_at_your_wording(conn, data_dir, job):
+    config = settings(data_dir, rounds=1, turns=1)
+    version = flow.start(conn, config, job)
+    finish(conn, flow.advance(conn, config, version)[0], GOOD)
+    answer_all(conn, flow.advance(conn, config, version), {"truth": must()})
+    kept = review({"id": "TC-1", "quote": QUOTE.replace("PPO", "ppo")})  # the quote slips, the number is kept
+    answer_all(conn, flow.advance(conn, config, version), {"truth": kept})
+    assert flow.advance(conn, config, version) == []
+    truth = one(conn, "SELECT answer FROM steps WHERE member = 'truth' AND turn = 1")[0]
+    assert json.loads(truth)["objections"][0]["quote"] == QUOTE  # the quote that passed in turn 0
+    assert one(conn, STATE) == ("done", 1, 0, "original", None)
+
+
 def test_a_whole_resume_objection_keeps_your_wording_everywhere(conn, data_dir, job):
     config = settings(data_dir, rounds=1, turns=0)
     version = flow.start(conn, config, job)
