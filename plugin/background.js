@@ -175,7 +175,9 @@ async function more(message, sender) {
   const latest = await recordOf(tabId);
   if (latest?.ticket !== record.ticket) return {};
   const { go, pack } = answer.body;
-  return answer.status === 200 && go && Array.isArray(pack) ? { pack } : {};
+  if (answer.status !== 200 || !go || !Array.isArray(pack)) return {};
+  await keep(tabId, { ...latest, unsent: notSent(answer.body.unsent) });
+  return { pack };
 }
 
 async function file(message, sender) {

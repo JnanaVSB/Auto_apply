@@ -73,6 +73,15 @@ def test_the_plugin_sees_a_login_only_while_the_dashboard_was_used_in_the_last_5
     assert logins.live()
 
 
+def test_the_plugin_can_be_asked_about_the_dashboard_s_own_30_minutes(client, clock):
+    log_in(client)
+    logins = client.app.state.logins
+    clock.now += security.IDLE_SECONDS - 1
+    assert logins.live(security.IDLE_SECONDS) and not logins.live()
+    clock.now += 2
+    assert not logins.live(security.IDLE_SECONDS)
+
+
 def test_a_session_ends_after_12_hours_even_when_in_use(client, clock):
     log_in(client)
     for _ in range(security.MAX_SESSION_SECONDS // 1200):  # a page every 20 minutes for 12 hours

@@ -6,17 +6,20 @@ compare can only remove lines. It holds no database, ticket or clock."""
 import unicodedata
 from collections import Counter
 from dataclasses import replace
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from app.questionnaire import loosely
-from app.submit import FIELD_KINDS, Choice, Drawn, Field, distinct, match
+from app.submit import FIELD_KINDS, Choice, Drawn, Field, distinct, lever, match
 
 MAX_KEY = 1_000  # characters
 MAX_CHANGES = 100
 MAX_SHOWN = 100  # characters of what only a page says
+SAME_WORDS = 0.85  # how alike, once loosened, a question's words must be where its key is only its place
 GONE, ADDED, UNCHECKED = "the plugin didn't see this on the form", "new on the form", "wasn't checked"
 FILE_UNCHECKED = "the app only checked that it's a file box"
 CHOICES_UNCHECKED = "its choices weren't checked"
+REWORDED = "the question's wording changed"
 SENT_NOTES = {FILE_UNCHECKED, CHOICES_UNCHECKED}
 ALIKE = "two choices look the same, so pick yours on the form"
 UNSENT = {  # why an answer of yours that passed still couldn't go, by the saved kind
@@ -24,11 +27,13 @@ UNSENT = {  # why an answer of yours that passed still couldn't go, by the saved
     "consent": "your answer isn't a tick, so nothing was set",
 }
 # Each check of a saved field against the drawn one with the same key, and what is said if it fails. The key is the
-# site's own name for the question, so the guessed words and required mark aren't here, nor are help, file types, the
-# form's part and choices' values: they aren't reliably drawn, and a value is the site's own code
+# site's own name for the question, so the guessed words and required mark aren't checked (but see _same_words), nor
+# are help, file types, the form's part and choices' values: they aren't reliably drawn, and a value is the site's own
+# code
 CHECKS = {
     "kind": (lambda saved, drawn: _same_kind(saved, drawn), "the kind of box changed"),
     "choices": (lambda saved, drawn: _choices(saved) == _choices(drawn), "its choices changed"),
+    "words": (lambda saved, drawn: _same_words(saved, drawn), REWORDED),
 }
 
 
@@ -143,6 +148,15 @@ def _same_kind(saved: Field, drawn: Field) -> bool:
     if saved.kind == "consent":
         return drawn.kind == "consent" or (drawn.kind == "multi" and len(drawn.choices) <= 1)
     return saved.kind == drawn.kind
+
+
+def _same_words(saved: Field, drawn: Field) -> bool:
+    """Always, unless the key is only the question's place in its card (Lever's), which a question added above it takes
+    over: then the words must match loosely, a required mark at the end aside."""
+    if not lever.CARD_INPUT.fullmatch(saved.key):
+        return True
+    said, shown = (loosely(found.label).rstrip(" *✱") for found in (saved, drawn))
+    return said == shown or SequenceMatcher(None, said, shown).ratio() >= SAME_WORDS
 
 
 def _choices(found: Field) -> Counter[str]:

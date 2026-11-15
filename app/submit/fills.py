@@ -327,7 +327,11 @@ class Tickets:
         with conn:
             conn.execute(MORE, (_json(compare.at_most(updated)), ticket.fill))
         ticket.changes = updated
-        ticket.unsent += [*(c for c in compare.not_sent(found.lines, changes) if c["question"] in asked), *unsent]
+        ticket.unsent = [
+            *(c for c in ticket.unsent if not (c["question"] in asked and c["what"] == compare.GONE)),
+            *(c for c in compare.not_sent(found.lines, changes) if c["question"] in asked),
+            *unsent,
+        ]
         labels = {line.field.key: line.field.label for line, _ in fresh}
         ticket.questions |= {answer["key"]: labels[answer["key"]] for answer in answers}
         return answers

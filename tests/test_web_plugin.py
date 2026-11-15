@@ -1114,6 +1114,7 @@ def test_a_key_with_no_login_gets_nothing_from_any_route(door, conn, limits, pat
     ready_job(conn)
     assert refused(call(door, path), 403, "not-logged-in")
     assert refused(send(door, "any-ticket", [NAME_BOX]), 403, "not-logged-in")
+    assert refused(send_more(door, "any-ticket", [NAME_BOX]), 403, "not-logged-in")
 
 
 def test_starting_and_answering_keep_no_login_alive(owner, door, conn, clock, data_dir, paired):
@@ -2207,6 +2208,7 @@ def test_a_crash_elsewhere_is_still_the_html_page(owner, monkeypatch):
 LATE_FIELD = Field("late_question", "Tell us about your visa", "text", False, "company")
 LATE_BOX = {"key": "late_question", "label": "Tell us about your visa", "kind": "text", "required": False}
 LATE_PACK = {"key": "late_question", "kind": "text", "value": "A made-up answer"}
+LATE_UNSENT = {"count": 1, "shown": [{"question": "Tell us about your visa", "what": compare.GONE}]}
 
 
 def send_more(door, ticket, fields, key=KEY, origin=PLUGIN):
@@ -2235,25 +2237,25 @@ def test_more_is_refused_before_the_first_answer_and_for_another_browser(door, c
 
 def test_more_answers_only_for_a_question_that_appeared_late_and_only_twice(door, conn, data_dir, paired):
     ticket = running(door, conn, data_dir, late_job(conn))
-    assert send(door, ticket, [NAME_BOX]).json()["pack"] == [NAME_PACK]
+    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": [NAME_PACK], "unsent": LATE_UNSENT}
     assert {"question": "Tell us about your visa", "what": compare.GONE} in changes(conn)
     answer = send_more(door, ticket, [NAME_BOX, LATE_BOX])
-    assert (answer.status_code, answer.json()) == (200, {"go": True, "pack": [LATE_PACK]})
+    assert (answer.status_code, answer.json()) == (200, {"go": True, "pack": [LATE_PACK], "unsent": NOTHING_UNSENT})
     assert {"question": "Tell us about your visa", "what": compare.GONE} not in changes(conn)
-    assert send_more(door, ticket, [NAME_BOX, LATE_BOX]).json() == {"go": True, "pack": []}  # never one twice
+    assert send_more(door, ticket, [NAME_BOX, LATE_BOX]).json() == {"go": True, "pack": [], "unsent": NOTHING_UNSENT}
     assert refused(send_more(door, ticket, [NAME_BOX, LATE_BOX]), 404, "no-ticket")  # only twice
 
 
 def test_more_never_asks_again_about_a_key_the_first_scan_saw(door, conn, data_dir, paired):
     ticket = running(door, conn, data_dir, late_job(conn))
     send(door, ticket, [NAME_BOX, LATE_BOX])
-    assert send_more(door, ticket, [NAME_BOX, LATE_BOX]).json() == {"go": True, "pack": []}
+    assert send_more(door, ticket, [NAME_BOX, LATE_BOX]).json() == {"go": True, "pack": [], "unsent": NOTHING_UNSENT}
 
 
 def test_more_with_too_many_or_unreadable_fields_gives_nothing(door, conn, data_dir, paired):
     ticket = running(door, conn, data_dir, late_job(conn))
     send(door, ticket, [NAME_BOX])
-    assert send_more(door, ticket, [None] * 501).json() == {"go": True, "pack": []}
+    assert send_more(door, ticket, [None] * 501).json() == {"go": True, "pack": [], "unsent": LATE_UNSENT}
     assert refused(send_more(door, ticket, [{"key": 1}]), 400, "bad-request")
 
 

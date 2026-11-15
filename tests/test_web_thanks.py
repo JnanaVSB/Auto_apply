@@ -10,6 +10,7 @@ from helpers import csrf, log_in, one
 from test_web_plugin import (
     BAD_KEYS,
     BAD_VALUES,
+    KNOWN,
     LEFT,
     OTHER_PLUGIN,
     SECOND_KEY,
@@ -34,6 +35,7 @@ from test_web_plugin import (
 )
 
 from app.submit import ashby, fill_words, fills, greenhouse, lever, record
+from app.web import security
 
 CARD = "INSERT INTO tracker VALUES (?, 'ready', NULL, NULL, 'then')"
 APPLIED = "INSERT INTO tracker VALUES (?, 'applied', NULL, '2026-10-17', 'then')"
@@ -72,6 +74,21 @@ def nothing_recorded(conn, job):
     return one(conn, "SELECT count(*) FROM submissions")[0] == 0 and one(
         conn, "SELECT stage FROM tracker WHERE job_id = ?", job
     ) == ("ready",)
+
+
+@pytest.mark.parametrize(
+    ("idle", "records"), [(security.PLUGIN_ACTIVE_SECONDS + 1, True), (security.IDLE_SECONDS + 1, False)]
+)
+def test_a_thank_you_counts_the_dashboard_s_30_minutes(door, conn, data_dir, paired, site_on, clock, idle, records):
+    """You may read the form a while before Submit: the record goes by the dashboard's login, answers by 5 minutes."""
+    job = on_board(conn, data_dir)
+    ticket = answered(door, conn, data_dir, job)
+    clock.now += idle
+    assert refused(call(door, KNOWN), 403, "not-logged-in")
+    assert ok(report(door, ticket, "clicked", values=[VALUE]))
+    response = report(door, ticket, "thanked")
+    assert recorded(response) if records else refused(response, 403, "not-logged-in")
+    assert nothing_recorded(conn, job) is not records
 
 
 # Shipped off

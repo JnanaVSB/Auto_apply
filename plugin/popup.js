@@ -2,7 +2,7 @@
 const WORDS = new Map([
   ["not-connected", "Not connected yet: paste the key from Settings → Browser plugin."],
   ["no-dashboard", "Can't reach the dashboard: start it; this plugin only talks to port 8765."],
-  ["not-logged-in", "Log in to the dashboard first. If a fill was waiting here, reload this tab afterwards and it goes on."],
+  ["not-logged-in", "Open any page of the dashboard (log in if it asks), then press Fill again. The plugin only works while the dashboard was used in the last 5 minutes."],
   ["no-key", "The key no longer works: add this browser again in Settings → Browser plugin."],
   ["wrong-plugin", "The key belongs to another plugin: remove this browser in Settings → Browser plugin and add it again."],
   ["old-plugin", "This plugin is too old for the dashboard: update it."],

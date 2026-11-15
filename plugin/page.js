@@ -16,6 +16,7 @@ const SEEN = { checkOpacity: true, checkVisibilityCSS: true };
 const CSS_ONLY = { checkVisibilityCSS: true }; // a site can draw a drop-down, a radio or a tick over a see-through box
 const LATE_MS = 1500; // after a fill, the form is looked at again this long after, twice at most
 const LATE_PASSES = 2;
+const TEXT_LEVELS = 4; // how far up from a file box its page text is read
 
 let running = false;
 
@@ -185,6 +186,7 @@ function setText(box, value) {
 }
 
 function setOptions(box, labels) {
+  if (labels.length > 1 && !box.multiple) return "no-choice"; // a drop-down of one pick keeps only the last
   const options = labels.map((label) => only(realOptions(box), (option) => option.text, label));
   if (options.includes(undefined)) return "no-choice";
   for (const option of options) option.selected = true;
@@ -259,7 +261,8 @@ function shownValue(line, list, root) {
 // may still show the name. Text only.
 function textAround(box, root) {
   let part = box;
-  while (part.parentElement && part.parentElement !== root && part.parentElement.querySelectorAll('input[type="file"]').length === 1) {
+  for (let up = 0; up < TEXT_LEVELS && part.parentElement && part.parentElement !== root; up += 1) {
+    if (part.parentElement.querySelectorAll('input[type="file"]').length !== 1) break;
     part = part.parentElement;
   }
   return part.innerText ?? "";
@@ -276,7 +279,8 @@ function readBack(done, left, root) {
     const named = list && line.kind === "file" && !value && name && textAround(list[0], root).includes(name);
     if (list && (named || same(name ?? line.value, value))) stuck += 1;
     if (!list || !same(name ?? line.value, value)) {
-      const why = line.kind === "file" ? (named ? "attached-check" : "file-refused") : "didnt-stick";
+      const unmarked = list?.[0].matches(DROPDOWN) && !BOARD.dropdown && value === ""; // the list marks no pick as chosen
+      const why = line.kind === "file" ? (named ? "attached-check" : "file-refused") : unmarked ? "check-dropdown" : "didnt-stick";
       left.push({ key: line.key, why });
     }
   }
@@ -284,9 +288,10 @@ function readBack(done, left, root) {
 }
 
 // Whether a box already holds something: the owner's own text, or what the site put there. A late box is never written over.
-function holds(list) {
+function holds(list, root) {
   return list.some((box) => {
     if (box.matches(TICK_BOX)) return box.checked;
+    if (box.matches(DROPDOWN)) return ((shownPick(box, root) ?? "") || box.value).trim() !== ""; // a pick a board draws beside its box
     return box.tagName === "SELECT" ? box.value !== "" : box.value.trim() !== "";
   });
 }
@@ -306,7 +311,7 @@ async function lateLines(seen, touched, done, left, address, root) {
       touched.add(line.key);
       const list = boxes(root).get(line.key);
       if (!list) left.push({ key: line.key, why: "no-box" });
-      else if (holds(list)) left.push({ key: line.key, why: "has-text" });
+      else if (holds(list, root)) left.push({ key: line.key, why: "has-text" });
       else await setLate(line, done, left, root);
     }
   }

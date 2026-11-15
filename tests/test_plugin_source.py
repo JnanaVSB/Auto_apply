@@ -12,7 +12,7 @@ import pytest
 from app.resume import CONTROL
 from app.sources import closed_site
 from app.submit import ashby, fill_words, greenhouse, lever
-from app.web import plugin
+from app.web import plugin, security
 
 PLUGIN = Path(__file__).parents[1] / "plugin"
 BACKGROUND, PAGE, WATCH, POPUP, OPTIONS = "background.js", "page.js", "watch.js", "popup.js", "options.js"
@@ -55,8 +55,12 @@ LINES_THAT_HOLD_A_RULE = (
     (PAGE, 'if (!box.matches(TEXT_BOX)) return "cant-set";'),
     (POPUP, "item.textContent = `${line.question}: ${line.what}`;"),
     (PAGE, "const LATE_PASSES = 2;"),
+    (
+        PAGE,
+        'if (box.matches(DROPDOWN)) return ((shownPick(box, root) ?? "") || box.value).trim() !== "";',
+    ),
     (PAGE, 'if (touched.has(line.key) || line.kind === "file") continue;'),
-    (PAGE, 'else if (holds(list)) left.push({ key: line.key, why: "has-text" });'),
+    (PAGE, 'else if (holds(list, root)) left.push({ key: line.key, why: "has-text" });'),
     (BACKGROUND, "if (!record?.ticket || !record.answered || !Array.isArray(message.fields)) return {};"),
     (
         BACKGROUND,
@@ -348,6 +352,11 @@ def test_a_file_box_outside_the_form_counts_only_outside_every_form_and_only_whe
     assert 'querySelectorAll(`[name="${CSS.escape(key)}"], [id="${CSS.escape(key)}"]`).length === 1' in code(PAGE)
 
 
+def test_several_picks_never_go_on_a_drop_down_of_one_pick():
+    first = page_function("setOptions").splitlines()[1].strip()
+    assert first == 'if (labels.length > 1 && !box.multiple) return "no-choice";'
+
+
 def test_only_a_group_of_choices_may_share_a_key():
     assert re.search(r"^const isGroup = .*\.every\(\(box\) => box\.matches\(TICK_BOX\)\);$", code(PAGE), re.M)
     assert 'if (!list || (list.length > 1 && !isGroup(line, list))) return "no-box";' in page_function("setLine")
@@ -420,7 +429,8 @@ def test_every_why_and_stop_is_one_the_app_knows():
     known = {*fill_words.LEFT, *plugin.PAGE_STOPS}
     assert known <= literals
     assert {word for word in literals if re.fullmatch(r"[a-z]+(?:-[a-z]+)+", word)} <= known | {
-        "aria-controls", "aria-disabled", "aria-label", "aria-owns", "aria-readonly", "aria-required", "one-time-code",
+        "aria-controls", "aria-disabled", "aria-label", "aria-owns", "aria-readonly", "aria-required", "aria-selected",
+        "one-time-code",
     }  # fmt: skip
 
 
@@ -557,8 +567,9 @@ def test_the_stop_is_asked_after_the_wait():
 
 def test_a_read_of_a_drop_down_is_what_it_shows_as_picked():
     picked = page_function("shownPick", DROPDOWN)
-    assert "BOARD.dropdown" in picked
-    assert picked.count(".value") == 1 and "if (!shape) return namesList(box) ? box.value : undefined;" in picked
+    assert "BOARD.dropdown" in picked and ".value" not in picked  # the typed words are never read back as the pick
+    assert "if (!shape) return namesList(box) ? markedPick(box, root) : undefined;" in picked
+    assert 'getAttribute("aria-selected") === "true"' in code(DROPDOWN)
     assert "control !== root && root.contains(control)" in picked  # a part round the form isn't one drop-down's
     assert 'control.querySelectorAll("input, select, textarea").length !== 1) return undefined;' in picked
 
@@ -886,7 +897,13 @@ def test_a_press_s_words_go_wherever_a_ticket_goes():
         assert "noTicket(" in found
 
 
-@pytest.mark.parametrize("name", ["form", "done"])
+def test_a_late_answer_updates_the_not_sent_list_on_the_record_as_it_is_now():
+    more = function("more")
+    assert "await keep(tabId, { ...latest, unsent: notSent(answer.body.unsent) });" in more
+    assert more.index("if (latest?.ticket !== record.ticket) return {};") < more.index("unsent: notSent(")
+
+
+@pytest.mark.parametrize("name", ["form", "done", "more"])
 def test_a_save_after_a_call_looks_at_the_record_again(name):
     found = function(name)
     assert found.index('call("') < found.rindex("await recordOf(tabId);")
@@ -908,8 +925,10 @@ def test_the_popup_says_where_a_fill_may_have_gone_and_what_filling_shares():
         in popup
     )
     assert (
-        "Log in to the dashboard first. If a fill was waiting here, reload this tab afterwards and it goes on." in popup
+        "Open any page of the dashboard (log in if it asks), then press Fill again. The plugin only works while the "
+        "dashboard was used in the last 5 minutes." in popup
     )
+    assert security.PLUGIN_ACTIVE_SECONDS == 5 * 60  # the popup's words say it
     assert "Reload this tab: the fill starts by itself." in popup
     assert "the plugin stops wherever this check shows" in popup
     assert "textContent" in popup

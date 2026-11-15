@@ -298,6 +298,42 @@ def test_a_matching_key_passes_whatever_words_and_required_mark_were_guessed(sho
     assert keys(passed) == ["phone"] and changes == []
 
 
+WORK = "Are you legally authorised to work in the US?"
+SPONSOR = "Will you now or in future require sponsorship?"
+
+
+def yes_no(key, label):
+    return Field(key, label, "single", True, "company", choices=(Choice("Yes", "Yes"), Choice("No", "No")))
+
+
+@pytest.mark.parametrize("key", ["cards[c-1][field0]", "surveysResponses[s-1][responses][field0]"])
+@pytest.mark.parametrize(
+    ("shown", "passes"),
+    [(WORK, True), (f"{WORK} ✱", True), ("are you legally AUTHORIZED to work in the US *", True), (SPONSOR, False),
+     ("", False)],
+)  # fmt: skip
+def test_a_lever_key_that_is_only_a_place_also_needs_the_question_s_words(key, shown, passes):
+    """A question added above another in its card takes that one's key, and Yes/No matches Yes/No."""
+    drawn = box(key, shown, "single", True, choices=offered("Yes", "No"))
+    passed, changes = compared(lines_of(Form((yes_no(key, WORK),)), {key: ("Yes",)}), [drawn])
+    assert (keys(passed) == [key]) is passes
+    assert changes == ([] if passes else [{"question": WORK, "what": compare.REWORDED}])
+
+
+def test_a_moved_lever_drop_down_without_drawn_choices_gets_no_answer_either():
+    key = "cards[c-1][field0]"
+    saved = Field(key, WORK, "single", True, "company", choices=(Choice("Yes", "Yes"), Choice("No", "No")))
+    passed, changes = compared(lines_of(Form((saved,)), {key: ("Yes",)}), [box(key, SPONSOR, "single", True)])
+    assert passed == [] and said(changes) == {WORK: compare.REWORDED}
+
+
+@pytest.mark.parametrize(("key", "board"), [("question_7", greenhouse.DRAWN), ("made-up-ashby-id", ashby.DRAWN)])
+def test_a_greenhouse_or_ashby_key_still_passes_on_the_key_alone(key, board):
+    drawn = box(key, SPONSOR, "single", True, choices=offered("Yes", "No"))
+    passed, changes = compared(lines_of(Form((yes_no(key, WORK),)), {key: ("Yes",)}), [drawn], board)
+    assert keys(passed) == [key] and changes == []
+
+
 def test_choices_are_counted_so_one_gone_is_a_change():
     form = Form((Field("level", "Level", "single", True, "company", choices=(Choice("A", "1"), Choice("a", "2"))),))
     drawn_once = [box("level", "Level", "single", True, choices=offered("A"))]

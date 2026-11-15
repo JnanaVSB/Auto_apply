@@ -19,6 +19,7 @@ from app import collect
 from app.config import ConfigError, load_config
 from app.submit import MAX_FIELDS, add_problem, compare, fill_words, fills, preview
 from app.web import queries
+from app.web.security import IDLE_SECONDS, PLUGIN_ACTIVE_SECONDS
 from app.web.submit import MAX_REMEMBERED, remember
 
 PREFIX = "/plugin/"
@@ -225,7 +226,8 @@ def add_routes(app: FastAPI, data_dir: Path) -> None:
             pack = tickets.more(conn, data_dir, ticket, items)
         except fills.BadForm:
             raise HTTPException(400, BAD_REQUEST) from None
-        return JSONResponse({"go": True, "pack": pack})
+        unsent = {"count": len(ticket.unsent), "shown": compare.at_most(ticket.unsent)}
+        return JSONResponse({"go": True, "pack": pack, "unsent": unsent})
 
     @app.post(PREFIX + "report")
     async def report(request: Request) -> Response:
@@ -241,8 +243,8 @@ def add_routes(app: FastAPI, data_dir: Path) -> None:
         thanked = state == "thanked" and stop is None and ticket.answered and tickets.can_thank(ticket)
         if not (reading or leaving or finished or thanked or (state == "stopped" and stop in PAGE_STOPS)):
             raise HTTPException(400, BAD_REQUEST)
-        if thanked:  # the one report that writes what can't be erased, so it alone needs a login
-            _logged_in(request)
+        if thanked:  # the one report that writes what can't be erased, so it alone needs a login: the dashboard's own
+            _logged_in(request, IDLE_SECONDS)  # 30 minutes, as Submit comes after a review that can take a while
         if (reading or thanked) and tickets.closed_by_record(conn, ticket):
             raise HTTPException(404, NO_TICKET)
         values = _lines(body.get("values"), "value", _is_value)
@@ -319,9 +321,9 @@ def _read(request: Request, ticket: fills.Ticket, items: list, data_dir: Path) -
     return JSONResponse({"go": False, "reason": "read"})
 
 
-def _logged_in(request: Request) -> None:
-    """Only looks: a key alone, or a key with a login that has run out, can't start anything."""
-    if not request.app.state.logins.live():
+def _logged_in(request: Request, idle: int = PLUGIN_ACTIVE_SECONDS) -> None:
+    """Only looks: a key alone, or a key with a login unused for `idle` seconds, can't start anything."""
+    if not request.app.state.logins.live(idle):
         raise HTTPException(403, NOT_LOGGED_IN)
 
 

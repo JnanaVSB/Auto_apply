@@ -93,6 +93,7 @@ LEFT = {  # why the plugin left a line, as the job's box says it
     "no-file": "the PDF couldn't be fetched",
     "file-refused": "the box doesn't show the PDF: check it",
     "attached-check": "the box looks empty, but the page shows the PDF's name: check it",
+    "check-dropdown": "please check this drop-down: the page doesn't show your pick as chosen",
     "has-text": "the box already holds something: yours to keep or change",
     "didnt-stick": "the form shows something else here: check it",
     "not-reached": "the fill stopped before this one",

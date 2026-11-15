@@ -11,11 +11,11 @@ const PRESSES = "a, area, button, input, label, select, summary, textarea, [role
 
 // What it shows as picked, "" when it says nothing is, and undefined when it can't say: the text box holds typed words.
 // A board that says how its drop-down is drawn is read by that: the control must be this box's own, inside the form, as a
-// part round the form or round other boxes isn't one drop-down. Any other combobox that names its list is read by its
-// own value, where a pick shows.
+// part round the form or round other boxes isn't one drop-down. Any other combobox that names its list is read by the
+// option its list marks as chosen: its own text box also holds the words the plugin typed.
 function shownPick(box, root) {
   const shape = BOARD.dropdown;
-  if (!shape) return namesList(box) ? box.value : undefined;
+  if (!shape) return namesList(box) ? markedPick(box, root) : undefined;
   const control = box.closest(shape.control);
   const own = control && control !== root && root.contains(control);
   if (!own || control.querySelectorAll("input, select, textarea").length !== 1) return undefined;
@@ -24,6 +24,8 @@ function shownPick(box, root) {
   return control.querySelector(shape.empty) ? "" : undefined;
 }
 
+// The option the widget itself marks as chosen, never the words typed into its box.
+const markedPick = (box, root) => optionsOf(box, root).find((option) => option.getAttribute("aria-selected") === "true")?.textContent ?? "";
 const namesList = (box) => Boolean(box.getAttribute("aria-controls") || box.getAttribute("aria-owns"));
 
 // Only the list the box itself names, by exact id, from aria-controls or aria-owns, in this document and apart from the
@@ -86,7 +88,7 @@ async function pick(line, box, root) {
   if (line.kind !== "single" || locked || shown === undefined) return "custom";
   if (PLACE.test(line.key) || PLACE.test(question(box))) return "place";
   if (same(line.value, shown)) return undefined;
-  if (!BOARD.dropdown && shown.trim() !== "") return "has-text"; // a value the box already holds is never written over
+  if (!BOARD.dropdown && box.value.trim() !== "") return "has-text"; // a value the box already holds is never written over
   let why = "cant-set"; // until set, so an exception still clears the words
   box.focus();
   try {
