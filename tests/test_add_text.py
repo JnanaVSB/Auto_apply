@@ -381,3 +381,15 @@ def test_text_pasted_on_a_job_found_through_its_greenhouse_id_is_yours_and_a_boa
                 ["Remote"], description="The board's text.")  # fmt: skip
     jobs.save(conn, "greenhouse:acme", [board], ROLES, NOW)
     assert description(conn) == "My pasted text."
+
+
+def test_the_dashboards_add_job_marks_text_pasted_on_a_saved_job_as_yours_and_a_board_text_keeps_away(page, conn):
+    link = "https://careers.acme.example/jobs/ml?gh_jid=123"
+    base = Job("simplify:Summer2027-Internships", "s-1", "Acme", "ML Engineer", link, ["Remote"], category="AI/ML/Data")
+    jobs.save(conn, "simplify:Summer2027-Internships", [base], ROLES, NOW)
+    page(**form(link=link, company="Acme", title="ML Engineer", job_text="My pasted text."))
+    assert one(conn, "SELECT count(*), max(text_by_you) FROM jobs") == (1, 1)
+    board = Job("greenhouse:acme", "123", "Acme", "ML Engineer", "https://job-boards.greenhouse.io/acme/jobs/123",
+                ["Remote"], description="The board's text.")  # fmt: skip
+    jobs.save(conn, "greenhouse:acme", [board], ROLES, NOW)
+    assert description(conn) == "My pasted text."
