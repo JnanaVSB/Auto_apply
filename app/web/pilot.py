@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.exceptions import HTTPException
 
-from app.config import load_config
+from app.config import ConfigError, load_config
 from app.council import pilot, runs
 from app.resume import fingerprint_or_none
 from app.scoring import ready
@@ -23,7 +23,11 @@ LATEST = "SELECT id, jobs, planted, rounds, turns, created_on FROM pilots ORDER 
 def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
     @app.get(PAGE)
     async def pilot_page(request: Request) -> Response:
-        conn, config = request.app.state.conn, load_config()
+        conn = request.app.state.conn
+        try:
+            config = load_config()
+        except ConfigError as error:  # the same plain problem the Settings pages show
+            return page(request, "pilot.html", file_problem=str(error))
         found = conn.execute(LATEST).fetchone()
         if found is None:
             resume = fingerprint_or_none(config.data_dir)

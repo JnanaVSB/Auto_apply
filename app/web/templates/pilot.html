@@ -2,7 +2,10 @@
 {% block title %}Pilot{% endblock %}
 {% block content %}
 <h1>Pilot</h1>
-{% if not pilot %}
+{% if file_problem %}
+<p class="error" role="alert">{{ file_problem }}</p>
+<p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>
+{% elif not pilot %}
 <p>Choose the jobs every line-up will prepare (the 20 newest ready jobs from 20 companies are ticked). Five of them get a
   made-up claim in the Writer's first draft, to count how many each line-up's Truth checker catches; pilot versions
   never become a PDF.</p>

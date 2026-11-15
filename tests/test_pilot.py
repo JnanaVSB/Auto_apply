@@ -129,6 +129,17 @@ def client(client, data_dir, tmp_path, monkeypatch):
     return client
 
 
+@pytest.mark.parametrize("text", [None, "", "data_dir: [unclosed\n", "ai:\n  writer: 5\n"])
+def test_the_pilot_page_shows_a_broken_or_missing_settings_file_as_a_problem(client, tmp_path, monkeypatch, text):
+    path = tmp_path / "broken.yaml"  # None: no file at all
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(settings, "CONFIG_PATH", path)
+    response = client.get("/pilot")
+    assert response.status_code == 200 and 'class="error" role="alert"' in response.text
+    assert "Fix <code>data/config.yaml</code> by hand" in response.text
+
+
 def test_the_pilot_page_starts_a_pilot_runs_a_line_up_and_marks(client, conn, data_dir, jobs, pdfs):
     text = client.get("/pilot").text
     assert text.count('type="checkbox"') == 6 and text.count(" checked>") == 4  # suggested: one per company
