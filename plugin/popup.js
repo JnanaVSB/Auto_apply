@@ -52,18 +52,17 @@ function saidWords(said) {
   return [howItWent(said), ...later].filter(Boolean).join(" ");
 }
 
-// What the app kept out, in its own words: each line is text, never markup.
-function drawUnsent(unsent) {
-  const shown = unsent?.shown ?? [];
-  const items = shown.map((line) => {
+// What the app kept out, or the plugin left, in the app's own words: each line is text, never markup.
+function drawList(list, heading, found, title) {
+  const items = (found?.shown ?? []).map((line) => {
     const item = document.createElement("li");
     item.textContent = `${line.question}: ${line.what}`;
     return item;
   });
-  part("unsent").replaceChildren(...items);
-  part("unsent").hidden = items.length === 0;
-  part("unsentsay").textContent = `Not sent: ${unsent?.count ?? 0}`;
-  part("unsentsay").hidden = items.length === 0;
+  part(list).replaceChildren(...items);
+  part(list).hidden = items.length === 0;
+  part(heading).textContent = `${title}: ${found?.count ?? 0}`;
+  part(heading).hidden = items.length === 0;
 }
 
 function draw(answer) {
@@ -81,7 +80,8 @@ function draw(answer) {
   const said = answer?.said && answer.said.problem !== answer.say ? saidWords(answer.said) : "";
   part("said").textContent = said;
   part("said").hidden = !said;
-  drawUnsent(said ? answer.said.unsent : undefined);
+  drawList("unsent", "unsentsay", said ? answer.said.unsent : undefined, "Not sent");
+  drawList("leftwhy", "leftsay", said ? answer.said.leftWhy : undefined, "Left for you");
 }
 
 part("fill").addEventListener("click", async () => {

@@ -165,6 +165,19 @@ async function form(message, sender) {
   return { stop: "known" };
 }
 
+// Questions that appeared after the first answer: the same guards as `form`, and only a pack comes back.
+async function more(message, sender) {
+  const tabId = sender.tab.id;
+  const record = await recordOf(tabId);
+  if (!record?.ticket || !record.answered || !Array.isArray(message.fields)) return {};
+  if (!(await onForm(tabId, record))) return { stop: "report" };
+  const answer = await call("more", { ticket: record.ticket, fields: message.fields }, await storedKey());
+  const latest = await recordOf(tabId);
+  if (latest?.ticket !== record.ticket) return {};
+  const { go, pack } = answer.body;
+  return answer.status === 200 && go && Array.isArray(pack) ? { pack } : {};
+}
+
 async function file(message, sender) {
   const tabId = sender.tab.id;
   const record = await recordOf(tabId);
@@ -190,7 +203,7 @@ async function done(message, sender) {
   if (latest?.ticket !== record.ticket) return {};
   const unfilled = new Set(left.map((line) => line.key));
   const filled = new Set(values.map((line) => line.key).filter((key) => !unfilled.has(key))).size;
-  const said = { state, kind, filled, left: unfilled.size, unsent: record.unsent };
+  const said = { state, kind, filled, left: unfilled.size, unsent: record.unsent, leftWhy: notSent(answer.body.left) };
   await flag(tabId, state === "filled" && answer.status === 200 ? "OK" : "!");
   const ended = state === "stopped" && answer.status === 200;
   await keep(tabId, ended ? { address: record.address, said } : { ...record, said });
@@ -330,7 +343,7 @@ async function paired() {
 
 // Maps, not objects: `do` comes from outside, and "constructor" must find nothing.
 const PAGE = new Map([
-  ["open", open], ["form", form], ["file", file], ["done", done], ["moved", moved], ["watch", watch], ["read", read],
+  ["open", open], ["form", form], ["more", more], ["file", file], ["done", done], ["moved", moved], ["watch", watch], ["read", read],
 ]);
 const POPUP = new Map([["status", status], ["fill", fill]]);
 const OPTIONS = new Map([["pair", pair], ["paired", paired]]);

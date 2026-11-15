@@ -320,11 +320,12 @@ def test_alike_choices_are_only_said_for_a_line_that_would_be_filled(status):
     assert compared((line,), [box("level", "Level", "single", True, choices=offered("A", "a"))])[1] == []
 
 
-def test_no_drawn_choices_is_a_change_on_lever_and_ashby():
+def test_no_drawn_choices_passes_on_lever_and_ashby_too_and_says_so():
+    """A custom drop-down's list shows only once it is opened, on every board: the plugin matches the choice itself."""
     boxes = FOUR_DRAWN | {"sponsor": box("sponsor", "Need sponsorship?", "single", True)}
     for board in (lever.DRAWN, ashby.DRAWN):
         passed, changes = compared(lines_of(FOUR, FOUR_VALUES), list(boxes.values()), board)
-        assert "sponsor" not in keys(passed) and said(changes) == {"Need sponsorship?": CHOICES}
+        assert "sponsor" in keys(passed) and said(changes) == {"Need sponsorship?": CHOICES_UNCHECKED}
 
 
 def test_no_drawn_choices_passes_on_greenhouse_and_says_so():

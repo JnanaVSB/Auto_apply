@@ -23,7 +23,7 @@ from app import collect, config, submit
 from app.config import Config
 from app.documents import pdf
 from app.fetch import Fetcher
-from app.submit import Field, Form, fill_words, fills, match, preview
+from app.submit import Field, Form, compare, fill_words, fills, match, preview
 from app.web import main, preparer, queries, security
 
 HELLO = "/plugin/hello"
@@ -33,7 +33,8 @@ FILL = "/plugin/fill"
 FORM = "/plugin/form"
 REPORT = "/plugin/report"
 PAPER = "/plugin/file"
-ROUTES = (HELLO, START, KNOWN, FILL, FORM, REPORT, PAPER)
+MORE = "/plugin/more"
+ROUTES = (HELLO, START, KNOWN, FILL, FORM, MORE, REPORT, PAPER)
 SETTINGS = "/settings/plugin"
 REMOVE = "/settings/plugin/remove"
 LOG_OUT_ALL = "/settings/phone/log-out-all"
@@ -1155,7 +1156,9 @@ def reported(conn):
 
 
 def ok(response):
-    return (response.status_code, response.json()) == (200, {"ok": True})
+    """A 200 saying ok; what the plugin left comes with it only when something was."""
+    body = response.json()
+    return response.status_code == 200 and body["ok"] is True and set(body) <= {"ok", "left"}
 
 
 STOPS = ("bot-check", "limit", "unexpected-page", "cant-set")
@@ -2168,3 +2171,69 @@ def test_a_crash_elsewhere_is_still_the_html_page(owner, monkeypatch):
     monkeypatch.setattr(main.queries, "list_jobs", crashes)
     response = owner.get("/")
     assert (response.status_code, response.headers["content-type"]) == (500, "text/html; charset=utf-8")
+
+
+# /plugin/more: questions that appeared after the first answer
+
+LATE_FIELD = Field("late_question", "Tell us about your visa", "text", False, "company")
+LATE_BOX = {"key": "late_question", "label": "Tell us about your visa", "kind": "text", "required": False}
+LATE_PACK = {"key": "late_question", "kind": "text", "value": "A made-up answer"}
+
+
+def send_more(door, ticket, fields, key=KEY, origin=PLUGIN):
+    return door.post(MORE, json={"protocol": 1, "ticket": ticket, "fields": fields}, headers=sent(key, origin))
+
+
+def late_job(conn):
+    """A form with a question the first scan will not see."""
+    with conn:
+        job = add_job(conn, "ML Intern", apply_url=LINK)
+    submit.save(conn, job, Form((FIRST_NAME, LATE_FIELD)), "api")
+    preview.keep(conn, job, FIRST_NAME, "Fake")
+    preview.keep(conn, job, LATE_FIELD, "A made-up answer")
+    return job
+
+
+def test_more_is_refused_before_the_first_answer_and_for_another_browser(door, conn, data_dir, paired):
+    pair(conn, SECOND_KEY, "Second", plugin=OTHER_PLUGIN)
+    ticket = running(door, conn, data_dir, late_job(conn))
+    assert refused(send_more(door, ticket, [NAME_BOX, LATE_BOX]), 404, "no-ticket")
+    send(door, ticket, [NAME_BOX])
+    assert refused(send_more(door, ticket, [NAME_BOX, LATE_BOX], SECOND_KEY, OTHER_PLUGIN), 404, "no-ticket")
+    assert refused(send_more(door, "made-up", [NAME_BOX, LATE_BOX]), 404, "no-ticket")
+    assert refused(send_more(door, ticket, "not a list"), 400, "bad-request")
+
+
+def test_more_answers_only_for_a_question_that_appeared_late_and_only_twice(door, conn, data_dir, paired):
+    ticket = running(door, conn, data_dir, late_job(conn))
+    assert send(door, ticket, [NAME_BOX]).json()["pack"] == [NAME_PACK]
+    assert {"question": "Tell us about your visa", "what": compare.GONE} in changes(conn)
+    answer = send_more(door, ticket, [NAME_BOX, LATE_BOX])
+    assert (answer.status_code, answer.json()) == (200, {"go": True, "pack": [LATE_PACK]})
+    assert {"question": "Tell us about your visa", "what": compare.GONE} not in changes(conn)
+    assert send_more(door, ticket, [NAME_BOX, LATE_BOX]).json() == {"go": True, "pack": []}  # never one twice
+    assert refused(send_more(door, ticket, [NAME_BOX, LATE_BOX]), 404, "no-ticket")  # only twice
+
+
+def test_more_never_asks_again_about_a_key_the_first_scan_saw(door, conn, data_dir, paired):
+    ticket = running(door, conn, data_dir, late_job(conn))
+    send(door, ticket, [NAME_BOX, LATE_BOX])
+    assert send_more(door, ticket, [NAME_BOX, LATE_BOX]).json() == {"go": True, "pack": []}
+
+
+def test_more_with_too_many_or_unreadable_fields_gives_nothing(door, conn, data_dir, paired):
+    ticket = running(door, conn, data_dir, late_job(conn))
+    send(door, ticket, [NAME_BOX])
+    assert send_more(door, ticket, [None] * 501).json() == {"go": True, "pack": []}
+    assert refused(send_more(door, ticket, [{"key": 1}]), 400, "bad-request")
+
+
+def test_a_finished_fill_takes_no_more_and_the_report_says_what_was_left(door, conn, data_dir, paired):
+    ticket = running(door, conn, data_dir, late_job(conn))
+    send(door, ticket, [NAME_BOX])
+    answer = report(door, ticket, left=[{"key": "first_name", "why": "has-text"}])
+    assert answer.json() == {
+        "ok": True,
+        "left": {"count": 1, "shown": [{"question": "First Name", "what": fill_words.LEFT["has-text"]}]},
+    }
+    assert refused(send_more(door, ticket, [NAME_BOX, LATE_BOX]), 404, "no-ticket")

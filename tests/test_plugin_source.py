@@ -54,7 +54,14 @@ LINES_THAT_HOLD_A_RULE = (
     (PAGE, "const why = await setLine(line, boxes(root).get(line.key), root);"),
     (PAGE, 'if (!box.matches(TEXT_BOX)) return "cant-set";'),
     (POPUP, "item.textContent = `${line.question}: ${line.what}`;"),
-    (BACKGROUND, "const said = { state, kind, filled, left: unfilled.size, unsent: record.unsent };"),
+    (PAGE, "const LATE_PASSES = 2;"),
+    (PAGE, 'if (touched.has(line.key) || line.kind === "file") continue;'),
+    (PAGE, 'else if (holds(list)) left.push({ key: line.key, why: "has-text" });'),
+    (BACKGROUND, "if (!record?.ticket || !record.answered || !Array.isArray(message.fields)) return {};"),
+    (
+        BACKGROUND,
+        "const said = { state, kind, filled, left: unfilled.size, unsent: record.unsent, leftWhy: notSent(answer.body.left) };",  # noqa: E501
+    ),
     (PAGE, """if (line.kind === "consent") return box.matches('input[type="checkbox"]') ? tick(box) : "cant-set";"""),
 )
 ON_THE_FORM = 'if (!(await onForm(tabId, record))) return { stop: "report" };'
@@ -225,8 +232,8 @@ def test_a_failed_call_keeps_no_error_text():
 
 def test_each_part_has_its_own_map_of_handlers():
     assert handlers("PAGE") == {
-        "open": "open", "form": "form", "file": "file", "done": "done", "moved": "moved", "watch": "watch",
-        "read": "read",
+        "open": "open", "form": "form", "more": "more", "file": "file", "done": "done", "moved": "moved",
+        "watch": "watch", "read": "read",
     }  # fmt: skip
     assert handlers("POPUP") == {"status": "status", "fill": "fill"}
     assert handlers("OPTIONS") == {"pair": "pair", "paired": "paired"}
@@ -362,7 +369,10 @@ def test_the_form_is_found_once_and_only_a_formless_board_reads_the_whole_page()
 
 def test_a_box_that_isn_t_showing_is_not_read():
     boxes = page_function("boxes")
-    assert 'const shown = box.type === "file" || box.checkVisibility(box.matches(DROPDOWN) ? CSS_ONLY : SEEN);' in boxes
+    shown = (
+        "box.checkVisibility(box.matches(`${DROPDOWN}, ${TICK_BOX}`) ? CSS_ONLY : SEEN)"  # a radio at opacity 0 is real
+    )
+    assert f'const shown = box.type === "file" || {shown};' in boxes
     assert "const CSS_ONLY = { checkVisibilityCSS: true };" in code(PAGE)
     assert "if (key && shown && !SKIPPED.has(box.type))" in boxes
     assert "const SEEN = { checkOpacity: true, checkVisibilityCSS: true };" in code(PAGE)
@@ -391,7 +401,7 @@ def test_the_skip_list_names_password_and_the_other_sorts():
 
 def test_no_message_from_the_page_carries_an_address():
     messages = re.findall(r"\bask\(\{[^}]*\}", code(PAGE) + code(WATCH) + code(DROPDOWN))
-    assert len(messages) == 8  # moved, open, form, file, done, watch, and a read of each sort
+    assert len(messages) == 9  # moved, open, form, more, file, done, watch, and a read of each sort
     assert code(PAGE).count("sendMessage(") == 1 and "sendMessage(" not in code(WATCH) + code(DROPDOWN)
     assert [message for message in messages if re.search(r"address|location|href", message)] == []
 
@@ -410,7 +420,7 @@ def test_every_why_and_stop_is_one_the_app_knows():
     known = {*fill_words.LEFT, *plugin.PAGE_STOPS}
     assert known <= literals
     assert {word for word in literals if re.fullmatch(r"[a-z]+(?:-[a-z]+)+", word)} <= known | {
-        "aria-controls", "aria-disabled", "aria-label", "aria-readonly", "aria-required", "one-time-code",
+        "aria-controls", "aria-disabled", "aria-label", "aria-owns", "aria-readonly", "aria-required", "one-time-code",
     }  # fmt: skip
 
 
@@ -529,10 +539,14 @@ def test_a_drop_down_is_left_before_anything_is_written_and_cleaned_up_after():
 
 def test_the_only_list_is_the_one_the_box_names():
     options = page_function("optionsOf", DROPDOWN)
-    assert 'box.getAttribute("aria-controls")' in options
+    assert 'for (const name of ["aria-controls", "aria-owns"])' in options and "box.getAttribute(name)" in options
+    assert "document.getElementById(id)" in options  # by exact id, in this document
     assert 'list.querySelectorAll("[role=option]")' in options
     assert code(DROPDOWN).count("[role=option]") == 1 and "document.querySelector" not in code(DROPDOWN)
-    assert "list !== root && root.contains(list) && !list.contains(box)" in options  # never html, body or the form
+    assert "list !== root && !list.contains(box)" in options  # never html, body or the form
+    assert (
+        'root.contains(list) || list.getAttribute("role") === "listbox"' in options
+    )  # outside the form: a listbox only
 
 
 def test_the_stop_is_asked_after_the_wait():
@@ -543,7 +557,8 @@ def test_the_stop_is_asked_after_the_wait():
 
 def test_a_read_of_a_drop_down_is_what_it_shows_as_picked():
     picked = page_function("shownPick", DROPDOWN)
-    assert "BOARD.dropdown" in picked and ".value" not in picked
+    assert "BOARD.dropdown" in picked
+    assert picked.count(".value") == 1 and "if (!shape) return namesList(box) ? box.value : undefined;" in picked
     assert "control !== root && root.contains(control)" in picked  # a part round the form isn't one drop-down's
     assert 'control.querySelectorAll("input, select, textarea").length !== 1) return undefined;' in picked
 

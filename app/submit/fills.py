@@ -66,6 +66,8 @@ STARTED = "UPDATE fills SET state = 'started', browser = ?, taken_on = ? WHERE i
 # tab just left: that is how a real Submit ends, and "I submitted it" comes after
 ENDED = """UPDATE fills SET state = iif(state IN ('sent', 'filled'), state, 'ended'), stop_kind = ?1,
     values_read = iif(?1 = 'gone', values_read, NULL), checked_on = iif(?1 = 'gone', checked_on, NULL) WHERE id = ?2"""
+MAX_MORE = 2  # how many times one fill may ask again for questions that appeared late
+MORE = "UPDATE fills SET changes = ? WHERE id = ?"
 ANSWERED = "UPDATE fills SET state = ?, stop_kind = ?, changes = ? WHERE id = ?"
 REPORTED = "UPDATE fills SET state = ?, stop_kind = ?, changes = ?, filled = ? WHERE id = ?"
 HANDED = "UPDATE fills SET files = ?, pdfs = ? WHERE id = ?"
@@ -157,6 +159,10 @@ class Ticket:
     taken: bool = False
     answered: bool = False  # the browser has had its answer: it gets one, so a reload can't fill again
     changes: list[dict] = field(default_factory=list)  # all the compare said, uncut, so a report's count stays true
+    drawn: frozenset[str] = (
+        frozenset()
+    )  # every key the form has shown so far, so a late question is told from a seen one
+    more: int = 0  # how many times the browser asked again
     unsent: list[dict] = field(default_factory=list)  # the answers of yours the compare kept out, each with its reason
     questions: dict[str, str] = field(default_factory=dict)  # each key in the pack, with the app's own saved label
     reported: bool = False  # the browser has said how it went: it says so once
@@ -260,6 +266,7 @@ class Tickets:
             for line in (found.lines if found else ())
             if line.status != "hidden" and line.field.kind != "file" and not SECRET_QUESTION.search(line.field.label)
         )
+        ticket.drawn = frozenset(drawn.key for drawn in fields)
         passed, changes = compare.compare(found.lines if found else (), fields, SITES[ticket.site].DRAWN)
         if not passed:
             self.save_answer(conn, ticket, changes, UNEXPECTED_PAGE)
@@ -284,6 +291,38 @@ class Tickets:
             for slot in slots.values()
         }
         ticket.names = {key: PDF_NAMES[slot] for key, slot in slots.items()}
+        return answers
+
+    def more(self, conn: sqlcipher3.Connection, data_dir: Path, ticket: Ticket, items: list) -> list[dict]:
+        """The lines for questions that appeared after the first answer: only keys the form hadn't shown yet, never a
+        file, never one twice, and only MAX_MORE times. The trail is saved before they go out. BadForm if the list can't
+        be read."""
+        ticket.more += 1
+        if len(items) > MAX_FIELDS:
+            return []
+        try:
+            fields = compare.fields_from(items)
+        except ValueError:
+            raise BadForm from None
+        late = {drawn.key for drawn in fields} - ticket.drawn
+        ticket.drawn |= late
+        found = preview.preview(conn, data_dir, ticket.job)
+        if not late or found is None:
+            return []
+        passed, changes = compare.compare(found.lines, fields, SITES[ticket.site].DRAWN)
+        fresh = [(line, drawn) for line, drawn in passed if drawn.key in late and line.field.kind != "file"]
+        answers, unsent = compare.pack(fresh, {})
+        asked = {line.field.label for line, _ in fresh}
+        gone = [
+            change for change in ticket.changes if not (change["question"] in asked and change["what"] == compare.GONE)
+        ]
+        updated = [*gone, *(change for change in changes if change["question"] in asked), *unsent]
+        with conn:
+            conn.execute(MORE, (_json(compare.at_most(updated)), ticket.fill))
+        ticket.changes = updated
+        ticket.unsent += [*(c for c in compare.not_sent(found.lines, changes) if c["question"] in asked), *unsent]
+        labels = {line.field.key: line.field.label for line, _ in fresh}
+        ticket.questions |= {answer["key"]: labels[answer["key"]] for answer in answers}
         return answers
 
     def read_form(self, conn: sqlcipher3.Connection, ticket: Ticket, items: list) -> str | None:
@@ -331,7 +370,7 @@ class Tickets:
 
     def report(
         self, conn: sqlcipher3.Connection, ticket: Ticket, stop: str | None, filled: list[str], left: dict[str, str]
-    ) -> None:
+    ) -> list[dict]:
         """How the fill went, from the browser: `filled` keys, and each `left` key with why, which wins, as a line that
         didn't stick is in both. Only the pack's keys count, each said in the app's own words, so nothing a page wrote
         is kept. What you must act on comes first, so it's never lost in the count. Saved first: a busy database raises
@@ -348,6 +387,7 @@ class Tickets:
         ticket.reported = True
         if stop:
             del self.tickets[ticket.job]
+        return lines
 
     def hand(self, conn: sqlcipher3.Connection, ticket: Ticket, slot: str) -> None:
         """Saves that this PDF goes out, before it does: a busy database raises and uses nothing up."""

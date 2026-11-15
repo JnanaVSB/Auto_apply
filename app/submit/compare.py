@@ -56,7 +56,12 @@ def compare(
             undrawn = saved.key in board.undrawn or saved.key.startswith(board.undrawn_starts)
             changes.append(_change(saved, UNCHECKED if undrawn else GONE))
             continue
-        unseen = board.hidden_choices and found.kind in ("single", "multi") and not found.choices
+        unseen = (
+            board.hidden_choices
+            and saved.kind in ("single", "multi")
+            and found.kind in ("single", "multi")
+            and not found.choices
+        )
         as_seen = replace(found, choices=saved.choices) if unseen else found
         names = ("kind",) if saved.kind in ("file", "consent") else CHECKS
         wrong = [CHECKS[name][1] for name in names if not CHECKS[name][0](saved, found if name == "kind" else as_seen)]

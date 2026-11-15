@@ -134,7 +134,7 @@ def test_each_board_says_what_its_drawn_form_shows_differently():
     assert drawn.undrawn_starts == ("demographic_", "data_compliance[")
     assert drawn.unlisted == {"country", "hispanic_ethnicity"}
     assert drawn.hidden_choices
-    assert lever.DRAWN == ashby.DRAWN == Drawn()
+    assert lever.DRAWN == ashby.DRAWN == Drawn(hidden_choices=True)  # a custom drop-down's list shows only once opened
 
 
 # The settings

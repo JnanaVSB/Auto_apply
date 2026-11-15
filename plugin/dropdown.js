@@ -1,4 +1,5 @@
-// Custom drop-downs: a list the site draws itself, on a board whose file says how it shows a pick. The answer's words
+// Custom drop-downs: a list the site draws itself, that follows the standard combobox pattern (a box naming its list by
+// aria-controls or aria-owns) or, on a board whose file says how it shows a pick, that way. The answer's words
 // go into the drop-down's text box, which opens its list, and the one option with those whole words gets a press. It
 // loads before page.js, so it uses page.js only when called.
 const MENU_MS = 2000;
@@ -9,10 +10,13 @@ const PLACE = /^\W*(?:country|location|city|state|province|region)\b/i;
 const PRESSES = "a, area, button, input, label, select, summary, textarea, [role=button], [role=link]";
 
 // What it shows as picked, "" when it says nothing is, and undefined when it can't say: the text box holds typed words.
-// The control must be this box's own, inside the form: a part round the form or round other boxes isn't one drop-down.
+// A board that says how its drop-down is drawn is read by that: the control must be this box's own, inside the form, as a
+// part round the form or round other boxes isn't one drop-down. Any other combobox that names its list is read by its
+// own value, where a pick shows.
 function shownPick(box, root) {
   const shape = BOARD.dropdown;
-  const control = shape && box.closest(shape.control);
+  if (!shape) return namesList(box) ? box.value : undefined;
+  const control = box.closest(shape.control);
   const own = control && control !== root && root.contains(control);
   if (!own || control.querySelectorAll("input, select, textarea").length !== 1) return undefined;
   const picked = control.querySelector(shape.picked);
@@ -20,12 +24,18 @@ function shownPick(box, root) {
   return control.querySelector(shape.empty) ? "" : undefined;
 }
 
-// Only the list the box itself names, inside the form and apart from the box. A box naming none has no options.
+const namesList = (box) => Boolean(box.getAttribute("aria-controls") || box.getAttribute("aria-owns"));
+
+// Only the list the box itself names, by exact id, from aria-controls or aria-owns, in this document and apart from the
+// box. Inside the form any list will do; outside it, only one that says it is a listbox. A box naming none has no options.
 function optionsOf(box, root) {
-  const named = box.getAttribute("aria-controls");
-  const list = named && document.getElementById(named);
-  const apart = list && list !== root && root.contains(list) && !list.contains(box);
-  return apart ? [...list.querySelectorAll("[role=option]")] : [];
+  for (const name of ["aria-controls", "aria-owns"]) {
+    const id = box.getAttribute(name);
+    const list = id ? document.getElementById(id) : null;
+    const apart = list && list !== root && !list.contains(box);
+    if (apart && (root.contains(list) || list.getAttribute("role") === "listbox")) return [...list.querySelectorAll("[role=option]")];
+  }
+  return [];
 }
 
 async function menuShown(box, root) {
@@ -76,6 +86,7 @@ async function pick(line, box, root) {
   if (line.kind !== "single" || locked || shown === undefined) return "custom";
   if (PLACE.test(line.key) || PLACE.test(question(box))) return "place";
   if (same(line.value, shown)) return undefined;
+  if (!BOARD.dropdown && shown.trim() !== "") return "has-text"; // a value the box already holds is never written over
   let why = "cant-set"; // until set, so an exception still clears the words
   box.focus();
   try {

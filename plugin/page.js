@@ -13,7 +13,9 @@ const TICK_BOX = 'input[type="radio"], input[type="checkbox"]';
 const LIMIT = /application limit|limit on applications|maximum number of applications|too many applications/i;
 const INVISIBLE_CHECK = /size=invisible|checkbox-invisible/;
 const SEEN = { checkOpacity: true, checkVisibilityCSS: true };
-const CSS_ONLY = { checkVisibilityCSS: true }; // a site can draw a drop-down over a see-through box
+const CSS_ONLY = { checkVisibilityCSS: true }; // a site can draw a drop-down, a radio or a tick over a see-through box
+const LATE_MS = 1500; // after a fill, the form is looked at again this long after, twice at most
+const LATE_PASSES = 2;
 
 let running = false;
 
@@ -116,7 +118,7 @@ function boxes(root) {
   const found = new Map();
   for (const box of root.querySelectorAll("input, select, textarea")) {
     const key = box.name || box.id;
-    const shown = box.type === "file" || box.checkVisibility(box.matches(DROPDOWN) ? CSS_ONLY : SEEN);
+    const shown = box.type === "file" || box.checkVisibility(box.matches(`${DROPDOWN}, ${TICK_BOX}`) ? CSS_ONLY : SEEN);
     if (key && shown && !SKIPPED.has(box.type)) found.set(key, [...(found.get(key) ?? []), box]);
   }
   for (const box of document.querySelectorAll('input[type="file"]')) {
@@ -281,13 +283,48 @@ function readBack(done, left, root) {
   return { values, stuck };
 }
 
+// Whether a box already holds something: the owner's own text, or what the site put there. A late box is never written over.
+function holds(list) {
+  return list.some((box) => {
+    if (box.matches(TICK_BOX)) return box.checked;
+    return box.tagName === "SELECT" ? box.value !== "" : box.value.trim() !== "";
+  });
+}
+
+// Questions that appear once others are answered. The form is looked at again, at most LATE_PASSES times and LATE_MS
+// apart; only keys it had never shown are asked about, and a key is set once.
+async function lateLines(seen, touched, done, left, address, root) {
+  for (let pass = 0; pass < LATE_PASSES; pass += 1) {
+    await wait(LATE_MS);
+    if (stopHere(address, root)) return;
+    const found = boxes(root);
+    if (![...found.keys()].some((key) => !seen.has(key))) continue;
+    const reply = await ask({ do: "more", fields: [...found].map(([key, list]) => fieldOf(key, list)) });
+    for (const key of found.keys()) seen.add(key);
+    for (const line of reply?.pack ?? []) {
+      if (touched.has(line.key) || line.kind === "file") continue;
+      touched.add(line.key);
+      const list = boxes(root).get(line.key);
+      if (!list) left.push({ key: line.key, why: "no-box" });
+      else if (holds(list)) left.push({ key: line.key, why: "has-text" });
+      else await setLate(line, done, left, root);
+    }
+  }
+}
+
+async function setLate(line, done, left, root) {
+  const result = await setOne(line, root);
+  if (result.why) left.push({ key: line.key, why: result.why });
+  else done.push({ line });
+}
+
 function stopAt(kind, waiting, done, left, root) {
   const { values } = readBack(done, left, root);
   const rest = waiting.map((line) => ({ key: line.key, why: "not-reached" }));
   return report("stopped", kind, values, [...left, ...rest]);
 }
 
-async function fillLines(pack, address, root) {
+async function fillLines(pack, address, root, seen) {
   const lines = [...pack.filter((line) => line.kind === "file"), ...pack.filter((line) => line.kind !== "file")];
   const done = [];
   const left = [];
@@ -301,6 +338,7 @@ async function fillLines(pack, address, root) {
     else done.push({ line, name: result.name });
   }
   await quiet();
+  await lateLines(seen, new Set(pack.map((line) => line.key)), done, left, address, root);
   const late = stopHere(address, root);
   if (late) return stopAt(late, [], done, left, root);
   const { values, stuck } = readBack(done, left, root);
@@ -319,7 +357,7 @@ async function fillTheForm() {
   if (stop) return report("stopped", stop);
   const fields = [...boxes(root)].map(([key, list]) => fieldOf(key, list));
   const reply = await ask({ do: "form", fields });
-  if (reply?.pack) return fillLines(reply.pack, address, root);
+  if (reply?.pack) return fillLines(reply.pack, address, root, new Set(fields.map((field) => field.key)));
   return reply?.stop === "report" ? report("stopped", "unexpected-page") : undefined;
 }
 
