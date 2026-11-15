@@ -352,3 +352,19 @@ def test_a_refused_save_keeps_the_text_and_it_cannot_break_out_of_the_box(page):
     assert "at most 20,000 characters" in text
     assert "&lt;/textarea&gt;&lt;script&gt;alert(1)&lt;/script&gt;" in text
     assert "<script>alert(1)" not in text
+
+
+def mark_of(conn):
+    return one(conn, "SELECT text_by_you FROM jobs")[0]
+
+
+def test_text_you_paste_is_marked_yours_whether_the_job_is_new_or_saved_and_empty_text_marks_nothing(conn):
+    add(conn)
+    assert mark_of(conn) == 0
+    add(conn, "Train models.")
+    assert mark_of(conn) == 1
+
+
+def test_a_job_added_with_text_is_marked_yours_at_once(conn):
+    add(conn, "Train models.")
+    assert (description(conn), mark_of(conn)) == ("Train models.", 1)

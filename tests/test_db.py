@@ -745,6 +745,34 @@ def test_version_27_adds_the_computer_mark_to_jobs_and_changes_nothing_else(tmp_
         assert sorted(path.glob(f"{db.DB_FILE}.bak-v26")), "a backup is made before the upgrade"
 
 
+def test_version_28_adds_the_pasted_text_mark_to_jobs_and_changes_nothing_else(tmp_path, monkeypatch):
+    path = tmp_path / "upgraded"
+    with monkeypatch.context() as version_27:
+        version_27.setattr(db, "UPGRADES", db.UPGRADES[:27])
+        version_27.setattr(db, "SCHEMA_VERSION", 27)
+        db.setup(path, PASSWORD)
+        with closing(db.connect(path)) as conn:
+            with conn:
+                _scored_job(conn)
+            before = _everything(conn)
+            old = [row[1] for row in conn.execute("PRAGMA table_info(jobs)")]
+    with monkeypatch.context() as version_28:
+        version_28.setattr(db, "UPGRADES", db.UPGRADES[:28])
+        version_28.setattr(db, "SCHEMA_VERSION", 28)
+        with closing(db.connect(path)) as conn:
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == 28
+            found, rows = _everything(conn)
+            assert [row for row in found if row[1] != "jobs"] == [row for row in before[0] if row[1] != "jobs"]
+            assert {name: rows[name] for name in rows if name != "jobs"} == {
+                name: before[1][name] for name in before[1] if name != "jobs"
+            }
+            assert [row[1] for row in conn.execute("PRAGMA table_info(jobs)")] == [*old, "text_by_you"]
+            assert rows["jobs"] == [(*before[1]["jobs"][0], 0)]  # an old job's text is not marked
+            with pytest.raises(sqlcipher3.IntegrityError), conn:
+                conn.execute("UPDATE jobs SET text_by_you = 2")
+        assert sorted(path.glob(f"{db.DB_FILE}.bak-v27")), "a backup is made before the upgrade"
+
+
 def _scored_job(conn) -> None:
     """One job with a quick check and an AI score, both up to date."""
     conn.execute(

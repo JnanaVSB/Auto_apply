@@ -561,13 +561,43 @@ def test_looking_for_a_page_with_an_id_stays_quick_on_five_thousand_jobs(conn):
 # Text already there is replaced only by a refresh of the entry that is saved again, never by another entry merging in
 
 
-def test_text_you_pasted_stays_when_a_board_entry_or_a_company_page_merges_into_the_job(conn):
-    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+def mark(conn, text="My own words."):
+    """What Add job does with text you paste on a saved job."""
     with conn:
-        conn.execute("UPDATE jobs SET description = 'My own words.'")
+        conn.execute("UPDATE jobs SET description = ?, text_by_you = 1", (text,))
+
+
+def test_text_you_pasted_stays_through_the_first_merge_and_every_later_collection(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    mark(conn)
     jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)  # joins through the gh_jid link
-    assert rows(conn, "description") == [("My own words.",)]
-    assert len(rows(conn)) == 1
+    assert rows(conn, "description, text_by_you") == [("My own words.", 1)] and len(rows(conn)) == 1
+    for _ in range(2):  # the same board entry collected again, even with new words
+        jobs.save(conn, "greenhouse:acme", [replace(board_job(), description="Changed.")], ROLES, LATER)
+        jobs.save(conn, SIMPLIFY, [page_job()], ROLES, LATER)
+    assert rows(conn, "description, text_by_you") == [("My own words.", 1)]
+
+
+def test_the_mark_is_cleared_only_when_the_text_is_emptied_and_then_the_board_fills_it(conn):
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    mark(conn)
+    with conn:
+        conn.execute("UPDATE jobs SET description = NULL")
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert rows(conn, "description, text_by_you") == [("Train models.", 0)]
+    jobs.save(conn, "greenhouse:acme", [replace(board_job(), description="Newer.")], ROLES, LATER)
+    assert rows(conn, "description") == [("Newer.",)]  # a collected text refreshes again
+
+
+def test_a_job_added_with_pasted_text_is_marked_and_one_without_is_not(conn):
+    pasted = job(source="manual", source_job_id="https://acme.example/jobs/1", url="https://acme.example/jobs/1")
+    plain = job(source="manual", source_job_id="https://acme.example/jobs/2", url="https://acme.example/jobs/2")
+    jobs.save(conn, "manual", [replace(pasted, description="Mine.")], ROLES, NOW, complete=False, chosen=True)
+    jobs.save(conn, "manual", [plain], ROLES, NOW, complete=False, chosen=True)
+    assert rows(conn, "apply_url, text_by_you") == [
+        ("https://acme.example/jobs/1", 1),
+        ("https://acme.example/jobs/2", 0),
+    ]
 
 
 def test_a_job_with_no_text_gets_the_boards_text_when_it_merges_in(conn):

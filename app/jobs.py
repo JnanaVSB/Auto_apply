@@ -32,16 +32,19 @@ FIELDS = (
     "company", "title", "locations", "us_location", "remote", "level", "role_category", "sponsorship", "terms",
     "description", "salary", "date_posted",
 )  # fmt: skip
-SELECT_FIELDS = f"SELECT {', '.join(FIELDS)}, added_by_you, check_location, location_by_you FROM jobs WHERE id = ?"  # noqa: S608 (fixed names)
+SELECT_FIELDS = (
+    f"SELECT {', '.join(FIELDS)}, added_by_you, check_location, location_by_you, text_by_you FROM jobs WHERE id = ?"  # noqa: S608 (fixed names)
+)
 INSERT_JOB = """INSERT INTO jobs (apply_url, match_key, first_seen, last_seen, status, open_manually_only,
     added_by_you, company, title, locations, us_location, remote, level, role_category, sponsorship, terms,
-    description, salary, date_posted)
+    description, salary, date_posted, text_by_you)
     VALUES (:apply_url, :match_key, :now, :now, 'open', :manual, :chosen, :company, :title, :locations, :us_location,
-    :remote, :level, :role_category, :sponsorship, :terms, :description, :salary, :date_posted)"""
+    :remote, :level, :role_category, :sponsorship, :terms, :description, :salary, :date_posted, :text_by_you)"""
 UPDATE_JOB = """UPDATE jobs SET last_seen = :now, company = :company, title = :title, locations = :locations,
     us_location = :us_location, remote = :remote, level = :level, role_category = :role_category,
     sponsorship = :sponsorship, terms = :terms, description = :description, salary = :salary,
-    date_posted = :date_posted, added_by_you = :added, check_location = :check WHERE id = :id"""
+    date_posted = :date_posted, added_by_you = :added, check_location = :check, text_by_you = :text_by_you
+    WHERE id = :id"""
 # Who owns a job's details: the first Simplify entry / company-board entry that found it (see SIMPLIFY_OWNS),
 # or, when the job has none of that kind, the first entry of any kind. Entries are job_sources rows. A feed is no board.
 OWNERS = """SELECT
@@ -56,10 +59,6 @@ INACTIVE = "inactive on Simplify"  # only Simplify marks jobs inactive
 NOT_IN_FEED, FEED_OFF = "no longer in the feed", "feed turned off"
 BOARD_SHUT_DOWN, STOPPED_HIRING = "board shut down", "company stopped hiring"
 NOT_RECORDED = "reason not recorded (before 2026-10-21)"  # filled in on the source's next successful read
-KNOWN_ENTRY = "SELECT 1 FROM job_sources WHERE source = ? AND source_job_id = ?"
-# a board or feed entry of the job other than the one being saved: only those write a job's text
-OTHER_TEXT_SOURCE = """SELECT 1 FROM job_sources WHERE job_id = ? AND source NOT LIKE 'simplify:%'
-    AND source != 'manual' AND NOT (source = ? AND source_job_id = ?)"""
 SAVE_ENTRY = """INSERT INTO job_sources (source, source_job_id, job_id, listed, unlisted_on, unlisted_reason)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (source, source_job_id) DO UPDATE SET job_id = excluded.job_id,
     listed = excluded.listed, unlisted_reason = excluded.unlisted_reason, unlisted_on = CASE
@@ -295,23 +294,16 @@ def _save_one(conn: sqlcipher3.Connection, job: Job, roles: Roles, now: str, cou
             return
         values = fields | {"apply_url": url, "match_key": match_key(job), "now": now, "chosen": chosen}
         values["manual"] = is_simplify_site(url)
+        values["text_by_you"] = job.source == "manual" and bool(job.description)  # only Add job makes a manual job
         job_id = conn.execute(INSERT_JOB, values).lastrowid
     unlisted = (None, None) if job.listed else (now[:10], INACTIVE)
-    entry = (job_id, job.source, job.source_job_id)
-    # Text on a job that no board or feed has written is the owner's own (Simplify's lists carry none): a new entry that
-    # merges in fills an empty description and replaces nothing. A board refreshing its own listing is not new.
-    keep_text = (
-        not new
-        and conn.execute(KNOWN_ENTRY, entry[1:]).fetchone() is None
-        and (conn.execute(OTHER_TEXT_SOURCE, entry).fetchone() is None)
-    )
     # recorded before merging, so a newly found company board owns its details at once
     conn.execute(SAVE_ENTRY, (job.source, job.source_job_id, job_id, job.listed, *unlisted))
     counts.kept += job.listed
     if new:
         counts.new += 1
         return
-    *row, old_added, old_check, by_you = conn.execute(SELECT_FIELDS, (job_id,)).fetchone()
+    *row, old_added, old_check, by_you, text_by_you = conn.execute(SELECT_FIELDS, (job_id,)).fetchone()
     old = dict(zip(FIELDS, row, strict=True))
     owners = {"id": job_id, "source": job.source, "source_job_id": job.source_job_id}
     first_simplify, first_board, first, this_entry = conn.execute(OWNERS, owners).fetchone()
@@ -330,9 +322,12 @@ def _save_one(conn: sqlcipher3.Connection, job: Job, roles: Roles, now: str, cou
         name: value if value not in NOT_KNOWN and (old[name] in NOT_KNOWN or may_replace(name)) else old[name]
         for name, value in fields.items()
     }
-    if keep_text and old["description"] not in NOT_KNOWN:
+    keep_text = text_by_you and old["description"] not in NOT_KNOWN  # an emptied text is no longer yours
+    if keep_text:  # text you pasted is never replaced while it is there
         merged["description"] = old["description"]
-    conn.execute(UPDATE_JOB, merged | {"now": now, "id": job_id, "added": added, "check": check})
+    conn.execute(
+        UPDATE_JOB, merged | {"now": now, "id": job_id, "added": added, "check": check, "text_by_you": keep_text}
+    )
     counts.updated += merged != old or (added, check) != (old_added, old_check)
 
 

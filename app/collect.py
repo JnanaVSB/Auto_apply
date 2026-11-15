@@ -538,7 +538,7 @@ def _add_text(conn: sqlcipher3.Connection, row: tuple, pasted: str) -> str:
     if description and conn.execute(HAS_SOURCE_TEXT, (job_id,)).fetchone():
         return f"Already saved: {company}, {title}. Its text comes from its board or feed, so the text was not changed."
     with conn:  # the job goes back through scoring, by the job_text_changed trigger
-        conn.execute("UPDATE jobs SET description = ? WHERE id = ?", (pasted, job_id))
+        conn.execute("UPDATE jobs SET description = ?, text_by_you = 1 WHERE id = ?", (pasted, job_id))
     return f"Text saved: {company}, {title}"
 
 

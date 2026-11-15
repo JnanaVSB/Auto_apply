@@ -785,6 +785,10 @@ UPGRADES = (
     ALTER TABLE jobs ADD COLUMN for_computer INTEGER NOT NULL DEFAULT 0 CHECK (for_computer IN (0, 1));
     CREATE INDEX jobs_for_computer ON jobs (for_computer) WHERE for_computer = 1;  -- Ready reads only the marked jobs
     """,
+    """
+    -- 1: the job's text is one you pasted; collections never change it while it is there
+    ALTER TABLE jobs ADD COLUMN text_by_you INTEGER NOT NULL DEFAULT 0 CHECK (text_by_you IN (0, 1));
+    """,
 )
 SCHEMA_VERSION = len(UPGRADES)
 
