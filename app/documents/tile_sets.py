@@ -10,10 +10,9 @@ from dataclasses import dataclass, replace
 import sqlcipher3
 
 from app import db
-from app.documents.tiles import PREFIXES, Tile, new_id
+from app.documents.tiles import FACTS, PREFIXES, Tile, new_id
 from app.resume import CONTROL
 
-FACTS = ("name", "rest", "right", "second", "second_right", "link")
 LABELS = {"second_right": "second line's right side"}  # every other box is named as it is written
 MAX_TILES, MAX_FACT, MAX_BULLETS, MAX_BULLET, MAX_SKILLS, MAX_SKILL = 35, 300, 40, 1000, 100, 100
 FIELD = re.compile(r"tile\.([0-9]{1,2})\.(\w+)")  # one box of one entry on the Resume Profile page

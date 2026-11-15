@@ -190,7 +190,7 @@ def _one(conn: sqlcipher3.Connection, message: dict, cards: list[dict], read_all
     job, moved = (found[0] if len(found) == 1 else None), False
     if label == "other" and found:
         label = "unclear"  # a company you applied to wrote about the job and no phrase fits: the model or you decide
-    if label == "confirmation" and job is not None and tracker.stage(conn, job) not in (None, "ready", "applied"):
+    if label == "confirmation" and job is not None and tracker.stage_of(conn, job) not in (None, "ready", "applied"):
         label = "unclear"  # "thank you for applying" on a card already past Applied often opens a no
     if label == "other":
         return False, False

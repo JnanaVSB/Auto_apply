@@ -68,7 +68,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
             raise HTTPException(400, "Choose a round from the list.")
         if tracker.set_round(conn, job_id, round_):
             return RedirectResponse(f"{PAGE}?notice=round", 303)
-        if tracker.stage(conn, job_id) != "interview":  # moved meanwhile
+        if tracker.stage_of(conn, job_id) != "interview":  # moved meanwhile
             return RedirectResponse(f"{PAGE}?notice=stale", 303)
         return RedirectResponse(PAGE, 303)  # the same round: nothing to say
 

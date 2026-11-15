@@ -110,7 +110,7 @@ def test_a_files_hash_is_its_sha256_and_a_missing_pdf_is_noted_and_never_stops_t
 
 def test_a_card_moved_by_another_tab_leaves_no_record(conn, data_dir, monkeypatch):
     job, stages = made_up(conn, data_dir), iter([None, "interview"])  # in Ready at the check, gone at the move
-    monkeypatch.setattr(record.tracker, "stage", lambda *_: next(stages))
+    monkeypatch.setattr(record.tracker, "stage_of", lambda *_: next(stages))
     monkeypatch.setattr(record.tracker, "moved", lambda *_: False)
     with pytest.raises(
         Refused,
@@ -139,7 +139,7 @@ def test_a_record_saved_by_a_second_dashboard_meanwhile_is_refused_calmly(conn, 
     monkeypatch.setattr(record, "recorded", lambda *found: next(first, real(*found)))
     with pytest.raises(Refused, match="Already recorded on 2026-11-03"):
         record.submit(conn, data_dir, job, DAY, LINES)
-    assert one(conn, "SELECT count(*) FROM submissions")[0] == 1 and tracker.stage(conn, job["id"]) is None
+    assert one(conn, "SELECT count(*) FROM submissions")[0] == 1 and tracker.stage_of(conn, job["id"]) is None
 
 
 def test_no_card_or_no_finished_resume_says_what_to_do(conn, data_dir):
@@ -163,7 +163,7 @@ def test_a_card_added_as_an_application_is_recorded_with_your_standard_answers_a
     )
     found = record.recorded(conn, job)
     assert found["fields"][0] == {"question": "Name", "value": "Sam Lee Park", "from": "Questionnaire"}
-    assert found["files"] == [] and tracker.stage(conn, job) == "applied"
+    assert found["files"] == [] and tracker.stage_of(conn, job) == "applied"
 
 
 def test_a_card_past_ready_gets_its_record_and_stays_where_it_is(conn, data_dir):
@@ -172,7 +172,7 @@ def test_a_card_past_ready_gets_its_record_and_stays_where_it_is(conn, data_dir)
     tracker.move(conn, job["id"], "applied", "interview", DAY)
     assert record.submit(conn, data_dir, job, DAY, LINES) == "Recorded; the card stays in Interview"
     assert record.recorded(conn, job["id"])["submitted_on"] == "2026-11-04"
-    assert tracker.stage(conn, job["id"]) == "interview" and len(tracker.history(conn, job["id"])) == 2
+    assert tracker.stage_of(conn, job["id"]) == "interview" and len(tracker.history(conn, job["id"])) == 2
 
 
 def test_a_card_moved_back_after_the_record_is_noticed_and_the_record_stays(conn, data_dir):

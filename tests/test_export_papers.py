@@ -189,7 +189,7 @@ def test_every_line_ends_and_a_second_run_gives_the_same_bytes(conn, job, name):
 def test_a_later_move_only_adds_lines_at_the_end(conn, job, name):
     found = scenario(conn, job, name)
     old = papers.history(conn, job, found)
-    move(conn, job, tracker.stage(conn, job) or "ready", "offer", "2026-11-01")
+    move(conn, job, tracker.stage_of(conn, job) or "ready", "offer", "2026-11-01")
     new = papers.history(conn, job, found)
     assert new.startswith(old) and new != old and new.endswith("2026-11-01  Offer\n")
 

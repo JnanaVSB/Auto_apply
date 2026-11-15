@@ -3,13 +3,12 @@ entries (app/documents/tiles.py), and every PDF is built from the app's own temp
 offered (writer_sources.remove); nothing is deleted. On the Resume Profile page each file is a source of entries
 beside your Profile."""
 
-import hashlib
 import re
 from dataclasses import dataclass
 
 import sqlcipher3
 
-from app import db
+from app import db, resume
 from app.resume import CONTROL, MAX_BYTES, MIN_CHARACTERS, plain_text
 
 MAX_FILES = 5  # per upload
@@ -75,7 +74,7 @@ def upload(conn: sqlcipher3.Connection, form: dict[str, str]) -> int:
             problems.append(f"{name}: looks empty (almost no text after removing LaTeX)")
         elif name.lower() in names:
             problems.append(f"{name}: a file with this name is already uploaded; remove it first, or rename this file")
-        elif (fingerprint := hashlib.sha256(text.encode()).hexdigest()) in prints:
+        elif (fingerprint := resume.fingerprint(text)) in prints:
             problems.append(f"{name}: already uploaded as {prints[fingerprint]}")
         else:
             names.add(name.lower())

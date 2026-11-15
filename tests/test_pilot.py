@@ -63,7 +63,7 @@ def models(monkeypatch):
         return runner.llm.Reply(text, runner.llm.Usage(100, 0, 10))
 
     monkeypatch.setattr(runner.llm, "call", call)
-    monkeypatch.setattr(runner, "_scoring", lambda config: False)
+    monkeypatch.setattr(runner, "scoring_now", lambda config: False)
     return calls
 
 

@@ -1068,7 +1068,7 @@ def test_the_form_from_the_picker_links_the_e_mail_on_the_phone(phone, conn):
     token = re.search(r'name="csrf_token" value="([^"]+)"', phone.get(PICKER, headers=cookie).text)[1]
     form = {"job": str(jobs[0]), "label": "interview", "csrf_token": token}
     reply = phone.post("/tracker/emails/abc123/link", data=form, headers=cookie | ORIGIN, follow_redirects=False)
-    assert reply.headers["location"] == "/tracker/emails?done=moved" and tracker.stage(conn, jobs[0]) == "interview"
+    assert reply.headers["location"] == "/tracker/emails?done=moved" and tracker.stage_of(conn, jobs[0]) == "interview"
 
 
 def test_the_laptop_keeps_the_job_list_in_the_page_with_the_setting_on_or_empty(either, conn):

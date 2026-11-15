@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 import jinja2
 
-from app.documents.tiles import Tile
+from app.documents.tiles import FACTS, Tile
 from app.resume import CONTROL
 
 SPECIAL = {
@@ -26,7 +26,6 @@ SPECIAL = {
 }  # fmt: skip
 SPECIAL_CHARACTER = re.compile("|".join(map(re.escape, SPECIAL)))
 WEB = re.compile(r"https?://", re.I)  # the only links the PDF shows
-FACTS = ("name", "rest", "right", "second", "second_right", "link")
 HEADER = ("email", "phone", "place", "linkedin", "github", "portfolio", "scholar", "other_link")
 STRAIGHT = {'"': r"\textquotedbl{}", "'": r"\textquotesingle{}", "`": r"\textasciigrave{}"}
 AS_TYPED = re.compile(r"""["'`]|([-,<>])(?=\1)""")  # what LaTeX would turn into a curly quote, a dash or a guillemet

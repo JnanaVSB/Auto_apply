@@ -49,7 +49,11 @@ def from_latex(latex: str) -> Resume:
     text = plain_text(latex)
     if len(text) < MIN_CHARACTERS:
         raise ResumeError(f"Your resume looks empty (almost no text after removing LaTeX); check {WHERE}.")
-    return Resume(text, hashlib.sha256(text.encode()).hexdigest())
+    return Resume(text, fingerprint(text))
+
+
+def fingerprint(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def read_latex(data_dir: Path) -> str:

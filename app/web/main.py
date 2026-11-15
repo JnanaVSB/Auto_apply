@@ -246,24 +246,24 @@ def create_app(
         if queries.job(request.app.state.conn, queries.known(job_id)) is None:
             raise HTTPException(404)
         request.app.state.scorer.notice = request.app.state.scorer.start([job_id])
-        return RedirectResponse("/collect#scoring", 303)
+        return _to_scoring()
 
     @app.post("/score")
     async def score_now(request: Request) -> Response:
         request.app.state.scorer.notice = request.app.state.scorer.start()
-        return RedirectResponse("/collect#scoring", 303)  # so reloading the page never starts another run
+        return _to_scoring()  # so reloading the page never starts another run
 
     @app.post("/score/these")
     async def score_these(request: Request) -> Response:
         view = queries.Filters.from_address(urlsplit(_back(request.state.form.get("back", ""))).query)
         ids = queries.job_ids(request.app.state.conn, view, _scoring(), SCORE_THESE)
         request.app.state.scorer.notice = request.app.state.scorer.start(ids) if ids else "No jobs to score."
-        return RedirectResponse("/collect#scoring", 303)
+        return _to_scoring()
 
     @app.post("/score/stop")
     async def stop_scoring(request: Request) -> Response:
         request.app.state.scorer.cancel()
-        return RedirectResponse("/collect#scoring", 303)
+        return _to_scoring()
 
     @app.get("/score/progress")
     async def score_progress(request: Request) -> Response:
@@ -292,7 +292,7 @@ def create_app(
             raise HTTPException(400, "Choose a model that is downloaded in Ollama.")
         ids, scorer = answer_key.marked_open(request.app.state.conn), request.app.state.scorer
         scorer.notice = scorer.start(ids, model) if ids else "No marked open jobs to score: mark some jobs first."
-        return RedirectResponse("/collect#scoring", 303)
+        return _to_scoring()
 
     @app.post("/jobs/{job_id:int}/answer")
     async def answer(request: Request, job_id: int) -> Response:
@@ -622,6 +622,11 @@ def _back(address: str) -> str:
 def _to_job(job_id: int, form: dict[str, str]) -> Response:
     """Back to the job's page after a change, keeping the way back to the list."""
     return RedirectResponse(f"/jobs/{job_id}?back={quote(_back(form.get('back', '')), safe='')}", 303)
+
+
+def _to_scoring() -> Response:
+    """Back to the scoring part of the Collect page after pressing a score button."""
+    return RedirectResponse("/collect#scoring", 303)
 
 
 def _to_login(request: Request) -> Response:

@@ -24,10 +24,11 @@ LANE_CARDS = 30  # cards a lane shows before "Show all"
 LANE_PAGE = 100  # on the phone a full lane comes this many at a time
 BAD_DATE = "Choose the date you applied: not later than tomorrow, not before 2000."
 STALE = "Already moved in another tab: the board shows where it is now."
+FINISHED = "kind = 'resume' AND status = 'done'"  # a preparation with a finished resume version
 # A job, its card (t) and its newest finished resume version (f), for the board and the job page alike.
-CARDS = """FROM jobs j LEFT JOIN tracker t ON t.job_id = j.id
+CARDS = f"""FROM jobs j LEFT JOIN tracker t ON t.job_id = j.id
     LEFT JOIN (SELECT job_id, max(coalesce(finished_on, created_on)) AS done_on FROM preparations
-        WHERE kind = 'resume' AND status = 'done' GROUP BY job_id) f ON f.job_id = j.id"""
+        WHERE {FINISHED} GROUP BY job_id) f ON f.job_id = j.id"""  # noqa: S608 (fixed text)
 # A card past Ready always shows, whatever "Not interested", closed or its versions; Ready holds a job with a finished
 # resume version, or one you moved back, unless it is "Not interested".
 SHOWN = "(t.stage != 'ready' OR (j.not_interested = 0 AND (t.job_id IS NOT NULL OR f.job_id IS NOT NULL)))"
@@ -93,7 +94,7 @@ def add_application(
     if job_id is None:  # saved first; a job already saved needs no board, even if its posting is gone
         collect.add(conn, fetcher, link, details=(company, role))  # CollectError if it can't be saved
         job_id = collect.saved_job(conn, link)
-    now_in = stage(conn, job_id)
+    now_in = stage_of(conn, job_id)
     if now_in not in (None, "ready"):
         return f"Already on the Tracker, in {STAGES[now_in]}; not changed.", job_id
     if not move(conn, job_id, "ready", "applied", applied_on):
@@ -130,8 +131,8 @@ def on_board(conn: sqlcipher3.Connection, job_id: int) -> bool:
     """Whether the job has a card: a place on the Tracker, or a finished resume version (then it is in Ready)."""
     return bool(
         conn.execute(
-            "SELECT EXISTS (SELECT 1 FROM tracker WHERE job_id = :job) OR EXISTS (SELECT 1 FROM preparations "
-            "WHERE job_id = :job AND kind = 'resume' AND status = 'done')",
+            "SELECT EXISTS (SELECT 1 FROM tracker WHERE job_id = :job) OR EXISTS (SELECT 1 FROM preparations "  # noqa: S608 (fixed text)
+            f"WHERE job_id = :job AND {FINISHED})",
             {"job": job_id},
         ).fetchone()[0]
     )
@@ -143,7 +144,7 @@ def place(conn: sqlcipher3.Connection, job_id: int) -> tuple[str, str | None, bo
     return stage_, round_, bool(shown)
 
 
-def stage(conn: sqlcipher3.Connection, job_id: int) -> str | None:
+def stage_of(conn: sqlcipher3.Connection, job_id: int) -> str | None:
     """The card's stage, or None when it has no row (a job with a finished version is then in Ready)."""
     row = conn.execute("SELECT stage FROM tracker WHERE job_id = ?", (job_id,)).fetchone()
     return row[0] if row else None

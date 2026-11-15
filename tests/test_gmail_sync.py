@@ -101,7 +101,7 @@ def test_the_first_sync_reads_back_sorts_matches_and_keeps_only_what_needs_you(c
     assert gmail.queries[0].startswith(
         "newer_than:60d -in:sent -in:drafts -in:spam -in:trash -in:chats {from:greenhouse.io "
     )
-    assert tracker.stage(conn, acme) == "applied"
+    assert tracker.stage_of(conn, acme) == "applied"
     assert row(conn, "m1") == ("confirmation", acme, 1, 0, None, "[]")
     assert row(conn, "m2") == ("rejection", None, 0, 1, "Your application", "[]")
     assert row(conn, "m3") is None  # a newsletter leaves nothing behind
@@ -114,7 +114,7 @@ def test_the_next_sync_reads_only_new_e_mails_from_the_saved_position(conn, acme
     gmail.deliver(email("m2", "Acme <no-reply@greenhouse.io>", "Acme: we would like to schedule an interview"))
     gmail.added.append((gmail.position, "m1"))  # Gmail reporting an old one again: skipped
     assert sync.run(conn, gmail, 60, NOW) == "Read 1 new e-mail: 1 card moved, 0 to check."
-    assert len(gmail.queries) == 1 and tracker.stage(conn, acme) == "interview"
+    assert len(gmail.queries) == 1 and tracker.stage_of(conn, acme) == "interview"
     assert one(conn, "SELECT history_id FROM gmail_sync")[0] == "102"
 
 
@@ -125,7 +125,7 @@ def test_a_reply_in_the_same_thread_is_about_the_same_job(conn, acme):
               "2026-11-04T11:00:00+00:00"),
     )  # fmt: skip
     sync.run(conn, gmail, 60, NOW)
-    assert row(conn, "m2")[:3] == ("interview", acme, 1) and tracker.stage(conn, acme) == "interview"
+    assert row(conn, "m2")[:3] == ("interview", acme, 1) and tracker.stage_of(conn, acme) == "interview"
 
 
 def test_the_company_writing_with_no_phrase_is_unclear_for_the_local_model(conn, acme):
@@ -141,7 +141,7 @@ def test_the_company_writing_with_no_phrase_is_unclear_for_the_local_model(conn,
         "A quick note about your application",
         f"[{acme}]",
     )  # on the list until decided
-    assert tracker.stage(conn, acme) == "applied"
+    assert tracker.stage_of(conn, acme) == "applied"
 
 
 def test_two_jobs_the_e_mail_could_be_are_kept_to_check_with_both(conn, acme):
@@ -160,7 +160,7 @@ def test_a_history_gmail_no_longer_has_searches_from_the_last_sync(conn, acme):
     gmail.too_old = True
     gmail.deliver(email("m1", "Acme <no-reply@greenhouse.io>", "Thank you for applying to Acme"))
     sync.run(conn, gmail, 60, datetime(2026, 11, 20, tzinfo=UTC))
-    assert gmail.queries[1].startswith("after:2026/11/03 -in:sent") and tracker.stage(conn, acme) == "applied"
+    assert gmail.queries[1].startswith("after:2026/11/03 -in:sent") and tracker.stage_of(conn, acme) == "applied"
     assert one(conn, "SELECT history_id FROM gmail_sync")[0] == "101"
 
 
@@ -169,7 +169,7 @@ def test_an_e_mail_arriving_during_the_first_search_is_read_next_time(conn, acme
     gmail.arrives_during_search = email("late", "Acme <no-reply@greenhouse.io>", "Thank you for applying to Acme")
     sync.run(conn, gmail, 60, NOW)
     sync.run(conn, gmail, 60, NOW)
-    assert row(conn, "late")[0] == "confirmation" and tracker.stage(conn, acme) == "applied"
+    assert row(conn, "late")[0] == "confirmation" and tracker.stage_of(conn, acme) == "applied"
 
 
 def test_a_gmail_error_half_way_keeps_what_was_done_and_the_old_position(conn, acme):
@@ -224,7 +224,7 @@ def unclear_mailbox():
 def test_the_local_model_sorts_an_unclear_e_mail_with_its_card_off_the_list(conn, acme, answers):
     answers["A quick note about your application"] = "interview"
     result = sync.run(conn, unclear_mailbox(), 60, NOW, LOCAL)
-    assert row(conn, "m1") == ("interview", acme, 1, 0, None, "[]") and tracker.stage(conn, acme) == "interview"
+    assert row(conn, "m1") == ("interview", acme, 1, 0, None, "[]") and tracker.stage_of(conn, acme) == "interview"
     assert one(conn, "SELECT labelled_by FROM emails WHERE message_id = 'm1'")[0] == "local model"
     assert result.endswith(", 1 sorted by the local model.")
 
@@ -232,7 +232,7 @@ def test_the_local_model_sorts_an_unclear_e_mail_with_its_card_off_the_list(conn
 def test_other_takes_it_off_the_list_without_a_move(conn, acme, answers):
     answers["A quick note about your application"] = "other"
     sync.run(conn, unclear_mailbox(), 60, NOW, LOCAL)
-    assert row(conn, "m1") == ("other", acme, 0, 0, None, "[]") and tracker.stage(conn, acme) is None
+    assert row(conn, "m1") == ("other", acme, 0, 0, None, "[]") and tracker.stage_of(conn, acme) is None
 
 
 def test_an_e_mail_with_no_card_keeps_waiting_for_you_with_its_new_label(conn, acme, answers):
@@ -290,7 +290,7 @@ def test_failed_passes_never_move_the_restart_point(conn, acme):
     gmail.broken.clear()
     gmail.too_old = True
     sync.run(conn, gmail, 60, datetime(2026, 11, 25, tzinfo=UTC))
-    assert gmail.queries[-1].startswith("after:2026/11/03 ") and tracker.stage(conn, acme) == "applied"
+    assert gmail.queries[-1].startswith("after:2026/11/03 ") and tracker.stage_of(conn, acme) == "applied"
 
 
 @pytest.mark.parametrize("label", ["SENT", "DRAFT", "SPAM", "TRASH", "CHAT"])
@@ -300,7 +300,7 @@ def test_your_own_mail_drafts_spam_bin_and_chats_are_never_read(conn, acme, labe
     gmail.deliver(email("mine", "Me <me@gmail.example>", "Re: Acme", "Unfortunately I can't make Tuesday.", "t1",
                         labels=("INBOX", label)))  # fmt: skip
     sync.run(conn, gmail, 60, NOW)
-    assert row(conn, "mine") is None and tracker.stage(conn, acme) == "applied"
+    assert row(conn, "mine") is None and tracker.stage_of(conn, acme) == "applied"
 
 
 def test_a_company_s_ordinary_mail_leaves_nothing_behind_but_its_job_mail_is_looked_at(conn, acme):
@@ -331,7 +331,7 @@ def test_read_all_never_moves_a_card_on_mail_with_no_job_sign(conn, acme):
     tracker.move(conn, acme, "ready", "applied", NOW.date())
     gmail = FakeGmail(email("webinar", "Acme <news@acme.example>", "Confirm your availability for our webinar"))
     assert sync.run(conn, gmail, 60, NOW, read_all=True) == "Read 1 new e-mail: 0 cards moved, 1 to check."
-    assert tracker.stage(conn, acme) == "applied" and row(conn, "webinar")[:4] == ("unclear", acme, 0, 1)
+    assert tracker.stage_of(conn, acme) == "applied" and row(conn, "webinar")[:4] == ("unclear", acme, 0, 1)
 
 
 def test_a_chosen_period_is_read_once_and_leaves_the_regular_sync_where_it_was(conn, acme):
@@ -339,7 +339,7 @@ def test_a_chosen_period_is_read_once_and_leaves_the_regular_sync_where_it_was(c
     result = sync.period(conn, gmail, date(2026, 10, 1), date(2026, 10, 31))
     assert result == "Read 1 new e-mail from 2026-10-01 to 2026-10-31: 1 card moved, 0 to check."
     assert gmail.queries[0].startswith("after:2026/10/01 before:2026/11/01 -in:sent -in:drafts")
-    assert "{from:greenhouse.io " in gmail.queries[0] and tracker.stage(conn, acme) == "applied"
+    assert "{from:greenhouse.io " in gmail.queries[0] and tracker.stage_of(conn, acme) == "applied"
     assert one(conn, "SELECT count(*) FROM gmail_sync")[0] == 0  # nothing of the regular sync's is saved
     assert sync.period(conn, gmail, date(2026, 10, 1), date(2026, 10, 31)).startswith("Read 0 new e-mails")
 
@@ -391,14 +391,14 @@ def test_your_decision_while_the_model_reads_wins(conn, acme, monkeypatch):
     monkeypatch.setattr(model, "label", slow)
     sync.run(conn, unclear_mailbox(), 60, NOW, LOCAL)
     assert one(conn, "SELECT label, labelled_by FROM emails WHERE message_id = 'm1'") == ("rejection", "you")
-    assert tracker.stage(conn, acme) == "rejected"
+    assert tracker.stage_of(conn, acme) == "rejected"
 
 
 @pytest.mark.parametrize("stage, kept", [("applied", ("confirmation", 0)), ("interview", ("unclear", 1))])
 def test_thank_you_for_applying_is_quiet_in_applied_and_looked_at_past_it(conn, acme, stage, kept):
     tracker.move(conn, acme, "ready", stage, NOW.date())
     sync.run(conn, FakeGmail(email("m1", "Acme <no-reply@greenhouse.io>", "Thank you for applying to Acme")), 60, NOW)
-    assert (row(conn, "m1")[0], row(conn, "m1")[3]) == kept and tracker.stage(conn, acme) == stage
+    assert (row(conn, "m1")[0], row(conn, "m1")[3]) == kept and tracker.stage_of(conn, acme) == stage
 
 
 def test_a_shop_s_unfortunately_about_no_job_leaves_nothing(conn, acme):
@@ -515,7 +515,7 @@ def test_the_local_model_stops_and_saves_nothing_after_disconnect(conn, data_dir
     with pytest.raises(GmailError, match="disconnected"):
         sync.run(conn, gmail, 60, NOW, LOCAL)
     assert row(conn, "m1") == ("unclear", acme, 0, 1, "A quick note about your application", f"[{acme}]")  # not sorted
-    assert tracker.stage(conn, acme) is None
+    assert tracker.stage_of(conn, acme) is None
 
 
 def test_a_pass_with_the_same_sign_in_all_through_saves_its_position_as_before(conn, acme):

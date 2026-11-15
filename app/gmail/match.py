@@ -10,7 +10,8 @@ import sqlcipher3
 from app import tracker
 from app.gmail.classify import job_system
 
-LEGAL = ("inc", "llc", "ltd", "corp", "corporation", "co", "company")  # the same list as actions.LEGAL_ENDINGS
+# Legal endings dropped from company names; also used by the settings pages (web/actions.py).
+LEGAL = ("inc", "llc", "ltd", "corp", "corporation", "co", "company")
 CARDS = f"SELECT j.id, j.company, j.title {tracker.CARDS} WHERE {tracker.SHOWN}"  # noqa: S608 (fixed text)
 WORD = re.compile(r"[a-z0-9]+")
 

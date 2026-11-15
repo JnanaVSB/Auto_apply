@@ -190,7 +190,7 @@ def test_resume_only_is_the_writer_alone_in_one_call(conn, data_dir, monkeypatch
     calls = []
     monkeypatch.setattr(runner.llm, "call", lambda role, system, user, *a, **k: calls.append(user) or
                         runner.llm.Reply(GOOD, runner.llm.Usage()))  # fmt: skip
-    monkeypatch.setattr(runner, "_scoring", lambda config: False)
+    monkeypatch.setattr(runner, "scoring_now", lambda config: False)
     alone = flow.start(conn, config, job, writer_only=True)
     assert json.loads(one(conn, "SELECT council FROM preparations")[0]) == {"members": {}, "names": {}}
     runner.run(conn, config, runner.State(), datetime.now(UTC))

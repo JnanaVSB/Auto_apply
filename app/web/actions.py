@@ -20,12 +20,12 @@ from app import collect, db, jobs
 from app import config as settings_file
 from app.config import AISettings, Config, ConfigError, ScoringSettings, SourceSettings, load_config
 from app.fetch import Fetcher, FetchError, NotFound
+from app.gmail.match import LEGAL
 from app.keychain import KeychainError
 from app.sources import BOARD_NAME, SourceError, closed_site, greenhouse
 from app.sources.boards import BOARDS
 from app.sources.feeds import FEEDS
 
-LEGAL_ENDINGS = {"inc", "llc", "ltd", "corp", "corporation", "co", "company"}
 MAX_NAME = 100
 CANT_SAVE = (ConfigError, KeychainError, db.DatabaseError, collect.CollectError)  # said as they are
 CANT_READ = (FetchError, SourceError)  # "The job's board could not be read (…)."
@@ -118,7 +118,7 @@ def board_names(company: str) -> list[str]:
     plain = unicodedata.normalize("NFKD", company).encode("ascii", "ignore").decode().lower()  # Société -> societe
     words = re.findall(r"[a-z0-9]+", plain)
     shorter = list(words)
-    while len(shorter) > 1 and shorter[-1] in LEGAL_ENDINGS:
+    while len(shorter) > 1 and shorter[-1] in LEGAL:
         shorter.pop()
     names = ("".join(words), "-".join(words), "".join(shorter))
     return [name for name in dict.fromkeys(names) if BOARD_NAME.fullmatch(name)]

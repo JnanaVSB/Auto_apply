@@ -39,7 +39,7 @@ DOUBTS = {  # the job page's pop-up asks before the Writer works on such a job: 
     "not-ready": "This job is not ready (no score at or above your threshold with your current resume).",
 }
 ANYWAY = " Press OK to proceed anyway."
-NO_WRITER = "Choose the Writer's model on the Writer settings page (Settings, then Writer settings) first."
+NO_WRITER_YET = "Choose the Writer's model on the Writer settings page (Settings, then Writer settings) first."
 NO_COUNCIL = "Choose the council's members in Settings first, or press Resume only for the Writer alone."
 OUT_OF_DATE = "This page is out of date: reload it"
 BUSY_JOB = "The Writer is still working on this job: try again when it's done."
@@ -319,7 +319,7 @@ def add_routes(
         return RedirectResponse(f"/jobs/{job_id}", 303)
 
 
-PROBLEMS = {"tiles": TILES_FIRST, "writer": NO_WRITER, "council": NO_COUNCIL} | {
+PROBLEMS = {"tiles": TILES_FIRST, "writer": NO_WRITER_YET, "council": NO_COUNCIL} | {
     doubt: f"{text} To proceed anyway, press the button on the job's page and confirm."
     for doubt, text in DOUBTS.items()
 }  # a doubt refused: the press came from a page that didn't ask (the Ready page, or one shown before it changed)

@@ -28,7 +28,7 @@ TO_CHECK = """SELECT message_id, received_on, sender_domain, subject, label, can
 
 def update(conn: sqlcipher3.Connection, job_id: int, label: str, received_on: datetime) -> bool:
     """Move the card if the e-mail's label says so (`received_on`: aware); whether it moved."""
-    target, current = TARGET.get(label), tracker.stage(conn, job_id) or "ready"
+    target, current = TARGET.get(label), tracker.stage_of(conn, job_id) or "ready"
     forward = target in FORWARD and current in FORWARD and FORWARD.index(target) > FORWARD.index(current)
     if not (forward or (target == "rejected" and current in FORWARD[:-1])):
         return False

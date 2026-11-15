@@ -58,6 +58,7 @@ SAVE_SOURCE = """INSERT INTO sources (name, etag, last_ok, found_by) VALUES (?, 
 # the day it was retired.
 LINK_BOARD = """INSERT INTO sources (name, found_by) VALUES (?, 'simplify') ON CONFLICT (name)
     DO UPDATE SET misses = 0, retired_on = NULL WHERE retired_on IS NOT NULL AND ? > retired_on"""
+NO_ROLES = jobs.Roles.from_settings(RoleSettings())  # no target roles: the same empty set for every job you add
 LISTED_BY = "SELECT count(*) FROM job_sources WHERE source = ? AND listed = 1"
 SAVED_BY_LINK = "SELECT id, company, title, description FROM jobs WHERE apply_url = ?"
 # Simplify's lists never give a job's text, so only a board or a feed can have written it
@@ -546,9 +547,7 @@ def add(
         job.company, job.title, job.description = company.strip(), title.strip(), pasted or None
         if not job.company or not job.title:
             raise CollectError("Both the company and the job title are needed.")
-    counts = jobs.save(
-        conn, source, [job], jobs.Roles.from_settings(RoleSettings()), now(), complete=False, chosen=True
-    )
+    counts = jobs.save(conn, source, [job], NO_ROLES, now(), complete=False, chosen=True)
     if counts.skipped:
         raise CollectError("That link cannot be used; copy the job's address straight from the browser.")
     if posting:

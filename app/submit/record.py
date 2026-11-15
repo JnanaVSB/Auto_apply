@@ -128,7 +128,7 @@ def submit(
         raise Refused(ALREADY.format(found["submitted_on"]))
     if not tracker.date_allowed(on, date.today()):
         raise Refused(tracker.BAD_DATE)
-    stage = tracker.stage(conn, job_id)
+    stage = tracker.stage_of(conn, job_id)
     past_ready = stage not in (None, "ready")  # Gmail first, or Add an application: maybe with no resume version at all
     if not past_ready and (not tracker.on_board(conn, job_id) or runs.last_done(conn, job_id) is None):
         raise Refused(NO_CARD)
@@ -154,7 +154,7 @@ def submit(
             raise
         raise Refused(ALREADY.format(found["submitted_on"])) from None
     except _Moved:
-        stage = STAGES[tracker.stage(conn, job_id) or "ready"]
+        stage = STAGES[tracker.stage_of(conn, job_id) or "ready"]
         raise Refused(f"The card moved meanwhile: it is in {stage} now. Nothing was recorded: press I submitted it "
                       "again") from None  # fmt: skip
     return f"Recorded; the card stays in {STAGES[stage]}" if past_ready else None

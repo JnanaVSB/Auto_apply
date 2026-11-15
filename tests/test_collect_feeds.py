@@ -119,7 +119,7 @@ def test_a_job_on_the_tracker_gone_from_the_feed_closes_and_keeps_its_card(conn,
     job_id = put_on_tracker(conn, "tracker")
     run(conn, data_dir, feed(listing(OTHER_LINK, "ML Intern")))
     assert state(conn)[0] == ("ML Engineer", "no longer available", jobs.NOT_IN_FEED)
-    assert tracker.stage(conn, job_id) == "applied"
+    assert tracker.stage_of(conn, job_id) == "applied"
 
 
 def test_switching_a_feed_off_closes_its_jobs_and_keeps_them_findable(conn, data_dir):
@@ -136,11 +136,11 @@ def test_switching_a_feed_off_closes_its_jobs_and_keeps_them_findable(conn, data
 def test_switching_a_feed_off_never_touches_a_job_on_the_tracker(conn, data_dir, how):
     run(conn, data_dir, feed(listing(), listing(OTHER_LINK, "ML Intern")))
     job_id = put_on_tracker(conn, how)
-    stage, before = tracker.stage(conn, job_id), entry(conn)
+    stage, before = tracker.stage_of(conn, job_id), entry(conn)
     run(conn, data_dir, {}, OFF)
     assert state(conn) == [("ML Engineer", "open", None), ("ML Intern", "no longer available", jobs.FEED_OFF)]
     assert one(conn, "SELECT listed, unlisted_reason FROM job_sources WHERE job_id = ?", job_id) == (1, None)
-    assert tracker.stage(conn, job_id) == stage and before == (1, None, None)
+    assert tracker.stage_of(conn, job_id) == stage and before == (1, None, None)
 
 
 def test_switching_a_feed_off_leaves_a_job_a_board_lists_open(conn, data_dir):

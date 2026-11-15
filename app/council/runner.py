@@ -132,7 +132,7 @@ def _open(role: AIRole, state: State, now: datetime) -> bool:
 def _reserve(conn: sqlcipher3.Connection, config: Config, calls: list[flow.Call], now: datetime) -> list[tuple]:
     """Each call written down as sent, with its largest possible cost set aside, if that fits your limits; laptop
     calls only while no scoring run uses the graphics card. Returns (call, step id, mode, set aside, tries)."""
-    scoring = _scoring(config)
+    scoring = scoring_now(config)
     sent, day = [], spending.today()
     for call in calls:
         if call.role.service == "ollama" and scoring:
@@ -396,7 +396,7 @@ def _service(role: AIRole) -> str:
     return "openai" if host == OPENAI_HOST else f"own {host}"
 
 
-def _scoring(config: Config) -> bool:
+def scoring_now(config: Config) -> bool:
     """Whether a scoring run uses the graphics card now (the laptop's calls then wait)."""
     try:
         with closing(collect.lock(config.data_dir, score.SCORE_LOCK, score.BUSY)):

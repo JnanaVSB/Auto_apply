@@ -45,7 +45,7 @@ def test_the_list_shows_each_e_mail_s_subject_as_text_and_its_likely_cards(clien
 def test_linking_to_a_card_moves_it_and_forgets_the_subject(client, conn, jobs):
     email(conn, "abc123", candidates=f"[{jobs[0]}]")
     reply = post(client, "/tracker/emails/abc123/link", job=str(jobs[0]), label="interview")
-    assert reply.headers["location"] == "/tracker/emails?done=moved" and tracker.stage(conn, jobs[0]) == "interview"
+    assert reply.headers["location"] == "/tracker/emails?done=moved" and tracker.stage_of(conn, jobs[0]) == "interview"
     assert one(conn, "SELECT job_id, label, labelled_by, moved, to_check, subject, candidates FROM emails") == (
         jobs[0], "interview", "you", 1, 0, None, "[]"
     )  # fmt: skip

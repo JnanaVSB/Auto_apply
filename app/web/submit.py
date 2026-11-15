@@ -24,7 +24,7 @@ from app.submit import Field, FormError, fill_words, fills, greenhouse, lever, m
 from app.submit.match import MINE, WRITER
 from app.submit.preview import Preview
 from app.web import actions, queries
-from app.web.prepare import BUSY_JOB, NO_WRITER, writer_chosen
+from app.web.prepare import BUSY_JOB, NO_WRITER_YET, writer_chosen
 
 READERS = {"greenhouse": (greenhouse, "api"), "lever": (lever, "page")}  # site -> its reader, and where it reads from
 READ_FROM = {"api": "Greenhouse's public job board", "page": "Lever's application page", "browser": "the browser"}
@@ -43,11 +43,11 @@ MAX_LINE, MAX_LONG = 2_000, 20_000  # characters of a short and a long answer
 GONE = "This question is no longer on the form: read it again"
 NAMES_COMPANY = "This answer names {}, so it is kept for this job only"
 NOT_HERE = "This question isn't answered here: do it in the window"
-PROMISE = "You do this yourself in the window: the app never answers it"
+PROMISE_SAID = "You do this yourself in the window: the app never answers it"
 EMPTY = "Type an answer, or press Leave it empty"
 MARKER = "That text is one the app keeps for itself: write your answer another way"
 INVISIBLE = "The answer holds an invisible character: type it again"
-NOT_A_CHOICE = "Choose from the form's own choices"
+NOT_A_CHOICE_SAID = "Choose from the form's own choices"
 REQUIRED = "This form requires it: decide in the window, or skip this job"
 NOT_OPTIONAL = "This question is required: answer it, or do it in the window"
 NO_YES = "This consent has no single yes choice: decide in the window"
@@ -215,7 +215,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
         """Write answers: the Writer drafts the form's long questions, in the background."""
         conn, job = request.app.state.conn, _job(request, job_id)
         if not writer_chosen():
-            return _part(request, job, failed=NO_WRITER)
+            return _part(request, job, failed=NO_WRITER_YET)
         if runs.writing(conn, job_id):
             return _part(request, job, failed=BUSY_JOB)
         try:
@@ -316,7 +316,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
         if field is None or field.kind == "hidden":
             return job, None, GONE
         if not promise and wordings.care(field, job["company"]) == wordings.PROMISE:
-            return job, field, PROMISE
+            return job, field, PROMISE_SAID
         return job, field, None
 
     def _part(request: Request, job: dict, note: str | None = None, failed: str | None = None) -> HTMLResponse:
@@ -442,7 +442,7 @@ def _typed(field: Field, form: dict[str, str]) -> str:
             value for name, value in form.items() if name.startswith("choice.")
         ]  # fmt: skip
         if not chosen or not all(value in labels for value in chosen):
-            raise _Refused(NOT_A_CHOICE)
+            raise _Refused(NOT_A_CHOICE_SAID)
         return "\n".join(dict.fromkeys(labels[value] for value in chosen))
     text = form.get("answer", "").replace("\r\n", "\n")  # a browser sends a long box's new lines as \r\n
     if CONTROL.search(text):

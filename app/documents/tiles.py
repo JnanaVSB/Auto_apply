@@ -20,6 +20,7 @@ KINDS = (  # words in a section heading that give its kind, tried in this order;
     ("experience", ("experience", "employment", "work", "internship")),
     ("summary", ("summary", "objective", "profile", "about")),
 )
+FACTS = ("name", "rest", "right", "second", "second_right", "link")
 PREFIXES = {
     "experience": "exp", "project": "proj", "education": "edu", "publication": "pub", "skills": "skills",
     "award": "award", "summary": "sum", "other": "other",

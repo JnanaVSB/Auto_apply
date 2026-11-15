@@ -26,7 +26,7 @@ def card(conn, job):
 
 
 def test_i_applied_starts_the_day_counter_and_records_the_move(conn, job):
-    assert tracker.stage(conn, job) is None
+    assert tracker.stage_of(conn, job) is None
     assert tracker.move(conn, job, "ready", "applied", DAY)
     assert card(conn, job) == ("applied", None, "2026-11-04")
     assert [(m["from_stage"], m["to_stage"], m["moved_by"]) for m in tracker.history(conn, job)] == [
@@ -81,7 +81,7 @@ def test_an_unknown_round_is_refused(conn, job):
 
 def test_a_card_not_on_the_board_is_not_where_the_page_showed_it(conn, job):
     assert not tracker.move(conn, job, "applied", "interview", DAY)
-    assert tracker.stage(conn, job) is None and moves(conn, job) == 0
+    assert tracker.stage_of(conn, job) is None and moves(conn, job) == 0
 
 
 def lane(conn, stage, stale_days=21, show_all=None):
@@ -294,7 +294,7 @@ def test_a_saved_job_goes_to_applied_even_when_its_posting_is_gone_or_the_board_
 def test_a_move_or_round_change_whose_history_fails_changes_nothing(conn, job, monkeypatch):
     with pytest.raises(sqlcipher3.IntegrityError):
         tracker.move(conn, job, "ready", "applied", DAY, moved_by="robot")
-    assert tracker.stage(conn, job) is None and moves(conn, job) == 0
+    assert tracker.stage_of(conn, job) is None and moves(conn, job) == 0
     tracker.move(conn, job, "ready", "interview", DAY)
     monkeypatch.setattr(tracker, "ADD_MOVE", "INSERT INTO no_such_table VALUES (?, ?, ?, ?, ?, ?)")
     with pytest.raises(sqlcipher3.OperationalError):
@@ -359,4 +359,4 @@ def test_a_move_inside_a_bigger_save_rolls_back_with_it(conn):
     with pytest.raises(RuntimeError), conn:
         assert tracker.moved(conn, job, "ready", "applied", DAY)
         raise RuntimeError("the rest of the save failed")
-    assert tracker.stage(conn, job) is None and tracker.history(conn, job) == []
+    assert tracker.stage_of(conn, job) is None and tracker.history(conn, job) == []

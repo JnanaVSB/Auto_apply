@@ -15,11 +15,10 @@ from app.config import OPENAI_HOST, REVIEWERS, AIRole, Config, ConfigError, load
 from app.council import automatic, estimate, reviewers
 from app.resume import CONTROL
 from app.web import actions
-from app.web.writer_settings import OPENAI_ADDRESS, SWAP, WHOLE, saved_keys
+from app.web.writer_settings import OPENAI_ADDRESS, SWAP, saved_keys
 
 PAGE = "/settings/council"
 GEMMA, QWEN = "gemma4:26b-a4b-it-q8_0", "qwen3.6:35b-a3b"
-ADDED = ("x1", "x2", "x3")
 MAX_INSTRUCTIONS = 20_000  # characters
 
 
@@ -70,7 +69,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
     @app.post(PAGE)
     async def save_council(request: Request) -> Response:
         form = request.state.form
-        council = {name: _whole(form.get(name, "")) for name in ("rounds", "turns", "daily_jobs")} | {
+        council = {name: actions.whole(form.get(name, "")) for name in ("rounds", "turns", "daily_jobs")} | {
             "start": form.get("start", "").strip(), "end": form.get("end", "").strip(),
             "automatic": form.get("automatic") == "on", "any_time": form.get("any_time") == "on",
         }  # fmt: skip
@@ -91,7 +90,9 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
         """Adds a member, or changes one you added: its name, whether it reviews letters, its instructions."""
         form, config = request.state.form, load_config()
         data_dir, extra = config.data_dir, list(config.ai.extra)
-        member = form.get("id") or next((found for found in ADDED if found not in {m.id for m in extra}), None)
+        member = form.get("id") or next(
+            (found for found in reviewers.ADDED if found not in {m.id for m in extra}), None
+        )
         if member is None:  # an id from the form is checked with the settings (x1 to x3) before any file is written
             return _view(request, page, problem="At most 3 members can be added.")
         text = CONTROL.sub("", form.get("instructions", "")).strip()
@@ -115,7 +116,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
     @app.post(PAGE + "/members/{member}/remove")
     async def remove_member(request: Request, member: str) -> Response:
         """Stops a member you added from reviewing new versions; its earlier answers and instructions are kept."""
-        if member not in ADDED:
+        if member not in reviewers.ADDED:
             raise HTTPException(404)
 
         def change(old: dict) -> dict:
@@ -140,11 +141,6 @@ def _write_instructions(data_dir, member: str, text: str) -> None:
     new.write_text(text + "\n", encoding="utf-8")
     new.chmod(0o600)
     os.replace(new, folder / f"{member}.md")
-
-
-def _whole(text: str) -> int | str:
-    text = text.strip()
-    return int(text) if WHOLE.fullmatch(text) else text
 
 
 def tier(config: Config) -> str:

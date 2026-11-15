@@ -64,7 +64,7 @@ def models(monkeypatch):
         return reply if isinstance(reply, llm.Reply) else llm.Reply(reply, USED)
 
     monkeypatch.setattr(runner.llm, "call", call)
-    monkeypatch.setattr(runner, "_scoring", lambda config: False)
+    monkeypatch.setattr(runner, "scoring_now", lambda config: False)
     return calls, scripted
 
 

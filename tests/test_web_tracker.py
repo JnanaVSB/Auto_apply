@@ -44,7 +44,7 @@ def test_the_page_shows_six_lanes_and_a_ready_card_and_the_menu_has_tracker(clie
 def test_i_applied_moves_the_card_and_a_second_tab_is_told(client, conn, ready):
     reply = post(client, f"/tracker/{ready}/move", **{"from": "ready", "to": "applied"})
     assert (reply.status_code, reply.headers["location"]) == (303, "/tracker?notice=applied")
-    assert tracker.stage(conn, ready) == "applied"
+    assert tracker.stage_of(conn, ready) == "applied"
     assert "Moved to Applied." in client.get(reply.headers["location"]).text
     again = post(client, f"/tracker/{ready}/move", **{"from": "ready", "to": "applied"})
     assert again.headers["location"] == "/tracker?notice=stale"
@@ -63,7 +63,7 @@ def test_an_unknown_job_is_not_found(client, action):
 
 def test_a_move_without_the_page_s_token_is_refused(client, conn, ready):
     reply = client.post(f"/tracker/{ready}/move", data={"from": "ready", "to": "applied"}, follow_redirects=False)
-    assert reply.status_code == 403 and tracker.stage(conn, ready) is None
+    assert reply.status_code == 403 and tracker.stage_of(conn, ready) is None
 
 
 def test_the_round_is_saved_only_on_an_interview_card(client, conn, ready):
@@ -188,7 +188,7 @@ def test_a_job_without_a_finished_version_cannot_be_moved_onto_the_board(client,
         job = add_job(conn, "No version")
     reply = post(client, f"/tracker/{job}/move", **{"from": "ready", "to": "offer"})
     assert reply.status_code == 400 and "has no finished resume version" in reply.text
-    assert tracker.stage(conn, job) is None
+    assert tracker.stage_of(conn, job) is None
 
 
 @pytest.mark.parametrize(

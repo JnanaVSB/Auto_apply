@@ -461,7 +461,7 @@ def test_help_added_in_another_tab_refuses_use_and_use_all(client, conn, data_di
 def test_use_on_a_line_that_is_no_suggestion_keeps_nothing(client, conn, data_dir, job):
     assert form_part.CHANGED_SUGGESTION in press(client, job, "use", field=HOBBY.key).text
     assert one(conn, "SELECT count(*) FROM form_answers")[0] == 0
-    assert form_part.PROMISE in press(client, job, "use", field=AI.key).text
+    assert form_part.PROMISE_SAID in press(client, job, "use", field=AI.key).text
 
 
 def test_a_writer_draft_is_open_and_use_keeps_it_as_yours(client, conn, data_dir):
@@ -706,7 +706,7 @@ def test_a_card_gmail_moved_first_gets_its_record_and_the_part_says_so(client, c
     tracker.move(conn, job, "ready", "applied", date(2026, 11, 3))
     tracker.move(conn, job, "applied", "interview", date(2026, 11, 4))
     text = press(client, job, "submitted", on="2026-11-04").text
-    assert "Recorded; the card stays in Interview" in text and tracker.stage(conn, job) == "interview"
+    assert "Recorded; the card stays in Interview" in text and tracker.stage_of(conn, job) == "interview"
 
 
 def test_a_card_moved_back_after_the_record_is_said_above_it(client, conn, job):

@@ -19,7 +19,7 @@ from app.gmail import client, sync
 from app.keychain import KeychainError, get_secret
 
 LOCK = "gmail-lock.db"
-BUSY = "A Gmail sync is running in another dashboard; it carries on there."
+ELSEWHERE = "A Gmail sync is running in another dashboard; it carries on there."
 PERIOD_BUSY = "A Gmail sync is running in another dashboard; press Read this period again in a moment."
 NOT_CONNECTED = "Gmail isn't connected (Settings → Gmail)."
 log = logging.getLogger("app.web")
@@ -94,20 +94,20 @@ class Mailer:
 
     def _words(self, period: tuple[date, date] | None) -> str:
         try:
-            with closing(collect.lock(self.data_dir, LOCK, BUSY)), closing(db.connect(self.data_dir)) as conn:
+            with closing(collect.lock(self.data_dir, LOCK, ELSEWHERE)), closing(db.connect(self.data_dir)) as conn:
                 config = load_config()
                 sign_in = get_secret(client.CLIENT_ID), get_secret(client.CLIENT_SECRET), get_secret(client.REFRESH)
                 if not all(sign_in):
                     return NOT_CONNECTED
                 with client.Gmail(*sign_in, transport=self.transport) as gmail:
                     # the local model waits while scoring uses the graphics card
-                    role, scoring = config.ai.evaluator, lambda: runner._scoring(config)
+                    role, scoring = config.ai.evaluator, lambda: runner.scoring_now(config)
                     if period:
                         return sync.period(conn, gmail, *period, role, scoring, config.gmail_read_all)
                     return sync.run(conn, gmail, config.gmail_lookback_days, datetime.now(UTC), role, scoring,
                                     config.gmail_read_all)  # fmt: skip
         except (client.GmailError, KeychainError, collect.CollectError) as error:
-            return PERIOD_BUSY if period and str(error) == BUSY else str(error)
+            return PERIOD_BUSY if period and str(error) == ELSEWHERE else str(error)
         except ConfigError as error:
             return f"The settings can't be read: {error}"
         except (db.DatabaseError, sqlcipher3.Error, OSError) as error:
