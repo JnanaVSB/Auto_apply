@@ -78,6 +78,15 @@ def test_only_open_ready_jobs_from_the_current_resume_are_listed(client, jobs):
     assert "confirm first: Profile" in text and "uses: Profile" in text
 
 
+def test_a_job_with_no_description_says_so_and_one_with_text_does_not(client, conn, jobs):
+    mark = "No description: paste it with"
+    with conn:
+        scored(conn, jobs["Fresh"], score=85, title_only=1)
+        scored(conn, jobs["Anyway"], score=85, title_only=0)
+    text = client.get("/ready").text
+    assert text.count(mark) == 1 and 'href="/add">Add job</a>' in text
+
+
 def test_prepare_needs_confirmed_tiles_from_the_current_resume(client, conn, jobs):
     assert press(client, jobs["Fresh"]).headers["location"] == "/ready?problem=tiles"
     confirm_tiles(conn, "resume-before")  # tiles from an older resume don't count

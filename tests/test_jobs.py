@@ -1,5 +1,6 @@
 """Shared job rules and saving, on a throwaway encrypted database with made-up jobs."""
 
+import time
 from dataclasses import replace
 
 import pytest
@@ -7,7 +8,7 @@ import sqlcipher3
 
 from app import jobs
 from app.config import RoleSettings
-from app.sources import Job
+from app.sources import Job, gh_jid_of
 
 ROLES = jobs.Roles.from_settings(
     RoleSettings(simplify_categories=["AI/ML/Data"], keywords=["machine learning", "AI", "RL"])
@@ -483,3 +484,75 @@ def test_a_job_gone_while_its_feed_was_off_ends_up_no_longer_in_the_feed(conn):
     assert rows(conn, STATE) == [GONE_FROM_FEED]
     assert conn.execute("SELECT unlisted_on, unlisted_reason FROM job_sources").fetchall() == [
         ("2026-10-20", jobs.NOT_IN_FEED)]  # fmt: skip
+
+
+# A company page that carries a Greenhouse job id (?gh_jid=) is the same job as the board's own entry
+
+PAGE = "https://careers.acme.example/jobs/ml-intern?gh_jid=123&utm_source=x"
+
+
+def page_job(**changes):
+    """What Simplify lists: the company's own page, with no text of its own."""
+    return simplify_job(**{"url": PAGE, "title": "ML Intern (Summer)", "locations": ["Remote"]} | changes)
+
+
+def board_job(**changes):
+    return job(description="Train models.", title="Machine Learning Engineer", **changes)
+
+
+@pytest.mark.parametrize("board_first", [False, True])
+def test_a_company_page_with_the_boards_job_id_merges_with_the_board_job_in_either_order(conn, board_first):
+    steps = [(SIMPLIFY, page_job()), ("greenhouse:acme", board_job())]
+    for source, found in reversed(steps) if board_first else steps:
+        jobs.save(conn, source, [found], ROLES, NOW)
+    assert len(rows(conn)) == 1
+    assert rows(conn, "description")[0][0] == "Train models."
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)  # running again
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, LATER)
+    assert len(rows(conn)) == 1 and conn.execute("SELECT count(*) FROM job_sources").fetchone()[0] == 2
+
+
+def test_a_longer_or_different_id_is_not_the_same_job(conn):
+    jobs.save(conn, SIMPLIFY, [page_job(url=PAGE.replace("123", "1234"))], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    jobs.save(conn, SIMPLIFY, [page_job(source_job_id="s-2", url=PAGE.replace("gh_jid", "other_jid"))], ROLES, NOW)
+    assert len(rows(conn)) == 3
+
+
+@pytest.mark.parametrize("value", ["12a", "", "1" * 21, "-1", "１２３"])
+def test_only_plain_digits_are_taken_as_the_id(value):
+    assert gh_jid_of(f"https://careers.acme.example/jobs?gh_jid={value}") is None
+    assert gh_jid_of("https://careers.acme.example/jobs?gh_jid=123&gh_jid=999") == "123"
+
+
+def test_with_two_saved_pages_carrying_the_same_id_the_board_job_joins_the_oldest_every_time(conn):
+    jobs.save(conn, SIMPLIFY, [page_job(source_job_id="s-1")], ROLES, NOW)
+    other = page_job(
+        source_job_id="s-2", url="https://careers.other.example/apply?gh_jid=123", title="ML Intern (Fall)"
+    )
+    jobs.save(conn, SIMPLIFY, [other], ROLES, NOW)
+    assert len(rows(conn)) == 2
+    for _ in range(2):
+        jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert len(rows(conn)) == 2
+    assert [row[0] for row in conn.execute("SELECT job_id FROM job_sources WHERE source = 'greenhouse:acme'")] == [1]
+
+
+def test_a_description_that_has_text_is_never_blanked_by_a_page_without_text(conn):
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, LATER)
+    assert rows(conn, "description") == [("Train models.",)]
+
+
+def test_looking_for_a_page_with_an_id_stays_quick_on_five_thousand_jobs(conn):
+    with conn:
+        conn.executemany(
+            "INSERT INTO jobs (apply_url, match_key, company, title, locations, us_location, remote, level, "
+            "sponsorship, terms, first_seen, last_seen, status) VALUES (?, ?, 'C', 'T', '[]', 'yes', 'unknown', "
+            "'intern', 'unknown', '[]', 'a', 'a', 'open')",
+            [(f"https://c{n}.example/jobs/{n}?x=1", f"c{n}|t|") for n in range(5_000)],
+        )
+    started = time.perf_counter()
+    for _ in range(20):
+        jobs._gh_twin(conn, board_job(source_job_id="777"), "https://job-boards.greenhouse.io/acme/jobs/777")
+    assert (time.perf_counter() - started) / 20 < 0.05  # seconds for one look: a scan of the links, no index needed

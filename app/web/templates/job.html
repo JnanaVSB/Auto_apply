@@ -159,7 +159,7 @@
 {% if job.description %}
 <div class="description">{{ job.description }}</div>
 {% else %}
-<p class="muted">Description not fetched yet (this site has no public job data; a later phase will read it).</p>
+<p class="muted">No description: paste it with <a href="/add">Add job</a>.</p>
 {% endif %}
 <script src="/static/notify.js" defer></script>
 {% endblock %}

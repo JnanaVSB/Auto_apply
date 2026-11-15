@@ -20,6 +20,7 @@ BOARD_HOSTS = {
 }
 BOARD_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,99}")  # also keeps the name safe to put into an API address
 JOB_ID = re.compile(r"[A-Za-z0-9-]+")
+GH_JID = re.compile(r"[0-9]{1,20}")  # a Greenhouse job id as a company page carries it
 SURROGATE = re.compile("[\ud800-\udfff]")  # half a character: valid in JSON, but it can't be saved
 SAFE_HOST = re.compile(r"[a-z0-9._:-]*")  # what a host can hold once read; a browser refuses anything else
 # LinkedIn, Handshake, and Indeed with its country sites (indeed.co.uk, indeed.com.au, ...), with any subdomain
@@ -169,6 +170,12 @@ def posting_of(url: str) -> tuple[str, str, str] | None:
     if not (BOARD_NAME.fullmatch(board) and JOB_ID.fullmatch(job_id)):
         return None
     return kind, board, job_id
+
+
+def gh_jid_of(url: str) -> str | None:
+    """The Greenhouse job id a company page carries as ?gh_jid=, only if it is plain digits."""
+    value = parse_qs(urlsplit(url.strip()).query).get("gh_jid", [""])[0]
+    return value if GH_JID.fullmatch(value) else None
 
 
 def board_of(url: str) -> str | None:

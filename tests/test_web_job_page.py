@@ -101,7 +101,7 @@ def test_every_source_is_shown_with_its_own_state(conn, page):
 def test_a_missing_description_says_so(conn, page):
     with conn:
         job_id = add_job(conn, "Data Scientist")
-    assert "Description not fetched yet" in page(job_id).text
+    assert "No description: paste it with" in page(job_id).text and 'href="/add"' in page(job_id).text
 
 
 def test_job_text_is_shown_as_plain_text_with_its_line_breaks(conn, page):

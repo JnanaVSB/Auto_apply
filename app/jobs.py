@@ -13,7 +13,7 @@ import sqlcipher3
 
 from app import places
 from app.config import RoleSettings
-from app.sources import Job, is_simplify_site, posting_of
+from app.sources import Job, gh_jid_of, is_simplify_site, posting_of
 from app.sources.boards import BOARDS
 
 LEVELS = (  # first match wins, so "Associate Director" is staff+ and "Engineer II" is mid
@@ -80,6 +80,11 @@ SAME_PLACES = f"""SELECT id FROM jobs j INDEXED BY jobs_match_key WHERE match_ke
     AND id NOT IN (SELECT job_id FROM job_sources WHERE source = :source)
     AND (NOT {ON_FEEDS_ONLY} OR (:source != 'manual' AND {FREE}))
     AND (:source NOT LIKE 'feed:%' OR ({FREE} AND {NOT_ADDED_BY_YOU}))"""  # noqa: S608 (fixed text)
+# A Greenhouse job and a company page that carries its id (?gh_jid=) are one job: the ids are unique across boards.
+GH_BY_ID = (
+    "SELECT job_id FROM job_sources WHERE source LIKE 'greenhouse:%' AND source_job_id = ? ORDER BY job_id LIMIT 1"
+)
+GH_LINKED = "SELECT id, apply_url FROM jobs WHERE instr(apply_url, ?) > 0 ORDER BY id"
 # The oldest free job with a company and title, whatever its places (see _same_name): for a feed, one it doesn't list
 # yet and you didn't add; for anything else, one on feeds and nothing else. By a range on match_key, on that index by
 # name: left to itself, SQLite would read every open job for each posting.
@@ -335,18 +340,34 @@ def _same_name(conn: sqlcipher3.Connection, job: Job) -> int | None:
     return row[0] if row else None
 
 
+def _gh_twin(conn: sqlcipher3.Connection, job: Job, url: str) -> int | None:
+    """The saved copy of a Greenhouse job found through a company page that carries its id; the lowest id if several do,
+    so the same job always merges into the same one."""
+    if job.source.startswith("greenhouse:"):
+        wanted = f"gh_jid={job.source_job_id}"
+        return next(
+            (job_id for job_id, link in conn.execute(GH_LINKED, (wanted,)) if gh_jid_of(link) == job.source_job_id),
+            None,
+        )
+    wanted = gh_jid_of(url)
+    row = conn.execute(GH_BY_ID, (wanted,)).fetchone() if wanted else None
+    return row[0] if row else None
+
+
 def _find(conn: sqlcipher3.Connection, job: Job, url: str) -> int | None:
     """The stored copy of this job: same source id, else same link, else same company/title/places elsewhere, else
     (see _same_name) same company and title."""
     for sql, values in (
         ("SELECT job_id FROM job_sources WHERE source = ? AND source_job_id = ?", (job.source, job.source_job_id)),
         ("SELECT id FROM jobs WHERE apply_url = ?", (url,)),
-        (SAME_PLACES, {"key": match_key(job), "source": job.source}),
     ):
         row = conn.execute(sql, values).fetchone()
         if row:
             return row[0]
-    return _same_name(conn, job)
+    if (twin := _gh_twin(conn, job, url)) is not None:
+        return twin
+    row = conn.execute(SAME_PLACES, {"key": match_key(job), "source": job.source}).fetchone()
+    return row[0] if row else _same_name(conn, job)
 
 
 def _status(entries: list[_Entry]) -> tuple[str, str | None]:

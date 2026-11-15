@@ -38,6 +38,7 @@
     <td class="labels" data-label="Score">{% if job.score is not none %}{{ job.score }}{% endif %}
       {% if job.prepare_anyway %}<span class="mark">prepare anyway</span>{% endif %}
       {% if job.odd %}<span class="mark warn">score looks odd</span>{% endif %}
+      {% if job.title_only %}<span class="mark warn">No description: paste it with <a href="/add">Add job</a></span>{% endif %}
       {% if job.reasons %}<ul class="reasons">{% for reason in job.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}</td>
     {% set found = states[job.id] %}{% set latest = found.latest %}
     <td class="state" data-label="Preparation">{% if found.writing %}{{ found.council_status or "writing" }}…

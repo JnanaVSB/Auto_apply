@@ -68,6 +68,7 @@ def test_meaning_and_title_only():
     assert check("Robotics Engineer", "Build robots.").meaning == 1.0
     assert check("Accountant", "Taxes.").meaning == 0.0
     assert check("Robotics Engineer", None).title_only
+    assert check("Robotics Engineer", "  \n ").title_only  # blank text is no text; any text is not
     assert not check("Robotics Engineer", "Build robots.").title_only
 
 
