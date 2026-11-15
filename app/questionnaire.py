@@ -52,6 +52,15 @@ def spelled(text: str) -> str:
     return " ".join(text.lower().split())
 
 
+PLAIN_MARKS = str.maketrans(dict.fromkeys(".,;:!?'\"‘’“”()[]-–—", " "))
+
+
+def loosely(text: str) -> str:
+    """Choice words where only plain punctuation may differ: case, spacing and marks like . , ? quotes, brackets and
+    dashes don't count; a symbol that can change the meaning (< > + % $ & / *) or a digit still does."""
+    return " ".join(text.lower().translate(PLAIN_MARKS).split())
+
+
 def _visible(text: str) -> str:
     if CONTROL.search(text):
         raise ValueError("contains an invisible (control) character")

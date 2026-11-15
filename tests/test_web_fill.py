@@ -5,6 +5,7 @@ jobs, browsers and forms. Nothing here opens a site."""
 import html
 import json
 from datetime import UTC, date, datetime, timedelta
+from unittest.mock import ANY
 
 import pytest
 import sqlcipher3
@@ -369,7 +370,7 @@ def test_a_repeat_press_in_the_same_day_makes_no_second_row(client, conn, paired
 def test_a_press_can_be_used_all_the_way(client, door, conn, paired):
     press(client, ready_job(conn))
     ticket = call(door, START).json()["ticket"]
-    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": [NAME_PACK]}
+    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": [NAME_PACK], "unsent": ANY}
     assert fill_rows(conn) == [(0, "Laptop Chrome", "sent", None)]
 
 
@@ -591,7 +592,11 @@ def said_about_it(conn):
 )
 def test_choices_that_differ_by_a_symbol_go_out_as_you_picked(client, door, conn, paired, labels, pick, kind, goes_out):
     answer = fill_choice(client, door, conn, labels, pick, labels, kind)
-    assert answer == {"go": True, "pack": [NAME_PACK, {"key": "question_1", "kind": kind, "value": goes_out}]}
+    assert answer == {
+        "go": True,
+        "pack": [NAME_PACK, {"key": "question_1", "kind": kind, "value": goes_out}],
+        "unsent": ANY,
+    }
     assert changes(conn) == []
 
 
@@ -600,12 +605,15 @@ def test_choices_that_differ_by_a_symbol_go_out_as_you_picked(client, door, conn
     [(["5", "5+"], "5", ["5+"]), (["<1 year", "1-3"], "<1 year", [">1 year", "1-3"])],
 )
 def test_a_choice_changed_by_a_symbol_is_left_for_you(client, door, conn, paired, labels, pick, drawn):
-    assert fill_choice(client, door, conn, labels, pick, drawn) == {"go": True, "pack": [NAME_PACK]}
+    assert fill_choice(client, door, conn, labels, pick, drawn) == {"go": True, "pack": [NAME_PACK], "unsent": ANY}
     assert said_about_it(conn) == [CHOICES_CHANGED]
 
 
 def test_two_choices_alike_are_left_for_you(client, door, conn, paired):
-    assert fill_choice(client, door, conn, ["A", "a"], "A", ["A", "a"]) == {"go": True, "pack": [NAME_PACK]}
+    answer = fill_choice(client, door, conn, ["A", "a"], "A", ["A", "a"])
+    reason = "two choices look the same, so pick yours on the form"
+    assert answer == {"go": True, "pack": [NAME_PACK], "unsent": {"count": 1, "shown": [
+        {"question": "Years of experience", "what": reason}]}}  # fmt: skip
     assert said_about_it(conn) == [ALIKE]
     assert fill_rows(conn) == [(0, "Laptop Chrome", "sent", None)]
 
@@ -613,12 +621,12 @@ def test_two_choices_alike_are_left_for_you(client, door, conn, paired):
 def test_one_alike_choice_leaves_out_the_whole_multi(client, door, conn, paired):
     labels = ["Python", "Go", "go"]
     answer = fill_choice(client, door, conn, labels, "Python\nGo", labels, "multi")
-    assert answer == {"go": True, "pack": [NAME_PACK]}
+    assert answer == {"go": True, "pack": [NAME_PACK], "unsent": ANY}
     assert said_about_it(conn) == [ALIKE]
 
 
 def test_alike_saved_choices_on_a_box_drawn_with_none_are_left_for_you(client, door, conn, paired):
-    assert fill_choice(client, door, conn, ["A", "a"], "A", []) == {"go": True, "pack": [NAME_PACK]}
+    assert fill_choice(client, door, conn, ["A", "a"], "A", []) == {"go": True, "pack": [NAME_PACK], "unsent": ANY}
     assert ALIKE in said_about_it(conn)
 
 
@@ -638,7 +646,11 @@ def test_a_star_is_part_of_a_choice_so_5_is_not_5_star(client, door, conn, paire
 
 
 def test_a_star_added_to_a_choice_is_a_change(client, door, conn, paired):
-    assert fill_choice(client, door, conn, ["5", "5+"], "5", ["5*", "5+"]) == {"go": True, "pack": [NAME_PACK]}
+    assert fill_choice(client, door, conn, ["5", "5+"], "5", ["5*", "5+"]) == {
+        "go": True,
+        "pack": [NAME_PACK],
+        "unsent": ANY,
+    }
     assert said_about_it(conn) == [CHOICES_CHANGED]
 
 
@@ -672,7 +684,7 @@ def test_a_read_that_lands_during_a_fill_leaves_that_field_out(client, door, con
     press(client, job)
     ticket = call(door, START).json()["ticket"]
     read_again(conn, job, new)
-    assert send(door, ticket, [NAME_BOX, choice_box(new)]).json() == {"go": True, "pack": [NAME_PACK]}
+    assert send(door, ticket, [NAME_BOX, choice_box(new)]).json() == {"go": True, "pack": [NAME_PACK], "unsent": ANY}
 
 
 @pytest.mark.parametrize(
@@ -714,7 +726,7 @@ def test_a_form_with_nothing_of_yours_to_send_says_so_and_ends(client, door, con
     shown, said = setup(conn, job)
     assert FILLING in press(client, job).text
     ticket = call(door, START).json()["ticket"]
-    assert send(door, ticket, [shown]).json() == {"go": True, "pack": []}
+    assert send(door, ticket, [shown]).json() == {"go": True, "pack": [], "unsent": ANY}
     assert fill_rows(conn) == [(0, "Laptop Chrome", "stopped", "nothing-to-fill")]
     assert changes(conn) == said
     assert WORDS["stopped", "nothing-to-fill"] in box(client, job)

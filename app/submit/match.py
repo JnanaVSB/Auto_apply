@@ -20,7 +20,19 @@ from datetime import date
 from pathlib import Path
 
 from app import places
-from app.questionnaire import DISABILITY, MONTH, NO_ANSWER, OLD_MARKER, RACES, SECTIONS, VETERAN, clean, place, spelled
+from app.questionnaire import (
+    DISABILITY,
+    MONTH,
+    NO_ANSWER,
+    OLD_MARKER,
+    RACES,
+    SECTIONS,
+    VETERAN,
+    clean,
+    loosely,
+    place,
+    spelled,
+)
 from app.submit import Choice, Field, Form
 from app.submit.wordings import (
     KEYS,
@@ -268,7 +280,7 @@ class _Matcher:
         if field.kind == "file":
             return self._kept_file(field, answer)
         texts = list(filter(str.strip, answer.splitlines()))
-        lost = field.kind in ("single", "multi") and not all(_named(field, text) for text in texts)
+        lost = field.kind in ("single", "multi") and not all(named(field, text) for text in texts)
         return self._given(field, answer, MINE, LOST if lost else TWO_FIT, own=True)
 
     def _kept_file(self, field: Field, label: str) -> Line:
@@ -410,8 +422,7 @@ class _Matcher:
         one choice. Your own pick is found by its exact label first."""
         chosen = []
         for text in filter(str.strip, answer.splitlines() or [answer]):
-            found = _named(field, text) if own else [c for c in field.choices if spelled(c.label) == spelled(text)]
-            found = [choice.value for choice in found]
+            found = [choice.value for choice in named(field, text, own)]
             if len(found) != 1:
                 return ()
             chosen.append(found[0])
@@ -451,10 +462,15 @@ def written(answers: dict) -> dict[str, str]:
     }
 
 
-def _named(field: Field, text: str) -> list[Choice]:
-    """The choices your pick names: the same label, else the same label in another case or spacing."""
-    exact = [choice for choice in field.choices if choice.label == text.strip()]
-    return exact or [choice for choice in field.choices if spelled(choice.label) == spelled(text)]
+def named(field: Field, text: str, own: bool = True) -> list[Choice]:
+    """The choices a text names: the same label (your own pick only), else the same in another case or spacing, else
+    the same but for plain punctuation. The first kind that finds any decides, so a closer match is never lost to a
+    looser twin; the caller still needs exactly one."""
+    for tier in (lambda words: words.strip(), spelled, loosely) if own else (spelled, loosely):
+        found = [choice for choice in field.choices if tier(choice.label) == tier(text)]
+        if found:
+            return found
+    return []
 
 
 def _eeo_fits(topic: str, label: str, answer: str) -> bool:

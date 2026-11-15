@@ -48,6 +48,7 @@ FIRST_NAME = Field("first_name", "First Name", "text", True, "standard")
 SECOND_KEY = "second-fake-key"
 FILLS = "SELECT toolbar, browser, state, stop_kind FROM fills ORDER BY id"
 NAME_BOX = {"key": "first_name", "label": "First Name*", "kind": "text", "required": True}
+NOTHING_UNSENT = {"count": 0, "shown": []}
 NAME_PACK = {"key": "first_name", "kind": "text", "value": "Fake"}
 RESUME_FIELD = Field("resume", "Resume/CV", "file", True, "standard")
 LETTER_FIELD = Field("cover_letter", "Cover Letter", "file", False, "standard")
@@ -860,7 +861,7 @@ def paired(owner, conn):
 def test_a_form_that_matches_gets_its_answers_once(door, conn, data_dir, paired):
     ticket = running(door, conn, data_dir)
     response = send(door, ticket, [NAME_BOX])
-    assert (response.status_code, response.json()) == (200, {"go": True, "pack": [NAME_PACK]})
+    assert (response.status_code, response.json()) == (200, {"go": True, "pack": [NAME_PACK], "unsent": NOTHING_UNSENT})
     assert fill_rows(conn) == [(0, "Laptop Chrome", "sent", None)] and changes(conn) == []
     assert refused(send(door, ticket, [NAME_BOX]), 404, "no-ticket")  # a reload can't fill again
 
@@ -868,7 +869,7 @@ def test_a_form_that_matches_gets_its_answers_once(door, conn, data_dir, paired)
 def test_what_was_left_out_is_kept_on_the_row(door, conn, data_dir, paired):
     ticket = running(door, conn, data_dir)
     extra = {"key": "question_1", "label": "Why Acme?", "kind": "long_text", "required": False}
-    assert send(door, ticket, [NAME_BOX, extra]).json() == {"go": True, "pack": [NAME_PACK]}
+    assert send(door, ticket, [NAME_BOX, extra]).json() == {"go": True, "pack": [NAME_PACK], "unsent": NOTHING_UNSENT}
     assert changes(conn) == [{"question": 'The form shows "Why Acme?"', "what": "new on the form"}]
 
 
@@ -899,7 +900,7 @@ def test_a_line_no_longer_to_fill_stays_out_but_still_matches(door, conn, data_d
     job = ready_job(conn)
     ticket = running(door, conn, data_dir, job)
     preview.keep(conn, job, FIRST_NAME, match.IN_WINDOW)
-    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": []}
+    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": [], "unsent": NOTHING_UNSENT}
     assert fill_rows(conn)[0][2:] == ("stopped", "nothing-to-fill")  # it matched: not an unexpected page
 
 
@@ -945,7 +946,11 @@ def test_a_field_that_matches_with_nothing_to_fill_goes_with_an_empty_pack(door,
         job = add_job(conn, "ML Intern", apply_url=LINK)
     submit.save(conn, job, Form((replace(FIRST_NAME, required=False),)), "api")
     ticket = running(door, conn, data_dir, job)
-    assert send(door, ticket, [NAME_BOX | {"required": False}]).json() == {"go": True, "pack": []}
+    assert send(door, ticket, [NAME_BOX | {"required": False}]).json() == {
+        "go": True,
+        "pack": [],
+        "unsent": NOTHING_UNSENT,
+    }
 
 
 @pytest.mark.parametrize("ticket", [None, 1, True, ["x"], {"a": 1}, "x" * 2001])
@@ -994,7 +999,7 @@ def test_a_bad_body_uses_nothing_up(door, conn, data_dir, paired, fields):
     ticket = running(door, conn, data_dir)
     assert refused(send(door, ticket, fields), 400, "bad-request")
     assert fill_rows(conn)[0][2] == "started"
-    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": [NAME_PACK]}
+    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": [NAME_PACK], "unsent": NOTHING_UNSENT}
 
 
 def test_no_fields_in_the_body_is_a_bad_request(door, conn, data_dir, paired):
@@ -1010,7 +1015,7 @@ def test_a_busy_database_sends_nothing_and_uses_nothing_up(door, conn, data_dir,
     conn.rollback()
     assert refused(response, 503, "app-error")
     assert fill_rows(conn)[0][2] == "started"
-    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": [NAME_PACK]}
+    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": [NAME_PACK], "unsent": NOTHING_UNSENT}
 
 
 def test_no_label_or_value_reaches_the_logs(door, conn, data_dir, paired, caplog):
@@ -1055,7 +1060,7 @@ def test_with_no_live_login_a_taken_ticket_gets_no_answers_until_you_log_in(owne
     assert fill_rows(conn) == [(0, "Laptop Chrome", "started", None)]
     assert not next(iter(held(door).values())).answered
     log_in(owner)
-    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": [NAME_PACK]}
+    assert send(door, ticket, [NAME_BOX]).json() == {"go": True, "pack": [NAME_PACK], "unsent": NOTHING_UNSENT}
 
 
 @pytest.mark.parametrize("gone", [security.IDLE_SECONDS, security.MAX_SESSION_SECONDS])

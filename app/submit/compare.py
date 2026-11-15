@@ -1,14 +1,14 @@
 """What goes out to a form (Phase 7): the form as the browser shows it is compared field by field with the saved read,
 and only your own answers to what passed go in the pack. A value never comes from the page, except a choice's spelling,
-taken only once it has matched yours exactly, so the compare can only remove lines. It holds no database, ticket or
-clock."""
+taken only once it has matched yours (case, spacing and plain punctuation aside) and is the only one that does, so the
+compare can only remove lines. It holds no database, ticket or clock."""
 
 import unicodedata
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
-from app.questionnaire import spelled
+from app.questionnaire import loosely
 from app.submit import FIELD_KINDS, Choice, Drawn, Field, distinct, match
 
 MAX_KEY = 1_000  # characters
@@ -17,13 +17,17 @@ MAX_SHOWN = 100  # characters of what only a page says
 GONE, ADDED, UNCHECKED = "the plugin didn't see this on the form", "new on the form", "wasn't checked"
 FILE_UNCHECKED = "the app only checked that it's a file box"
 CHOICES_UNCHECKED = "its choices weren't checked"
+SENT_NOTES = {FILE_UNCHECKED, CHOICES_UNCHECKED}
 ALIKE = "two choices look the same, so pick yours on the form"
-# Each check of a saved field against the drawn one with the same key, and what is said if it fails. Help, file types,
-# the form's part and choices' values aren't here: they aren't reliably drawn, and a value is the site's own code
+UNSENT = {  # why an answer of yours that passed still couldn't go, by the saved kind
+    "file": "the PDF on file changed since you said yes",
+    "consent": "your answer isn't a tick, so nothing was set",
+}
+# Each check of a saved field against the drawn one with the same key, and what is said if it fails. The key is the
+# site's own name for the question, so the guessed words and required mark aren't here, nor are help, file types, the
+# form's part and choices' values: they aren't reliably drawn, and a value is the site's own code
 CHECKS = {
-    "label": (lambda saved, drawn: _question(saved.label) == _question(drawn.label), "the question's words changed"),
-    "kind": (lambda saved, drawn: saved.kind == drawn.kind, "the kind of box changed"),
-    "required": (lambda saved, drawn: saved.required == drawn.required, "whether it's required changed"),
+    "kind": (lambda saved, drawn: _same_kind(saved, drawn), "the kind of box changed"),
     "choices": (lambda saved, drawn: _choices(saved) == _choices(drawn), "its choices changed"),
 }
 
@@ -54,8 +58,8 @@ def compare(
             continue
         unseen = board.hidden_choices and found.kind in ("single", "multi") and not found.choices
         as_seen = replace(found, choices=saved.choices) if unseen else found
-        names = ("kind",) if saved.kind == "file" else CHECKS
-        wrong = [CHECKS[name][1] for name in names if not CHECKS[name][0](saved, as_seen)]
+        names = ("kind",) if saved.kind in ("file", "consent") else CHECKS
+        wrong = [CHECKS[name][1] for name in names if not CHECKS[name][0](saved, found if name == "kind" else as_seen)]
         changes += [_change(saved, what) for what in wrong]
         if wrong:
             continue
@@ -73,11 +77,27 @@ def compare(
     return passed, changes
 
 
-def pack(passed: list[tuple[match.Line, Field]], documents: dict[str, tuple[str, Path] | None]) -> list[dict]:
+def pack(
+    passed: list[tuple[match.Line, Field]], documents: dict[str, tuple[str, Path] | None]
+) -> tuple[list[dict], list[dict]]:
     """What goes to the browser: only what passed and is yours to fill, and a PDF only by its slot, never its path.
-    `documents` is record.documents()."""
-    values = [(line.field, _value(line, found, documents)) for line, found in passed if line.status == "fill"]
-    return [{"key": saved.key, "kind": saved.kind, "value": value} for saved, value in values if value is not None]
+    `documents` is record.documents(). Then a change for each file or consent of yours that couldn't go; a choice that
+    can't be told apart was said by the compare."""
+    sent, unsent = [], []
+    for line, found in passed:
+        saved = line.field
+        value = _value(line, found, documents) if line.status == "fill" else None
+        if value is not None:
+            sent.append({"key": saved.key, "kind": saved.kind, "value": value})
+        elif line.status == "fill" and saved.kind in UNSENT:
+            unsent.append(_change(saved, UNSENT[saved.kind]))
+    return sent, unsent
+
+
+def not_sent(lines: tuple[match.Line, ...], changes: list[dict]) -> list[dict]:
+    """The changes about answers of yours (lines to fill) that didn't go out; notes on what did go are left out."""
+    asked = {line.field.label for line in lines if line.status == "fill"}
+    return [change for change in changes if change["question"] in asked and change["what"] not in SENT_NOTES]
 
 
 def _drawn_field(item: object) -> Field:
@@ -108,25 +128,28 @@ def _is_choice(item: object) -> bool:
     return isinstance(item, dict) and isinstance(item.get("label"), str) and isinstance(item.get("value"), str)
 
 
-def _question(text: str) -> str:
-    """A question's words as the compare reads them: required marks at the end don't count, where on a choice a star is
-    part of the choice."""
-    return spelled(text).rstrip(" *✱")
+def _same_kind(saved: Field, drawn: Field) -> bool:
+    """The same kind, or the same thing drawn another way: a multi-select as a drop-down (no choices drawn), a consent
+    as a lone tick box."""
+    if saved.kind == "multi":
+        return drawn.kind == "multi" or (drawn.kind == "single" and not drawn.choices)
+    if saved.kind == "consent":
+        return drawn.kind == "consent" or (drawn.kind == "multi" and len(drawn.choices) <= 1)
+    return saved.kind == drawn.kind
 
 
 def _choices(found: Field) -> Counter[str]:
-    return Counter(spelled(choice.label) for choice in found.choices)
+    return Counter(loosely(choice.label) for choice in found.choices)
 
 
 def _labels(line: match.Line, found: Field) -> list[str] | None:
     """The chosen labels as drawn; None unless each one is exactly one drawn choice."""
     labels = []
     for value in line.value:
-        wanted = spelled(line.field.labels[value])
-        alike = [choice.label for choice in found.choices if spelled(choice.label) == wanted]
+        alike = match.named(found, line.field.labels[value], own=False)
         if len(alike) != 1:
             return None
-        labels += alike
+        labels.append(alike[0].label)
     return labels
 
 

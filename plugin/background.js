@@ -125,6 +125,16 @@ async function open(message, sender) {
   return { go: false };
 }
 
+// The app's own words for each answer it kept out: still checked and cut here, and only ever shown as text.
+function notSent(found) {
+  const shown = Array.isArray(found?.shown) ? found.shown : [];
+  const lines = shown.filter((line) => typeof line?.question === "string" && typeof line?.what === "string");
+  return {
+    count: Number.isInteger(found?.count) ? found.count : 0,
+    shown: lines.slice(0, 101).map((line) => ({ question: line.question.slice(0, 300), what: line.what.slice(0, 300) })),
+  };
+}
+
 async function form(message, sender) {
   const tabId = sender.tab.id;
   const record = await recordOf(tabId);
@@ -136,7 +146,7 @@ async function form(message, sender) {
   const { go, pack, reason, error } = answer.body;
   if (answer.status === 200 && go && pack.length > 0) {
     const slots = pack.filter((line) => line.kind === "file").map((line) => line.value.slot);
-    await keep(tabId, { ...record, answered: true, slots });
+    await keep(tabId, { ...record, answered: true, slots, unsent: notSent(answer.body.unsent) });
     return { pack };
   }
   if (answer.status === 200 && reason === "read") {
@@ -180,7 +190,7 @@ async function done(message, sender) {
   if (latest?.ticket !== record.ticket) return {};
   const unfilled = new Set(left.map((line) => line.key));
   const filled = new Set(values.map((line) => line.key).filter((key) => !unfilled.has(key))).size;
-  const said = { state, kind, filled, left: unfilled.size };
+  const said = { state, kind, filled, left: unfilled.size, unsent: record.unsent };
   await flag(tabId, state === "filled" && answer.status === 200 ? "OK" : "!");
   const ended = state === "stopped" && answer.status === 200;
   await keep(tabId, ended ? { address: record.address, said } : { ...record, said });

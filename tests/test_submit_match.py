@@ -112,10 +112,18 @@ def test_a_kept_choice_is_matched_and_a_lost_one_is_yours_to_decide():
         (("A", "a"), "a", ["a"]),
         (("Yes", "YES"), "yes", ["Yes", "YES"]),
         (("Yes, I am authorized", "No"), "Yes", []),
+        (("Prefer not to say.", "No"), "prefer not to say", ["Prefer not to say."]),
+        (("No, thanks", "Yes"), "No thanks", ["No, thanks"]),
+        (("1-3 years", "4+"), "1 - 3 years", ["1-3 years"]),
+        ((" Yes ", "No"), "Yes", ["Yes"]),
+        (("1-3 years", "13 years"), "1-3 years", ["1-3 years"]),
+        (("13 years",), "1-3 years", []),
+        (("< 18", "18"), "> 18", []),
+        (("Yes.", "Yes!"), "Yes", ["Yes.", "Yes!"]),
     ],
 )
 def test_your_pick_names_a_choice_by_its_exact_label_else_only_its_case_and_spacing_may_differ(labels, text, named):
-    assert [choice.label for choice in match._named(field("Pick one", "single", choices=labels), text)] == named
+    assert [choice.label for choice in match.named(field("Pick one", "single", choices=labels), text)] == named
 
 
 def test_a_pick_whose_choice_changed_by_a_symbol_is_yours_to_decide_though_the_wording_is_the_same():

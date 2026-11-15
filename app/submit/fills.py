@@ -157,6 +157,7 @@ class Ticket:
     taken: bool = False
     answered: bool = False  # the browser has had its answer: it gets one, so a reload can't fill again
     changes: list[dict] = field(default_factory=list)  # all the compare said, uncut, so a report's count stays true
+    unsent: list[dict] = field(default_factory=list)  # the answers of yours the compare kept out, each with its reason
     questions: dict[str, str] = field(default_factory=dict)  # each key in the pack, with the app's own saved label
     reported: bool = False  # the browser has said how it went: it says so once
     files: dict[str, tuple[Path, dict]] = field(default_factory=dict)  # each PDF in the pack, with what `pdfs` keeps
@@ -264,7 +265,9 @@ class Tickets:
             self.save_answer(conn, ticket, changes, UNEXPECTED_PAGE)
             return None
         documents = record.documents(conn, data_dir, ticket.job)
-        answers = compare.pack(passed, documents)
+        answers, unsent = compare.pack(passed, documents)
+        changes += unsent
+        ticket.unsent = compare.not_sent(found.lines, changes)
         # the trail first: if this can't be saved, nothing goes out
         self.save_answer(conn, ticket, changes, None if answers else NOTHING_TO_FILL)
         labels = {line.field.key: line.field.label for line, _ in passed}

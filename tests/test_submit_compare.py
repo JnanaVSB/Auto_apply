@@ -14,7 +14,7 @@ from app.submit import Choice, Field, Form, ashby, compare, greenhouse, lever, m
 
 
 GONE, NEW = "the plugin didn't see this on the form", "new on the form"
-WORDS, KIND, REQUIRED = "the question's words changed", "the kind of box changed", "whether it's required changed"
+KIND = "the kind of box changed"
 CHOICES, CHOICES_UNCHECKED = "its choices changed", "its choices weren't checked"
 FILE_UNCHECKED, UNCHECKED = "the app only checked that it's a file box", "wasn't checked"
 RESUME_PDF = "/fake/folder/resume-v3.pdf"
@@ -93,7 +93,7 @@ def test_a_greenhouse_form_as_it_is_really_drawn():
     form, _ = greenhouse.parse(GREENHOUSE_REPLY)
     passed, changes = compared(lines_of(form, GREENHOUSE_VALUES), GREENHOUSE_DRAWN, greenhouse.DRAWN)
     assert keys(passed) == ["first_name", "email", "resume", "question_1"]
-    assert compare.pack(passed, DOCUMENTS) == [
+    assert compare.pack(passed, DOCUMENTS)[0] == [
         {"key": "first_name", "kind": "text", "value": "Fake"},
         {"key": "email", "kind": "text", "value": "person@example.com"},
         {"key": "resume", "kind": "file", "value": {"slot": "resume"}},
@@ -137,7 +137,7 @@ def test_a_lever_form_as_it_is_really_drawn():
         box("cards[c-1][field3]", "Which teams?", "multi", choices=offered("Robotics", "Search")),
     ]
     passed, changes = compared(lines_of(form, values), boxes)
-    assert compare.pack(passed, DOCUMENTS) == [
+    assert compare.pack(passed, DOCUMENTS)[0] == [
         {"key": "resume", "kind": "file", "value": {"slot": "resume"}},
         {"key": "name", "kind": "text", "value": "Fake Person"},
         {"key": "email", "kind": "text", "value": "person@example.com"},
@@ -182,7 +182,7 @@ FOUR_DRAWN = {
 def test_a_form_that_is_the_same_passes_whole():
     passed, changes = compared(lines_of(FOUR, FOUR_VALUES), list(FOUR_DRAWN.values()))
     assert keys(passed) == list(FOUR_DRAWN) and changes == []
-    assert compare.pack(passed, {}) == [
+    assert compare.pack(passed, {})[0] == [
         {"key": "name", "kind": "text", "value": "Fake Person"},
         {"key": "why", "kind": "long_text", "value": "Fake words"},
         {"key": "sponsor", "kind": "single", "value": "No"},
@@ -193,9 +193,7 @@ def test_a_form_that_is_the_same_passes_whole():
 @pytest.mark.parametrize(
     ("key", "change", "question", "what"),
     [
-        ("why", {"label": "Why us?"}, "Why Acme?", WORDS),
         ("why", {"kind": "text"}, "Why Acme?", KIND),
-        ("why", {"required": True}, "Why Acme?", REQUIRED),
         ("sponsor", {"choices": offered("Yes", "No", "Maybe")}, "Need sponsorship?", CHOICES),
         ("sponsor", {"choices": offered("Yes")}, "Need sponsorship?", CHOICES),
     ],
@@ -253,7 +251,7 @@ def test_a_field_added_to_the_form_changes_nothing_else():
 def test_each_difference_of_one_field_is_said():
     boxes = FOUR_DRAWN | {"why": box("why", "Why us?", "text", True)}
     _, changes = compared(lines_of(FOUR, FOUR_VALUES), list(boxes.values()))
-    assert [change["what"] for change in changes] == [WORDS, KIND, REQUIRED]
+    assert [change["what"] for change in changes] == [KIND]
 
 
 def test_a_saved_box_that_is_a_file_is_compared_by_key_and_kind_only():
@@ -285,56 +283,19 @@ def test_the_pack_holds_the_label_as_drawn():
         "teams": FOUR_DRAWN["teams"] | {"choices": offered("robotics", "search")},
     }
     passed, _ = compared(lines_of(FOUR, FOUR_VALUES), list(boxes.values()))
-    values = {item["key"]: item["value"] for item in compare.pack(passed, {})}
+    values = {item["key"]: item["value"] for item in compare.pack(passed, {})[0]}
     assert (values["sponsor"], values["teams"]) == ("NO", ["search"])
 
 
 @pytest.mark.parametrize(
-    ("text", "as_read"),
-    [
-        ("Phone", "phone"),
-        ("Phone*", "phone"),
-        ("Phone *", "phone"),
-        ("Resume/CV ✱", "resume/cv"),
-        (" Phone*  ", "phone"),
-        ("Phone**", "phone"),
-        ("Phone* ✱", "phone"),
-        ("Years? * *", "years?"),
-        ("*Phone", "*phone"),
-        ("Phone?", "phone?"),
-        ("", ""),
-        ("*", ""),
-    ],
+    "shown",
+    ["Phone*", "Phone ", "Your\xa0phone", "Phone?", "Why do you want this?", "<1 year", "Phone", ""],
 )
-def test_a_question_loses_its_required_marks_at_the_end(text, as_read):
-    assert compare._question(text) == as_read
-
-
-@pytest.mark.parametrize(
-    ("saved", "shown"),
-    [
-        ("Phone", "Phone*"),
-        ("Resume/CV", "Resume/CV ✱"),
-        ("Phone", "Phone "),
-        ("Your phone", "Your\xa0phone"),
-        ("Need sponsorship?", "Need sponsorship?*"),
-        ("(Optional) Pronouns", "(Optional) Pronouns"),
-        ("Years?*", "Years?**"),
-        ("Years? *", "Years? * *"),
-        ("Phone", "Phone**"),
-    ],
-)
-def test_a_question_s_case_spacing_and_required_mark_don_t_count(saved, shown):
-    form = Form((Field("phone", saved, "text", True, "standard"),))
-    passed, changes = compared(lines_of(form, {"phone": "Fake"}), [box("phone", shown, required=True)])
+@pytest.mark.parametrize("required", [True, False])
+def test_a_matching_key_passes_whatever_words_and_required_mark_were_guessed(shown, required):
+    form = Form((Field("phone", "Phone", "text", True, "standard"),))
+    passed, changes = compared(lines_of(form, {"phone": "Fake"}), [box("phone", shown, required=required)])
     assert keys(passed) == ["phone"] and changes == []
-
-
-@pytest.mark.parametrize(("saved", "shown"), [("Phone", "Phone?"), ("<1 year", ">1 year"), ("Pay in $", "Pay in €")])
-def test_a_question_s_symbols_count(saved, shown):
-    form = Form((Field("phone", saved, "text", True, "standard"),))
-    passed, changes = compared(lines_of(form, {"phone": "Fake"}), [box("phone", shown, required=True)])
-    assert passed == [] and said(changes) == {saved: "the question's words changed"}
 
 
 def test_choices_are_counted_so_one_gone_is_a_change():
@@ -349,7 +310,7 @@ def test_a_choice_that_can_t_be_told_apart_passes_and_stays_out_of_the_pack():
     drawn_twice = [box("level", "Level", "single", True, choices=offered("A", "a"))]
     passed, changes = compared(lines_of(form, {"level": ("1",)}), drawn_twice)
     assert keys(passed) == ["level"] and said(changes) == {"Level": compare.ALIKE}
-    assert compare.pack(passed, {}) == []
+    assert compare.pack(passed, {})[0] == []
 
 
 @pytest.mark.parametrize("status", ["decide", "left", "empty"])
@@ -374,7 +335,7 @@ def test_no_drawn_choices_passes_on_greenhouse_and_says_so():
     passed, changes = compared(lines_of(FOUR, FOUR_VALUES), list(boxes.values()), greenhouse.DRAWN)
     assert keys(passed) == list(FOUR_DRAWN)
     assert said(changes) == {"Need sponsorship?": CHOICES_UNCHECKED, "Which teams?": CHOICES_UNCHECKED}
-    values = {item["key"]: item["value"] for item in compare.pack(passed, {})}
+    values = {item["key"]: item["value"] for item in compare.pack(passed, {})[0]}
     assert (values["sponsor"], values["teams"]) == ("No", ["Search"])  # the saved label, as nothing else is drawn
 
 
@@ -388,7 +349,7 @@ def test_other_drawn_choices_are_still_a_change_on_greenhouse():
     ("drawn_as", "what"),
     [
         (box("race", "Race", "single", choices=offered("Decline")), None),
-        (box("race", "Your race", "single", choices=offered("Decline")), WORDS),
+        (box("race", "Your race", "single", choices=offered("Decline")), None),
         (box("race", "Race", "multi", choices=offered("Decline")), KIND),
     ],
 )
@@ -413,13 +374,13 @@ def test_only_lines_to_fill_go_out(status):
     field = FOUR.fields[0]
     passed, changes = compared((match.Line(field, status, "Fake draft"),), [FOUR_DRAWN["name"]])
     assert keys(passed) == ["name"] and changes == []  # it still counts as a match
-    assert compare.pack(passed, {}) == []
+    assert compare.pack(passed, {})[0] == []
 
 
 def test_a_value_in_the_body_never_reaches_the_pack():
     boxes = [FOUR_DRAWN["name"] | {"value": "from the page"}, FOUR_DRAWN["why"] | {"answer": "from the page"}]
     passed, _ = compared(lines_of(FOUR, FOUR_VALUES), boxes)
-    assert "from the page" not in json.dumps(compare.pack(passed, {}))
+    assert "from the page" not in json.dumps(compare.pack(passed, {})[0])
 
 
 def test_a_pack_never_holds_a_path():
@@ -431,7 +392,7 @@ def test_a_pack_never_holds_a_path():
     lines = lines_of(form, {"resume": RESUME_PDF, "cover_letter": letter})
     passed, _ = compared(lines, [box("resume", "Attach", "file"), box("cover_letter", "Attach", "file")])
     both = DOCUMENTS | {"cover_letter": ("Cover letter v1", Path(letter))}
-    found = compare.pack(passed, both)
+    found = compare.pack(passed, both)[0]
     assert [item["value"] for item in found] == [{"slot": "resume"}, {"slot": "cover_letter"}]
     assert "/fake" not in json.dumps(found)
 
@@ -439,16 +400,16 @@ def test_a_pack_never_holds_a_path():
 def test_a_file_that_is_no_document_stays_out():
     form = Form((Field("resume", "Resume/CV", "file", True, "standard"),))
     passed, _ = compared(lines_of(form, {"resume": "/fake/folder/other.pdf"}), [box("resume", "Attach", "file")])
-    assert compare.pack(passed, DOCUMENTS) == []
+    assert compare.pack(passed, DOCUMENTS)[0] == []
 
 
 def test_a_consent_is_a_tick_and_nothing_else_is():
     form = Form((Field("consent[a]", "I agree", "consent", False, "privacy"),))
     drawn_box = [box("consent[a]", "I agree", "consent")]
     passed, _ = compared(lines_of(form, {"consent[a]": match.TICKED}), drawn_box)
-    assert compare.pack(passed, {}) == [{"key": "consent[a]", "kind": "consent", "value": "yes"}]
+    assert compare.pack(passed, {})[0] == [{"key": "consent[a]", "kind": "consent", "value": "yes"}]
     passed, _ = compared(lines_of(form, {"consent[a]": "no thanks"}), drawn_box)
-    assert compare.pack(passed, {}) == []
+    assert compare.pack(passed, {})[0] == []
 
 
 # A hostile page
@@ -520,3 +481,98 @@ def test_at_most_100_changes_and_then_how_many_more(extra, more):
     assert changes[99] == {"question": form_shows("Label 99"), "what": NEW}
     if more:
         assert changes[100] == {"question": f"{more:,} more", "what": "not shown here"}
+
+
+# Kinds drawn another way, choices spelled another way, and answers that don't go
+
+
+def test_a_multi_select_drawn_as_a_drop_down_passes_and_a_radio_group_does_not():
+    form = Form((Field("team", "Team", "multi", False, "company", choices=(Choice("Search", "1"),)),))
+    lines = lines_of(form, {"team": ("1",)})
+    assert keys(compared(lines, [box("team", "Team", "single")], greenhouse.DRAWN)[0]) == ["team"]
+    passed, changes = compared(lines, [box("team", "Team", "single", choices=offered("Search"))])
+    assert passed == [] and said(changes) == {"Team": KIND}
+
+
+@pytest.mark.parametrize(("choices", "passes"), [([], True), (offered("I agree"), True), (offered("a", "b"), False)])
+def test_a_consent_drawn_as_a_lone_tick_box_passes(choices, passes):
+    form = Form((Field("consent[a]", "I agree", "consent", False, "privacy"),))
+    lines = lines_of(form, {"consent[a]": match.TICKED})
+    passed, changes = compared(lines, [box("consent[a]", "I agree", "multi", choices=choices)])
+    assert (keys(passed) == ["consent[a]"]) is passes
+    assert (compare.pack(passed, {})[0] == [{"key": "consent[a]", "kind": "consent", "value": "yes"}]) is passes
+    assert said(changes) == ({} if passes else {"I agree": KIND})
+
+
+def sized(saved, drawn):
+    form = Form((Field("size", "Size", "single", True, "company", choices=(Choice(saved, "1"),)),))
+    passed, changes = compared(
+        lines_of(form, {"size": ("1",)}), [box("size", "Size", "single", True, choices=offered(drawn))]
+    )
+    return passed, changes
+
+
+@pytest.mark.parametrize(
+    ("saved", "drawn"),
+    [
+        ("Prefer not to say", "Prefer not to say."),
+        ("No, thanks", "No thanks"),
+        ("1-3 years", "1 - 3 years"),
+        (" Yes ", "Yes"),
+    ],
+)
+def test_plain_punctuation_case_and_edge_spaces_in_a_choice_don_t_count(saved, drawn):
+    passed, changes = sized(saved, drawn)
+    assert changes == [] and compare.pack(passed, {})[0] == [{"key": "size", "kind": "single", "value": drawn}]
+
+
+@pytest.mark.parametrize(
+    ("saved", "drawn"), [("1-3 years", "13 years"), ("< 18", "> 18"), ("< 18", "18"), ("18+", "18")]
+)
+def test_a_symbol_or_digit_that_changes_the_meaning_still_counts(saved, drawn):
+    passed, changes = sized(saved, drawn)
+    assert passed == [] and said(changes) == {"Size": CHOICES}
+
+
+def test_two_choices_alike_after_loosening_are_not_sent():
+    saved = (Choice("Yes.", "1"), Choice("Yes!", "2"))
+    form = Form((Field("size", "Size", "single", True, "company", choices=saved),))
+    lines = lines_of(form, {"size": ("1",)})
+    passed, changes = compared(lines, [box("size", "Size", "single", True, choices=offered("Yes,", "Yes;"))])
+    assert said(changes) == {"Size": compare.ALIKE} and compare.pack(passed, {})[0] == []
+    passed, changes = compared(lines, [box("size", "Size", "single", True, choices=offered("yes.", "YES!"))])
+    assert compare.pack(passed, {})[0] == [{"key": "size", "kind": "single", "value": "yes."}]
+
+
+def test_an_exact_match_beats_a_looser_twin():
+    form = Form((Field("size", "Size", "single", True, "company", choices=(Choice("Yes", "1"), Choice("Yes.", "2"))),))
+    found = form.fields[0]
+    assert [choice.value for choice in match.named(found, "yes", own=False)] == ["1"]
+    assert [choice.value for choice in match.named(found, " Yes ")] == ["1"]
+    assert [choice.value for choice in match.named(found, "yes!", own=False)] == ["1", "2"]
+
+
+def test_a_file_that_is_no_longer_on_file_and_a_consent_that_is_not_a_tick_are_said():
+    form = Form((Field("resume", "Resume/CV", "file", True, "standard"), Field("c", "I agree", "consent", False, "x")))
+    lines = lines_of(form, {"resume": "/fake/folder/other.pdf", "c": "no thanks"})
+    passed, _ = compared(lines, [box("resume", "Attach", "file"), box("c", "I agree", "consent")])
+    sent, unsent = compare.pack(passed, DOCUMENTS)
+    assert sent == [] and said(unsent) == {
+        "Resume/CV": "the PDF on file changed since you said yes",
+        "I agree": "your answer isn't a tick, so nothing was set",
+    }
+
+
+def test_not_sent_lists_only_answers_of_yours_that_did_not_go():
+    changes = [
+        {"question": "Level", "what": CHOICES},
+        {"question": "Resume/CV", "what": FILE_UNCHECKED},
+        {"question": "Team", "what": CHOICES_UNCHECKED},
+        {"question": "Skipped one", "what": GONE},
+        {"question": form_shows("Anything else?"), "what": NEW},
+    ]
+    lines = tuple(
+        match.Line(Field(name, name, "text", False, "x"), status, "v")
+        for name, status in [("Level", "fill"), ("Resume/CV", "fill"), ("Team", "fill"), ("Skipped one", "decide")]
+    )
+    assert compare.not_sent(lines, changes) == [{"question": "Level", "what": CHOICES}]

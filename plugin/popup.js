@@ -52,6 +52,20 @@ function saidWords(said) {
   return [howItWent(said), ...later].filter(Boolean).join(" ");
 }
 
+// What the app kept out, in its own words: each line is text, never markup.
+function drawUnsent(unsent) {
+  const shown = unsent?.shown ?? [];
+  const items = shown.map((line) => {
+    const item = document.createElement("li");
+    item.textContent = `${line.question}: ${line.what}`;
+    return item;
+  });
+  part("unsent").replaceChildren(...items);
+  part("unsent").hidden = items.length === 0;
+  part("unsentsay").textContent = `Not sent: ${unsent?.count ?? 0}`;
+  part("unsentsay").hidden = items.length === 0;
+}
+
 function draw(answer) {
   part("say").textContent = words(answer?.say);
   part("fill").hidden = answer?.say !== "known";
@@ -67,6 +81,7 @@ function draw(answer) {
   const said = answer?.said && answer.said.problem !== answer.say ? saidWords(answer.said) : "";
   part("said").textContent = said;
   part("said").hidden = !said;
+  drawUnsent(said ? answer.said.unsent : undefined);
 }
 
 part("fill").addEventListener("click", async () => {

@@ -196,7 +196,10 @@ def add_routes(app: FastAPI, data_dir: Path) -> None:
             answers = tickets.answer(conn, data_dir, ticket, items)
         except fills.BadForm:
             raise HTTPException(400, BAD_REQUEST) from None
-        return JSONResponse(STOP if answers is None else {"go": True, "pack": answers})
+        if answers is None:
+            return JSONResponse(STOP)
+        unsent = {"count": len(ticket.unsent), "shown": compare.at_most(ticket.unsent)}
+        return JSONResponse({"go": True, "pack": answers, "unsent": unsent})
 
     @app.post(PREFIX + "report")
     async def report(request: Request) -> Response:

@@ -53,6 +53,8 @@ LINES_THAT_HOLD_A_RULE = (
     (BACKGROUND, "JOB_PAGE.test(answer.body.job) ? `${DASHBOARD}${answer.body.job}` : undefined"),
     (PAGE, "const why = await setLine(line, boxes(root).get(line.key), root);"),
     (PAGE, 'if (!box.matches(TEXT_BOX)) return "cant-set";'),
+    (POPUP, "item.textContent = `${line.question}: ${line.what}`;"),
+    (BACKGROUND, "const said = { state, kind, filled, left: unfilled.size, unsent: record.unsent };"),
     (PAGE, """if (line.kind === "consent") return box.matches('input[type="checkbox"]') ? tick(box) : "cant-set";"""),
 )
 ON_THE_FORM = 'if (!(await onForm(tabId, record))) return { stop: "report" };'
