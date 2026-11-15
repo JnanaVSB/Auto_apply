@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from itertools import product
 
 import pytest
 from test_tiles import RESUME_CLS
@@ -9,6 +10,7 @@ from test_tiles import RESUME_CLS
 from app.documents import privacy
 from app.documents.privacy import PrivacyError, PrivacyStop
 from app.documents.tiles import Tile, read_tiles
+from app.resume import GROUP
 
 CONTACT = {
     "full_name": "Alex Example", "preferred_name": "Lex", "email": "alex@example.com", "phone": "+1 (555) 010-0199",
@@ -159,6 +161,50 @@ def test_a_first_group_that_is_a_full_name_ignores_the_group_after_it(header):
 )
 def test_an_unusable_second_group_gives_no_name_and_raises_nothing(header):
     assert privacy._header_name(header) == ""
+
+
+OLD_HEADER = re.compile(rf"\\(?:name|author)\s*({GROUP})|\\(?:Huge|huge|LARGE|Large)(?![A-Za-z@])([^\n}}]*)")
+
+
+def old_header_name(latex):
+    """The reading of the name at the top of a source as it was before the two-part names were added."""
+    for match in OLD_HEADER.finditer(privacy.header_latex(latex)):
+        words = privacy.plain_text(match[1] or match[2]).split()
+        if 2 <= len(words) <= 5 and all(privacy.NAME_WORD.fullmatch(word) for word in words):
+            return " ".join(words)
+    return ""
+
+
+FIRSTS = (r"\name{Alex}", r"\name{Alex Example}", r"\author{Alex}", r"\author{Alex Example}", r"\firstname{Alex}")
+SECONDS = ("", "{Example}", r"\familyname{Example}", r"{\LARGE Sam Sample}", "{}", r"{\textbf{Example}}")
+BODIES = ("", r"{\Huge Sam Sample}", r"\begin{document}{\Large Sam Sample}")
+SEPARATORS = ("", " ", "\n")
+PROBE = "Sam Sample Alex Example built it; Sam wrote; Alex wrote; Example too"
+
+
+def test_the_header_reading_only_ever_hides_more_than_the_old_one_did(monkeypatch):
+    contact = {"full_name": "Zed Questionnaire"}
+    probe_words = set(PROBE.split())
+    for first, second, body, gap in product(FIRSTS, SECONDS, BODIES, SEPARATORS):
+        shape = f"{first}{gap}{second}\n{body}"
+        assert privacy._header_name(shape) == old_header_name(shape)  # the old reading is untouched
+        assert privacy._header_names(shape)[0] == old_header_name(shape)  # and still the first name
+        now = privacy.shield(contact, [shape], []).hide(PROBE).split()
+        with monkeypatch.context() as old:
+            old.setattr(privacy, "_header_names", lambda source: [old_header_name(source)])
+            before = privacy.shield(contact, [shape], []).hide(PROBE).split()
+        assert {word for word in now if word in probe_words} <= {word for word in before if word in probe_words}, shape
+
+
+def test_an_author_with_a_first_name_only_followed_by_a_big_name_still_hides_that_big_name():
+    shape = "\\author{Alex}\n{\\Huge Sam Sample}"
+    hidden = privacy.shield({"full_name": "Zed Questionnaire"}, [shape], []).hide("Sam Sample built it; Sam wrote")
+    assert "Sam" not in hidden and "Sample" not in hidden
+
+
+@pytest.mark.parametrize("header", [r"\author{Alex}{Example}", r"\name{Alex}{\textbf{2025}}", r"\firstname{Alex}"])
+def test_no_two_part_name_is_added_for_an_author_a_command_or_a_lone_first_name(header):
+    assert privacy._header_names(header) == [""]
 
 
 @pytest.mark.parametrize("form", ["NFC", "NFD"])  # an accent as one character, or as a letter and a mark

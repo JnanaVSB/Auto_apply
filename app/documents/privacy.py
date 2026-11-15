@@ -51,11 +51,12 @@ WORD = re.compile(rf"(?:{PLACEHOLDER.pattern}|\S)+")  # no spaces, but a placeho
 LINKS = ("linkedin", "github", "portfolio", "scholar", "other_link")
 NO_NAME = "Fill in your full name in the Questionnaire first: the privacy filter needs it to hide your name."
 # The name at the top of a source: \name{..} or \author{..}, else its first big line, as in {\Huge Alex Example}
-# moderncv and Awesome-CV give the name in two parts: \name{First}{Last}, \firstname{First}\familyname{Last}
-HEADER_NAME = re.compile(
-    rf"\\(?:name|author|firstname)\s*({GROUP})(?:\s*(?:\\(?:familyname|lastname)\s*)?({GROUP}))?"
-    rf"|\\(?:Huge|huge|LARGE|Large)(?![A-Za-z@])([^\n}}]*)"
+HEADER_NAME = re.compile(rf"\\(?:name|author)\s*({GROUP})|\\(?:Huge|huge|LARGE|Large)(?![A-Za-z@])([^\n}}]*)")
+# moderncv and Awesome-CV give the name in two parts: one more name to hide, never in place of the one above
+TWO_PART = re.compile(
+    rf"\\name\s*({GROUP})\s*({GROUP})|\\firstname\s*({GROUP})\s*\\(?:familyname|lastname)\s*({GROUP})"
 )
+PLAIN_GROUP = re.compile(r"\{[^{}\\]*\}")  # a {..} argument of plain words: no command and no brace inside
 NAME_WORD = re.compile(r"[^\W\d_]+(?:[.'’-][^\W\d_]*)*")  # letters, with dots, apostrophes or hyphens inside
 LATIN = [chr(code) for code in range(0xC0, 0x250)]  # accented letters: Latin-1, Latin Extended-A and -B
 STROKES = str.maketrans("øØłŁđĐıħĦ", "oOlLdDihH")  # letters Unicode doesn't split into a plain letter and a mark
@@ -121,7 +122,7 @@ def shield(contact: dict, sources: list[str], tiles: list[Tile], old_names: bool
     phones = [contact.get("phone") or "", *(match[0] for match in PHONE.finditer(header) if _is_phone(match[0]))]
     street = " ".join(str(contact.get("street") or "").split())
     names = _names(name, str(contact.get("preferred_name") or ""))
-    names += [form for other in map(_header_name, sources) if other for form in _names(other, "")]
+    names += [form for source in sources for other in _header_names(source) if other for form in _names(other, "")]
     # Each spelling of your name in your sources gets its own placeholder, so it comes back exactly as written
     tile_texts = ("\n".join([*map(str, tile.facts.values()), *tile.bullets]) for tile in tiles)
     texts = unicodedata.normalize("NFC", "\n".join([*map(plain_text, sources), *tile_texts]))
@@ -196,11 +197,22 @@ def _names(name: str, preferred: str) -> list[str]:
 def _header_name(latex: str) -> str:
     """The name at the top of a source (2 to 5 words of letters), or "" when there is none."""
     for match in HEADER_NAME.finditer(header_latex(latex)):
-        for text in (match[1] or match[3], f"{match[1]} {match[2]}" if match[1] and match[2] else ""):
-            words = plain_text(text).split()
-            if 2 <= len(words) <= 5 and all(NAME_WORD.fullmatch(word) for word in words):
-                return " ".join(words)
+        words = plain_text(match[1] or match[2]).split()
+        if 2 <= len(words) <= 5 and all(NAME_WORD.fullmatch(word) for word in words):
+            return " ".join(words)
     return ""
+
+
+def _header_names(latex: str) -> list[str]:
+    """The name at the top of a source as it was always read, then each two-part name (plain words only)."""
+    names = [_header_name(latex)]
+    for match in TWO_PART.finditer(header_latex(latex)):
+        first, last = match[1] or match[3], match[2] or match[4]
+        if PLAIN_GROUP.fullmatch(first) and PLAIN_GROUP.fullmatch(last):
+            words = f"{first[1:-1]} {last[1:-1]}".split()
+            if 2 <= len(words) <= 5 and all(NAME_WORD.fullmatch(word) for word in words):
+                names.append(" ".join(words))
+    return names
 
 
 def _name_pattern(text: str) -> re.Pattern:
