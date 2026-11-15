@@ -581,3 +581,9 @@ def test_only_failures_in_a_row_skip_a_site(conn, data_dir, monkeypatch):
     lines, web = run(conn, data_dir, pages, extra_boards=boards)
     assert set(urls) <= set(requested(web))  # 4 failures, an answer, 4 failures: never 5 in a row
     assert not any("could not be reached" in line for line in lines)
+
+
+def test_a_304_for_a_board_is_refused_as_a_source_error_not_a_crash():
+    web = FakeWeb({collect.BOARDS["greenhouse"].api_url("acme"): 304})
+    with closing(fetch.Fetcher(httpx.MockTransport(web))) as fetcher, pytest.raises(collect.SourceError):
+        collect.read_board(fetcher, "greenhouse", "acme")

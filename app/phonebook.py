@@ -12,7 +12,6 @@ interrupted refresh continues where it stopped.
 import argparse
 import json
 import re
-import sqlite3
 import sys
 from collections import Counter
 from contextlib import closing, suppress
@@ -24,10 +23,9 @@ import sqlcipher3
 
 from app import collect, db, jobs
 from app.collect import CollectError, Download, Output, now
-from app.config import Config, ConfigError, load_config
+from app.config import Config, load_config
 from app.fetch import COLLECT_HOSTS, COMMON_CRAWL, Fetcher, FetchError, Guarded, NotFound, Unreachable
-from app.keychain import KeychainError
-from app.sources import BOARD_HOSTS, SourceError, board_of, greenhouse, hn, simplify
+from app.sources import BOARD_HOSTS, SourceError, board_of, greenhouse, hn, simplify, untagged_json
 from app.sources.boards import BOARDS
 
 CRAWLS = f"https://{COMMON_CRAWL}/collinfo.json"
@@ -151,7 +149,7 @@ def read_common_crawl(conn: sqlcipher3.Connection, fetcher: Fetcher, out: Output
     minutes of retries). Returns new names, damaged index lines, and how many parts failed.
     """
     new = damaged = failed = in_a_row = 0
-    for crawl in _newest_crawls(fetcher.get_json(CRAWLS)[0]):
+    for crawl in _newest_crawls(untagged_json(fetcher, CRAWLS)):
         for host in BOARD_HOSTS:
             part = f"commoncrawl:{crawl}:{host}"
             if _done(conn, part):
@@ -182,7 +180,7 @@ def _read_part(
     """One site's pages in one crawl; "not found" means the index has nothing there. New names and damaged lines."""
     query = f"https://{COMMON_CRAWL}/{crawl}-index?url={host}/*&output=json&fl=url"
     try:
-        pages = fetcher.get_json(f"{query}&showNumPages=true")[0]
+        pages = untagged_json(fetcher, f"{query}&showNumPages=true")
     except NotFound:
         return 0, 0
     count = pages.get("pages") if isinstance(pages, dict) else None
@@ -234,8 +232,8 @@ def read_lists(conn: sqlcipher3.Connection, fetcher: Fetcher, config: Config, ou
 def _hiring_threads(fetcher: Fetcher | Guarded) -> list[dict]:
     """The newest "Who is hiring?" threads, found among the whoishiring user's posts of every kind."""
     threads = []
-    for post in hn.newest_posts(fetcher.get_json(hn.POSTS)[0]):
-        thread = fetcher.get_json(hn.item(post))[0]
+    for post in hn.newest_posts(untagged_json(fetcher, hn.POSTS)):
+        thread = untagged_json(fetcher, hn.item(post))
         if hn.is_hiring(thread):
             threads.append(thread)
             if len(threads) == hn.THREADS:
@@ -259,7 +257,7 @@ def read_hn(conn: sqlcipher3.Connection, fetcher: Fetcher | Guarded, out: Output
             if _done(conn, part):
                 continue
             try:
-                comment = fetcher.get_json(hn.item(number))[0]
+                comment = untagged_json(fetcher, hn.item(number))
             except NotFound:
                 comment = None
             if hn.looks_changed(comment):
@@ -442,15 +440,7 @@ def main(argv: list[str] | None = None) -> int:
                     if refresh(conn, config, fetcher) != "paused":
                         break
                 shared = collect.wait_for_collection(config.data_dir)
-    except (
-        ConfigError,
-        KeychainError,
-        db.DatabaseError,
-        CollectError,
-        sqlcipher3.Error,
-        sqlite3.Error,
-        OSError,
-    ) as error:
+    except collect.ERRORS as error:
         print(db.error_line(error), file=sys.stderr)
     except (EOFError, KeyboardInterrupt):
         print("\nCancelled. Names found and checked so far are kept; run it again to continue.", file=sys.stderr)

@@ -22,7 +22,17 @@ from app import db, jobs
 from app.config import Config, ConfigError, RoleSettings, SimplifyList, load_config
 from app.fetch import BLOCKED_HINT, COLLECT_HOSTS, Fetcher, FetchError, NotFound, Unreachable
 from app.keychain import KeychainError
-from app.sources import Job, Skipped, SourceError, host_of, is_simplify_site, plain_text, posting_of, simplify
+from app.sources import (
+    Job,
+    Skipped,
+    SourceError,
+    host_of,
+    is_simplify_site,
+    plain_text,
+    posting_of,
+    simplify,
+    untagged_json,
+)
 from app.sources.boards import BOARDS
 from app.sources.feeds import FEEDS
 
@@ -71,13 +81,18 @@ class CollectError(Exception):
     """A problem the user can fix; the message says what to do."""
 
 
+ERRORS = (  # what a command reports in one line; score.ERRORS and the phone book's add to or reuse it
+    ConfigError, KeychainError, db.DatabaseError, CollectError, sqlcipher3.Error, sqlite3.Error, OSError,
+)  # fmt: skip
+
+
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def read_board(fetcher: Fetcher, kind: str, name: str) -> tuple[list[Job], int]:
     """Download one company board and read its jobs; also return how many broken entries were skipped."""
-    data, _ = fetcher.get_json(BOARDS[kind].api_url(name))
+    data = untagged_json(fetcher, BOARDS[kind].api_url(name))
     return BOARDS[kind].parse(data, name)
 
 
@@ -588,15 +603,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(show(conn, args.link))
             else:
                 collect(conn, config, fetcher)
-    except (
-        ConfigError,
-        KeychainError,
-        db.DatabaseError,
-        CollectError,
-        sqlcipher3.Error,
-        sqlite3.Error,
-        OSError,
-    ) as error:
+    except ERRORS as error:
         print(db.error_line(error), file=sys.stderr)
     except (FetchError, SourceError) as error:  # only `add` lets these through; `collect` lists them per source
         print(f"Error: the job's board could not be read ({error}).", file=sys.stderr)

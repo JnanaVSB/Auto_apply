@@ -13,13 +13,12 @@ from pathlib import Path
 
 import sqlcipher3
 
-from app import collect, db, llm, score
+from app import collect, db, score
 from app.config import Config, ConfigError, load_config
 from app.council import runner
 from app.fetch import Fetcher
-from app.keychain import KeychainError
 from app.resume import ResumeError, read_resume
-from app.scoring import files, queue, stage_a
+from app.scoring import queue, stage_a
 
 STOP_WAIT_SECONDS = 5  # how long closing the dashboard waits for scoring to stop after its current job
 RETRY_AFTER = timedelta(minutes=30)  # automatic scoring waits this long after a failed run
@@ -80,10 +79,7 @@ class Scorer:
         except KeyboardInterrupt:
             self.lines.append(STOPPED)
             self.state = "stopped"
-        except (
-            ConfigError, KeychainError, db.DatabaseError, collect.CollectError, files.SetupError, ResumeError,
-            llm.StopScoring, sqlcipher3.Error, OSError,
-        ) as error:  # fmt: skip
+        except score.ERRORS as error:
             self._failed(db.error_line(error))
         except Exception as error:  # one line only; never job data or a crash report
             log.error("Unexpected error in scoring: %s", type(error).__name__)

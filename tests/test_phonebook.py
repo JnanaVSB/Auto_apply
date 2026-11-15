@@ -125,6 +125,11 @@ def test_an_interrupted_refresh_continues_where_it_stopped(conn, data_dir):
     assert results(conn)["lever:gone"] == "not found"
 
 
+def test_a_304_for_the_list_of_crawls_is_said_not_a_crash(conn, data_dir):
+    lines, _ = refresh(conn, data_dir, BOARDS_PAGES | {phonebook.CRAWLS: 304})
+    assert any("unexpected reply (nothing changed" in line for line in lines)
+
+
 def test_common_crawl_overloaded_keeps_what_was_found_and_still_checks(conn, data_dir, no_waiting):
     with conn:
         values = {"board": "lever:acme", "found_by": "commoncrawl", "on": "2026-10-01", "cross_of": None}

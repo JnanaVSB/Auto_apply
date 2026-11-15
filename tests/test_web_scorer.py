@@ -1,6 +1,7 @@
 """Scoring beside the dashboard: Score now, Score these, automatic scoring and the Settings section. The scoring run
 itself is replaced by a stand-in here; the real one is tested in test_queue.py."""
 
+import sqlite3
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -125,6 +126,14 @@ def test_a_failed_run_says_why_and_pauses_automatic_scoring(client, run, data_di
     assert "Error: Ollama isn&#39;t running: start it with `ollama serve`." in text and "Could not finish." in text
     assert "waits 30 minutes before trying again" in text
     assert app_scorer(client).failed_at is not None
+
+
+def test_a_database_error_in_a_run_is_said_plainly_like_the_terminal_does(client, run):
+    run.error = sqlite3.OperationalError("database is locked")
+    client.post("/score", data={"csrf_token": csrf(client)})
+    wait_until_idle(app_scorer(client))
+    text = client.get("/collect").text
+    assert "Could not finish." in text and "something went wrong" not in text
 
 
 def test_ollama_text_in_a_stopped_run_is_shown_as_plain_text(client, run):

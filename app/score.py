@@ -2,7 +2,6 @@
 downloads the scoring files and checks the scoring model."""
 
 import argparse
-import sqlite3
 import sys
 import time
 from contextlib import closing
@@ -13,9 +12,8 @@ import httpx
 import sqlcipher3
 
 from app import collect, db, llm
-from app.config import Config, ConfigError, load_config
+from app.config import Config, load_config
 from app.fetch import Fetcher
-from app.keychain import KeychainError
 from app.resume import Resume, ResumeError, read_resume
 from app.scoring import files, queue, stage_a, stage_b
 from app.scoring.meaning import Meaning
@@ -24,10 +22,8 @@ SCORE_LOCK = "score-lock.db"  # one scoring run at a time, from the terminal or 
 BUSY = "Scoring is already running (in another window or the dashboard). Wait for it to finish."
 WAITING = "Waiting for the collection to finish..."
 STOPPED = "\nStopped. Everything scored so far is saved; run it again to continue."
-ERRORS = (  # what a scoring command reports in one line; app.setup reports them the same way
-    ConfigError, KeychainError, db.DatabaseError, collect.CollectError, files.SetupError, ResumeError,
-    llm.StopScoring, sqlcipher3.Error, sqlite3.Error, OSError,
-)  # fmt: skip
+# what a scoring command reports in one line; app.setup and the dashboard's scoring report them the same way
+ERRORS = (*collect.ERRORS, files.SetupError, ResumeError, llm.StopScoring)
 
 
 def open_database(data_dir: Path, out: queue.Output = print) -> sqlcipher3.Connection:
