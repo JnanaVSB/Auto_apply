@@ -40,7 +40,12 @@ FILE_HEADER = "# Your auto_apply questionnaire answers. Keep this file somewhere
 
 
 class QuestionnaireError(Exception):
-    """Answers that break the rules. Messages name the field, never the value."""
+    """Answers that break the rules. Messages name the field, never the value; `fields` holds each field's first
+    message by its form name ("contact.phone"), for a page that shows it at the field."""
+
+    def __init__(self, message: str, fields: dict[str, str] | None = None) -> None:
+        super().__init__(message)
+        self.fields = fields or {}
 
 
 def clean(text: str) -> str:
@@ -240,7 +245,8 @@ def check(values: dict) -> Answers:
     try:
         return Answers.model_validate(values)
     except ValidationError as error:
-        raise QuestionnaireError("; ".join(_problem(problem) for problem in error.errors())) from None
+        problems = [(".".join(map(str, problem["loc"][:2])), _problem(problem)) for problem in error.errors()]
+        raise QuestionnaireError("; ".join(text for _, text in problems), dict(reversed(problems))) from None
 
 
 def _problem(problem: dict) -> str:

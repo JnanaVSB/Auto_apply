@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Welcome{% endblock %}
+{# each field's id, and its error's id when the Questionnaire refused it (only the Questionnaire's own messages) #}
+{% macro aria(key) %}id="{{ key | replace('.', '-') }}"{% if errors.get(key) %} aria-invalid="true" aria-describedby="{{ key | replace('.', '-') }}-error"{% endif %}{% endmacro %}
+{% macro problem(key) %}{% if errors.get(key) %}<p class="error" id="{{ key | replace('.', '-') }}-error">{{ errors[key] }}</p>{% endif %}{% endmacro %}
+{% macro text(section, name, label, length=100, type="text") %}
+<label>{{ label }} <input name="{{ section }}.{{ name }}" {{ aria(section ~ "." ~ name) }} type="{{ type }}" maxlength="{{ length }}" value="{{ values[section].get(name) or '' }}"></label>
+{{ problem(section ~ "." ~ name) }}
+{% endmacro %}
+{% macro choice(section, name, label, options, blank=true) %}
+<label>{{ label }}
+  <select name="{{ section }}.{{ name }}" {{ aria(section ~ "." ~ name) }}>
+    {% if blank %}<option value="">(no answer)</option>{% endif %}
+    {% for option in options %}
+    <option{% if values[section].get(name) == option %} selected{% endif %}>{{ option }}</option>
+    {% endfor %}
+  </select>
+</label>
+{{ problem(section ~ "." ~ name) }}
+{% endmacro %}
+{% macro tick(section, name, label) %}
+<label class="tick"><input name="{{ section }}.{{ name }}" {{ aria(section ~ "." ~ name) }} type="checkbox" value="1"{% if values[section].get(name) %} checked{% endif %}> {{ label }}</label>
+{{ problem(section ~ "." ~ name) }}
+{% endmacro %}
+{% block content %}
+<h1>Welcome</h1>
+<p class="hint" aria-live="polite">Step {{ step }} of {{ steps }}</p>
+<h2>{{ title }}</h2>
+{% if problem %}<p class="error" role="alert">Not saved: {{ problem }}</p>{% endif %}
+{% if step < steps %}
+<p class="hint">Every answer is optional. They go into your <a href="/questionnaire">Questionnaire</a>, kept in your
+  encrypted database and not sent to any AI. A box left empty keeps the answer saved before; to clear an answer, use
+  the Questionnaire page.</p>
+<form method="post" action="/welcome/{{ step }}" class="stacked" data-unsaved>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  {% if step == 1 %}
+  {{ text("contact", "full_name", "Full name") }}
+  {{ text("contact", "preferred_name", "Preferred name") }}
+  {{ text("contact", "email", "Email", 200, "email") }}
+  {{ text("contact", "phone", "Phone", 30, "tel") }}
+  {% elif step == 2 %}
+  {{ text("contact", "city", "City") }}
+  {{ text("contact", "state", "State") }}
+  {{ text("contact", "country", "Country") }}
+  {{ text("contact", "street", "Street address (optional)", 200) }}
+  {{ choice("availability", "relocate", "Willing to relocate", ["yes", "no", "depends"]) }}
+  <fieldset>
+    <legend>Work mode (tick every one you accept)</legend>
+    {{ tick("availability", "remote", "remote") }}
+    {{ tick("availability", "hybrid", "hybrid") }}
+    {{ tick("availability", "on_site", "on-site") }}
+  </fieldset>
+  <label>Preferred locations, one per line
+    <textarea name="availability.locations" {{ aria("availability.locations") }} rows="3" maxlength="2000">{{ values.availability.get("locations") or "" }}</textarea></label>
+  {{ problem("availability.locations") }}
+  {% elif step == 3 %}
+  {{ choice("work", "authorized_us", "Authorized to work in the USA", ["yes", "no"]) }}
+  {{ choice("work", "status", "Status", STATUSES) }}
+  {{ text("work", "status_other", "Status, if other") }}
+  {{ choice("work", "sponsorship_now", "Sponsorship needed now", ["yes", "no"]) }}
+  {{ choice("work", "sponsorship_future", "Sponsorship needed in the future", ["yes", "no"]) }}
+  {{ text("work", "permit_end", "Work-permit end date (optional)", 10, "date") }}
+  {% elif step == 4 %}
+  {{ text("contact", "linkedin", "LinkedIn (https://...)", 300, "url") }}
+  {{ text("contact", "github", "GitHub (https://...)", 300, "url") }}
+  {{ text("contact", "portfolio", "Portfolio (https://...)", 300, "url") }}
+  {{ text("contact", "scholar", "Google Scholar (https://...)", 300, "url") }}
+  {{ text("contact", "other_link", "Other link (https://...)", 300, "url") }}
+  {{ text("education", "highest_degree", "Highest degree") }}
+  {{ text("education", "graduation", "Graduation month", 7, "month") }}
+  {{ text("education", "gpa", "GPA (optional, e.g. 3.8 / 4.0)", 20) }}
+  {% elif step == 5 %}
+  {{ text("salary", "minimum", "Expected minimum", 12, "number") }}
+  {{ text("salary", "maximum", "Expected maximum", 12, "number") }}
+  {{ choice("salary", "per", "Per", ["year", "hour"], blank=false) }}
+  {{ text("salary", "currency", "Currency (3 letters)", 3) }}
+  {{ tick("salary", "prefer_to_discuss", "I prefer to discuss salary") }}
+  {{ text("availability", "earliest_start", "Earliest start date", 10, "date") }}
+  {{ text("availability", "notice_period", "Notice period") }}
+  {{ choice("other", "over_18", "18 or older", ["yes", "no"]) }}
+  {% elif step == 6 %}
+  <p class="hint">Forms ask these, and you never have to say: "I prefer not to answer" is always fine.</p>
+  {{ choice("eeo", "gender", "Gender", GENDERS, blank=false) }}
+  {{ choice("eeo", "race", "Race / ethnicity", RACES, blank=false) }}
+  {{ choice("eeo", "veteran", "Veteran status", VETERAN, blank=false) }}
+  {{ choice("eeo", "disability", "Disability status", DISABILITY, blank=false) }}
+  {{ text("other", "clearance", "Security clearance (none, or its level)") }}
+  {{ text("other", "heard_about", "How you heard about jobs") }}
+  {% endif %}
+  {# Next comes first: pressing Enter in a box uses the form's first button #}
+  <p class="actions"><button type="submit" name="go" value="next" class="primary">Next</button>
+    {% if step > 1 %}<button type="submit" name="go" value="back">Back</button>{% endif %}
+    <button type="submit" name="go" value="later">Finish later</button></p>
+</form>
+<script src="/static/unsaved.js" defer></script>
+{% else %}
+<p>Your answers are saved. Three things to set before jobs are collected and scored:</p>
+<ul>
+  <li>Which roles you want, and where jobs are looked for: <a href="/settings#roles">Settings, Roles</a>.</li>
+  <li>Which AI model scores the jobs: <a href="/settings/scoring-model">Settings, Scoring model</a>.</li>
+  <li>Scoring reads your resume, written in LaTeX and saved as <code>data/resume.tex</code>, and its scoring files,
+    downloaded once with this command in a terminal: <code>python -m app.score setup</code></li>
+</ul>
+<p>You can change any answer later on the <a href="/questionnaire">Questionnaire</a> page.</p>
+<p class="actions"><a href="/welcome/{{ step - 1 }}">Back</a> <a class="button primary" href="/summary">Go to the Summary</a></p>
+{% endif %}
+{% endblock %}

@@ -52,6 +52,7 @@ from app.web import (
     summary,
     tracker,
     usajobs_settings,
+    welcome,
     writer_settings,
 )
 from app.web.collector import Collector
@@ -438,6 +439,7 @@ def create_app(
     look.add_routes(app)
     background.add_routes(app, data_dir)
     tracker.add_routes(app, _page, data_dir)
+    welcome.add_routes(app, _page)
     return app
 
 
