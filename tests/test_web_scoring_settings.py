@@ -1,5 +1,6 @@
 """Settings → Scoring model, on a temporary settings file and the fake keychain (never the real ones)."""
 
+import hashlib
 from html import unescape
 
 import httpx
@@ -8,19 +9,21 @@ import yaml
 from helpers import csrf, log_in
 from keyring.errors import KeyringLocked
 from markupsafe import escape
-from starlette.responses import RedirectResponse
 from test_web_settings import ORIGINAL
 
 from app import config, llm
 from app.config import AISettings, load_config
+from app.fetch import Fetcher
 from app.keychain import SERVICE
 from app.llm import prices
 from app.scoring import stage_b
-from app.web import scoring_settings, writer_settings
+from app.web import actions, main, scoring_settings, writer_settings
 
 FAKE_KEY = "fake-key-123"  # tests only
 PAGE = scoring_settings.PAGE
 OWN = {"address": "https://scoring.example.net/v1", "model": "my-model"}
+HERE = "https://scoring.example.net:443"  # the place OWN sends to, as its key form names it
+STALE = "Not saved: the address changed since this page was opened; reload it, then save the key."
 
 
 @pytest.fixture
@@ -95,7 +98,7 @@ def test_a_cloudflare_model_name_and_prices_are_saved_and_read_back(client, sett
     post(client, PAGE + "/own", address=address, **fields, needs_key="on", confirm="on")
     role, ticked = scoring(settings_file)
     assert (role.model, role.price_input, role.price_output, role.key_name, ticked) == (
-        "@cf/meta/llama-3.1-8b-instruct", 0.2, 0.6, scoring_settings.key_name("api.cloudflare.com"), address
+        "@cf/meta/llama-3.1-8b-instruct", 0.2, 0.6, scoring_settings.key_name(address), address
     )  # fmt: skip
     written = settings_file.read_text(encoding="utf-8")
     assert "model: '@cf/meta/llama-3.1-8b-instruct'" in written  # quoted: "@" can't start a bare value
@@ -128,22 +131,22 @@ def test_a_save_lets_a_run_the_old_setting_stopped_start_again(client):
     assert client.app.state.scorer.failed_at is None
 
 
-def test_the_key_is_saved_only_in_the_keychain_for_its_host_and_never_shown(client, settings_file, fake_keychain):
+def test_the_key_is_saved_only_in_the_keychain_for_its_place_and_never_shown(client, settings_file, fake_keychain):
     text = post(client, PAGE + "/key", key=FAKE_KEY).text
     assert "Not saved: save your own address first, then its key." in text
     assert FAKE_KEY not in fake_keychain.store.values()
     post(client, PAGE + "/own", **OWN, needs_key="on", confirm="on")
-    name = scoring_settings.key_name("scoring.example.net")
+    name = scoring_settings.key_name(OWN["address"])
     assert scoring(settings_file)[0].key_name == name
-    text = post(client, PAGE + "/key", key=FAKE_KEY, host="scoring.example.net").text
+    text = post(client, PAGE + "/key", key=FAKE_KEY, origin=HERE).text
     assert fake_keychain.store[(SERVICE, name)] == FAKE_KEY
     assert (SERVICE, writer_settings.own_key_name(OWN["address"])) not in fake_keychain.store  # the Writer's: another
     assert "Key saved." in text and FAKE_KEY not in text and FAKE_KEY not in settings_file.read_text(encoding="utf-8")
-    assert "saved for scoring.example.net" in text and "Remove key" in text
-    assert 'name="host" value="scoring.example.net"' in text  # the host this key form was shown for
+    assert "<span>saved</span>" in text and f"Key for {HERE}" in text and "Remove key" in text
+    assert f'name="origin" value="{HERE}"' in text  # the place this key form was shown for
     for bad in ("", "has spaces in it", "x" * 501):
-        assert "Not saved: paste the whole key" in post(client, PAGE + "/key", key=bad, host="scoring.example.net").text
-    assert "Key removed." in post(client, PAGE + "/key", remove="1", host="scoring.example.net").text
+        assert "Not saved: paste the whole key" in post(client, PAGE + "/key", key=bad, origin=HERE).text
+    assert "Key removed." in post(client, PAGE + "/key", remove="1", origin=HERE).text
     assert (SERVICE, name) not in fake_keychain.store
     assert client.post(PAGE + "/key", data={"key": FAKE_KEY}).status_code == 403  # no form token
 
@@ -170,11 +173,13 @@ def test_a_key_saved_for_one_host_never_goes_to_another(client, settings_file, f
     monkeypatch.setattr(scoring_settings.llm, "check", lambda role: check(role, fake))  # the real check, fake service
     groq, openrouter = scoring_settings.PRESETS["groq"][1], scoring_settings.PRESETS["openrouter"][1]
     post(client, PAGE + "/own", address=groq, model="fake-model", needs_key="on", confirm="on")
-    post(client, PAGE + "/key", key=FAKE_KEY, host="api.groq.com")
-    assert "saved for api.groq.com" in post(client, PAGE + "/test").text
+    post(client, PAGE + "/key", key=FAKE_KEY, origin="https://api.groq.com:443")
+    text = post(client, PAGE + "/test").text
+    assert "<span>saved</span>" in text and "Key for https://api.groq.com:443" in text
     post(client, PAGE + "/own", address=openrouter, model="fake-model", needs_key="on", confirm="on")
     text = post(client, PAGE + "/test").text
-    assert "not saved for openrouter.ai" in text and "No key is saved for openrouter.ai" in text
+    assert "<span>not saved</span>" in text and "Key for https://openrouter.ai:443" in text
+    assert "No key is saved for openrouter.ai" in text
     with pytest.raises(llm.StopScoring, match="No key is saved for openrouter.ai"):
         llm.call(scoring(settings_file)[0], "Score this job.", "A job.", {}, transport=fake)
     assert sent == [("api.groq.com", f"Bearer {FAKE_KEY}")]  # the Groq key went to Groq only: nothing to openrouter.ai
@@ -182,28 +187,36 @@ def test_a_key_saved_for_one_host_never_goes_to_another(client, settings_file, f
 
 def test_a_key_is_saved_only_for_the_address_the_page_showed(client, fake_keychain):
     groq, openrouter = scoring_settings.PRESETS["groq"][1], scoring_settings.PRESETS["openrouter"][1]
-    groq_slot = (SERVICE, scoring_settings.key_name("api.groq.com"))
-    openrouter_slot = (SERVICE, scoring_settings.key_name("openrouter.ai"))
-    changed = "Not saved: the address changed since this page was opened; reload it, then save the key."
+    groq_slot = (SERVICE, scoring_settings.key_name(groq))
+    openrouter_slot = (SERVICE, scoring_settings.key_name(openrouter))
+    at_groq, at_openrouter, changed = "https://api.groq.com:443", "https://openrouter.ai:443", STALE
     post(client, PAGE + "/own", address=groq, model="fake-model", needs_key="on", confirm="on")
-    post(client, PAGE + "/key", key=FAKE_KEY, host="api.groq.com")
+    post(client, PAGE + "/key", key=FAKE_KEY, origin=at_groq)
     first = "Save this address first (with its tick), then paste its key here."
     for text in (
         client.get(f"{PAGE}?preset=openrouter").text,  # a preset, or a refused save keeping what was typed
         post(client, PAGE + "/own", address=openrouter, model="fake-model", needs_key="on").text,
     ):
         assert first in text and 'name="key"' not in text
-    assert changed in post(client, PAGE + "/key", key="fake-openrouter-222", host="openrouter.ai").text
+    assert changed in post(client, PAGE + "/key", key="fake-openrouter-222", origin=at_openrouter).text
     assert fake_keychain.store[groq_slot] == FAKE_KEY and openrouter_slot not in fake_keychain.store
     post(client, PAGE + "/own", address=openrouter, model="fake-model", needs_key="on", confirm="on")  # another tab
-    assert changed in post(client, PAGE + "/key", key=FAKE_KEY, host="api.groq.com").text  # an older tab: Groq's page
+    assert changed in post(client, PAGE + "/key", key=FAKE_KEY, origin=at_groq).text  # an older tab: Groq's page
     assert openrouter_slot not in fake_keychain.store
-    post(client, PAGE + "/key", key="fake-openrouter-222", host="openrouter.ai")  # the page as it is now
-    assert changed in post(client, PAGE + "/key", remove="1", host="api.groq.com").text
+    post(client, PAGE + "/key", key="fake-openrouter-222", origin=at_openrouter)  # the page as it is now
+    assert changed in post(client, PAGE + "/key", remove="1", origin=at_groq).text
     assert fake_keychain.store[openrouter_slot] == "fake-openrouter-222"  # an older tab's Remove removes nothing
-    assert "Key removed." in post(client, PAGE + "/key", remove="1", host="openrouter.ai").text
+    assert "Key removed." in post(client, PAGE + "/key", remove="1", origin=at_openrouter).text
     assert openrouter_slot not in fake_keychain.store
     assert groq_slot not in fake_keychain.store  # removed when the address moved to another host
+
+
+def test_a_key_form_shown_for_another_port_or_before_the_update_saves_nothing(client, fake_keychain):
+    other_port = OWN | {"address": "https://scoring.example.net:8443/v1"}
+    post(client, PAGE + "/own", **other_port, needs_key="on", confirm="on")
+    for old_page in ({"origin": HERE}, {"host": "scoring.example.net"}, {}):  # the usual port; a page from before
+        assert STALE in post(client, PAGE + "/key", key=FAKE_KEY, **old_page).text
+    assert FAKE_KEY not in fake_keychain.store.values()
 
 
 def test_the_test_button_checks_the_scoring_model(client, monkeypatch):
@@ -282,15 +295,15 @@ def test_no_model_is_chosen_for_you_and_the_writers_keys_are_named_never_asked_f
 
 
 MOVED = OWN | {"address": "https://moved.example.net/v1"}
-OLD_NAME = scoring_settings.key_name("scoring.example.net")
-NEW_NAME = scoring_settings.key_name("moved.example.net")
+OLD_NAME = scoring_settings.key_name(OWN["address"])
+NEW_NAME = scoring_settings.key_name(MOVED["address"])
 
 
 @pytest.fixture
 def keyed(client, fake_keychain):
     """Your own address saved with a key, and a key for another host that must never be touched."""
     post(client, PAGE + "/own", **OWN, needs_key="on", confirm="on")
-    post(client, PAGE + "/key", key=FAKE_KEY, host="scoring.example.net")
+    post(client, PAGE + "/key", key=FAKE_KEY, origin=HERE)
     fake_keychain.store[(SERVICE, NEW_NAME)] = "fake-other-key"
     return fake_keychain
 
@@ -303,10 +316,37 @@ def test_moving_to_another_host_removes_only_the_old_hosts_key_and_says_so(clien
     assert "old address" not in client.get(PAGE).text  # a plain reload says nothing more
 
 
-@pytest.mark.parametrize("change", [{"model": "other-model"}, {"address": "https://scoring.example.net/v2"}])
-def test_the_same_host_keeps_its_key(client, keyed, change):
+@pytest.mark.parametrize(
+    "change",
+    [{"model": "other-model"}, {"address": "https://scoring.example.net/v2"},
+     {"address": "https://scoring.example.net:443/v1"}, {"address": "HTTPS://Scoring.Example.net/v1"}],
+)  # fmt: skip
+def test_the_same_place_keeps_its_key_however_it_is_written(client, settings_file, keyed, change):
     text = post(client, PAGE + "/own", **OWN | change, needs_key="on", confirm="on").text
     assert keyed.store[(SERVICE, OLD_NAME)] == FAKE_KEY and "old address" not in text
+    assert scoring(settings_file)[0].key_name == OLD_NAME and "<span>saved</span>" in text
+
+
+@pytest.mark.parametrize(
+    ("saved", "moved", "host"),
+    [("https://scoring.example.net/v1", "https://scoring.example.net:8443/v1", "scoring.example.net"),
+     ("https://192.168.1.5/v1", "http://192.168.1.5/v1", "192.168.1.5")],  # http: only on a private numeric address
+)  # fmt: skip
+def test_another_port_or_scheme_is_another_place_its_old_key_goes_and_nothing_is_sent(
+    client, settings_file, fake_keychain, saved, moved, host
+):
+    post(client, PAGE + "/own", **OWN | {"address": saved}, needs_key="on", confirm="on")
+    post(client, PAGE + "/key", key=FAKE_KEY, origin=llm.where(saved))
+    assert fake_keychain.store[(SERVICE, scoring_settings.key_name(saved))] == FAKE_KEY
+    text = post(client, PAGE + "/own", **OWN | {"address": moved}, needs_key="on", confirm="on").text
+    role = scoring(settings_file)[0]
+    assert (role.address, role.key_name) == (moved, scoring_settings.key_name(moved))
+    assert "The key for the old address was removed from this computer." in text and "<span>not saved</span>" in text
+    assert FAKE_KEY not in fake_keychain.store.values() and f"Key for {llm.where(moved)}" in text
+    sent = []
+    with pytest.raises(llm.StopScoring, match=f"^No key is saved for {host}: save it in Settings"):
+        llm.call(role, "Score this job.", "A job.", {}, transport=httpx.MockTransport(sent.append))
+    assert sent == []
 
 
 def test_a_refused_save_keeps_the_old_key(client, keyed):
@@ -358,28 +398,122 @@ def test_the_way_the_page_gives_to_remove_a_key_that_stayed_really_works(client,
         broken.setattr(keyed, "delete_password", lambda *args: (_ for _ in ()).throw(KeyringLocked("locked")))
         assert "still in this computer's keychain" in unescape(post(client, PAGE + "/own", **MOVED, confirm="on").text)
     assert keyed.store[(SERVICE, OLD_NAME)] == FAKE_KEY
-    post(client, PAGE + "/own", **OWN, needs_key="on", confirm="on")  # on the laptop: the old address again
+    post(client, PAGE + "/own", **OWN, needs_key="on", confirm="on")  # the old address again
     text = post(client, PAGE + "/own", **MOVED, confirm="on").text  # then the new one
     assert (SERVICE, OLD_NAME) not in keyed.store and "was removed from this computer." in text
 
 
-def forget(remote, response=None):
-    return scoring_settings._forget_old_key(
-        remote, "scoring.example.net", "moved.example.net", response or RedirectResponse(PAGE, 303)
-    )
+HOST_ONLY = "own-scoring-" + hashlib.sha256(b"scoring.example.net").hexdigest()[:16]  # the page's old name: host only
+SCORER = {"service": "openai-compatible", "model": "my-model", "address": OWN["address"], "thinking": "off"}
 
 
-def test_from_the_phone_the_old_key_stays_and_the_page_says_how_to_remove_it(keyed):
-    response = forget(True)
-    assert response.headers["location"] == f"{PAGE}?saved=own&old_key=laptop"
-    assert keyed.store[(SERVICE, OLD_NAME)] == FAKE_KEY
-    assert (
-        "still in the laptop's keychain. To remove it: on the laptop, save the old address again"
-        in (scoring_settings.OLD_KEY["laptop"])
-    )
+def scoring_on(role):
+    """The scoring model written straight into the settings file, as an older version of the app left it."""
+    assert actions.update_settings(lambda old: old | {"ai": {"evaluator": role}}) is None
 
 
-def test_from_the_phone_no_old_key_means_no_line_and_a_keychain_that_cannot_be_read_is_said(fake_keychain, monkeypatch):
-    assert forget(True).headers["location"] == f"{PAGE}?saved=own"  # nothing saved for the old host
-    monkeypatch.setattr(fake_keychain, "get_password", lambda *args: (_ for _ in ()).throw(KeyringLocked("locked")))
-    assert forget(True).headers["location"] == f"{PAGE}?saved=own&old_key=failed"
+def test_the_old_host_key_moves_to_its_place_and_its_old_entry_goes(settings_file, fake_keychain):
+    scoring_on(SCORER | {"key_name": HOST_ONLY})
+    fake_keychain.store[(SERVICE, HOST_ONLY)] = FAKE_KEY
+    sent = []
+    fake = httpx.MockTransport(lambda request: sent.append(request) or httpx.Response(200, json={"data": []}))
+    assert "start the dashboard once" in llm.check(scoring(settings_file)[0], fake)[1] and sent == []
+    before = yaml.safe_load(settings_file.read_text(encoding="utf-8"))
+    scoring_settings.move_host_key()
+    before["ai"]["evaluator"]["key_name"] = OLD_NAME
+    assert yaml.safe_load(settings_file.read_text(encoding="utf-8")) == before  # only the key's name changed
+    assert fake_keychain.store[(SERVICE, OLD_NAME)] == FAKE_KEY and (SERVICE, HOST_ONLY) not in fake_keychain.store
+    llm.check(scoring(settings_file)[0], fake)
+    assert [(request.url.host, request.headers["authorization"]) for request in sent] == [
+        ("scoring.example.net", f"Bearer {FAKE_KEY}")
+    ]
+    again = settings_file.read_bytes(), dict(fake_keychain.store)
+    scoring_settings.move_host_key()
+    assert (settings_file.read_bytes(), fake_keychain.store) == again  # running again changes nothing
+
+
+def test_a_key_already_saved_under_the_new_name_is_never_overwritten(settings_file, fake_keychain):
+    scoring_on(SCORER | {"key_name": HOST_ONLY})
+    fake_keychain.store |= {(SERVICE, HOST_ONLY): FAKE_KEY, (SERVICE, OLD_NAME): "fake-key-saved-later"}
+    scoring_settings.move_host_key()
+    assert scoring(settings_file)[0].key_name == OLD_NAME
+    assert fake_keychain.store[(SERVICE, OLD_NAME)] == "fake-key-saved-later"
+    assert fake_keychain.store[(SERVICE, HOST_ONLY)] == FAKE_KEY  # not moved, so not deleted: kept, unused
+
+
+def test_without_a_saved_key_only_the_name_changes(settings_file, fake_keychain):
+    scoring_on(SCORER | {"key_name": HOST_ONLY})
+    before = dict(fake_keychain.store)
+    scoring_settings.move_host_key()
+    assert scoring(settings_file)[0].key_name == OLD_NAME and fake_keychain.store == before
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        None,  # on this computer
+        {"service": "openai-compatible", "model": "gpt-6.1-sol", "address": "https://api.openai.com/v1",
+         "key_name": "own-scoring-" + hashlib.sha256(b"api.openai.com").hexdigest()[:16]},  # OpenAI: not your own
+        {"service": "anthropic", "model": "claude-sonnet-5-5", "key_name": "anthropic"},
+        SCORER | {"key_name": OLD_NAME},  # already moved
+        SCORER | {"key_name": "own-scoring"},  # the name from before keys had a host
+        SCORER | {"key_name": "own-scoring-" + hashlib.sha256(b"moved.example.net").hexdigest()[:16]},  # another host's
+        SCORER | {"key_name": writer_settings.own_key_name(OWN["address"])},  # the Writer page's
+        SCORER,  # no key
+    ],
+)  # fmt: skip
+def test_any_other_scoring_model_or_key_name_is_left_alone(settings_file, fake_keychain, role):
+    if role:
+        scoring_on(role)
+    fake_keychain.store |= {(SERVICE, HOST_ONLY): FAKE_KEY, (SERVICE, "own-scoring"): FAKE_KEY}
+    before = settings_file.read_bytes(), dict(fake_keychain.store)
+    scoring_settings.move_host_key()
+    assert (settings_file.read_bytes(), fake_keychain.store) == before
+
+
+def test_a_missing_or_broken_settings_file_changes_nothing_and_never_stops_the_start(
+    settings_file, fake_keychain, monkeypatch
+):
+    fake_keychain.store[(SERVICE, HOST_ONLY)] = FAKE_KEY
+    for broken in (b"ai: [", b"\xff not text"):
+        settings_file.write_bytes(broken)
+        scoring_settings.move_host_key()
+        assert settings_file.read_bytes() == broken
+    missing = settings_file.with_name("missing.yaml")
+    monkeypatch.setattr(config, "CONFIG_PATH", missing)
+    scoring_settings.move_host_key()
+    assert fake_keychain.store[(SERVICE, HOST_ONLY)] == FAKE_KEY and not missing.exists()
+
+
+def test_an_unreadable_keychain_changes_nothing_until_the_next_start(settings_file, fake_keychain, monkeypatch):
+    scoring_on(SCORER | {"key_name": HOST_ONLY})
+    fake_keychain.store[(SERVICE, HOST_ONLY)] = FAKE_KEY
+    before = settings_file.read_bytes(), dict(fake_keychain.store)
+    with monkeypatch.context() as patch:
+        patch.setattr(fake_keychain, "get_password", lambda *args: (_ for _ in ()).throw(KeyringLocked("locked")))
+        scoring_settings.move_host_key()
+    assert (settings_file.read_bytes(), fake_keychain.store) == before
+    scoring_settings.move_host_key()
+    assert scoring(settings_file)[0].key_name == OLD_NAME and fake_keychain.store[(SERVICE, OLD_NAME)] == FAKE_KEY
+
+
+def test_a_move_stopped_after_the_copy_finishes_at_the_next_start(settings_file, fake_keychain, monkeypatch):
+    scoring_on(SCORER | {"key_name": HOST_ONLY})
+    fake_keychain.store[(SERVICE, HOST_ONLY)] = FAKE_KEY
+    before = settings_file.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(scoring_settings.actions, "update_settings", lambda change: "The settings could not be saved.")
+        scoring_settings.move_host_key()
+    assert settings_file.read_bytes() == before and fake_keychain.store[(SERVICE, HOST_ONLY)] == FAKE_KEY
+    assert fake_keychain.store[(SERVICE, OLD_NAME)] == FAKE_KEY  # copied: the old entry stays until the rewrite
+    scoring_settings.move_host_key()
+    assert scoring(settings_file)[0].key_name == OLD_NAME and fake_keychain.store[(SERVICE, OLD_NAME)] == FAKE_KEY
+    assert (SERVICE, HOST_ONLY) not in fake_keychain.store
+
+
+def test_the_dashboard_moves_the_scoring_key_as_it_starts(settings_file, data_dir, fake_keychain):
+    scoring_on(SCORER | {"key_name": HOST_ONLY})
+    fake_keychain.store[(SERVICE, HOST_ONLY)] = FAKE_KEY
+    main.create_app(data_dir, new_fetcher=lambda: Fetcher(httpx.MockTransport(lambda request: httpx.Response(404))))
+    assert scoring(settings_file)[0].key_name == OLD_NAME and fake_keychain.store[(SERVICE, OLD_NAME)] == FAKE_KEY
+    assert (SERVICE, HOST_ONLY) not in fake_keychain.store

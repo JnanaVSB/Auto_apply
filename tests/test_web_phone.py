@@ -759,23 +759,34 @@ def test_the_phone_replaces_the_google_client_keeps_the_sign_in_and_never_sees_t
     assert all(saved not in page for saved in ("456-new", "fake-new-secret", "made-up-secret", LASTING))
 
 
-def test_the_scoring_key_is_refused_on_the_phone_but_the_page_works(phone, data_dir, tmp_path, monkeypatch):
+def test_the_phone_saves_replaces_and_removes_the_scoring_key_and_a_new_place_removes_the_old_one(
+    phone, data_dir, tmp_path, monkeypatch
+):
     (tmp_path / "config.yaml").write_text(f"data_dir: {data_dir}\n", encoding="utf-8")
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.yaml")  # the page shows the scoring model
     cookie, session = phone_login(phone)
-    page = phone.get(scoring_settings.PAGE, headers=cookie)
-    assert page.status_code == 200 and scoring_settings.ON_THE_LAPTOP in words(page) and 'name="key"' not in page.text
-    name = scoring_settings.key_name("scoring.example.net")
+    sent, token, address = cookie | ORIGIN, {"csrf_token": session.csrf}, "https://scoring.example.net/v1"
+    own = {"address": address, "model": "my-model", "needs_key": "on", "confirm": "on"}
+    saved = phone.post(scoring_settings.PAGE + "/own", data=own | token, headers=sent, follow_redirects=False)
+    assert saved.status_code == 303 and 'name="key"' in phone.get(scoring_settings.PAGE, headers=cookie).text
+    name = scoring_settings.key_name(address)
+    steps = [({"key": key}, key) for key in ("fake-key-1234", "fake-key-5678")] + [({"remove": "1"}, None)]
+    for form, after in steps:  # saved, replaced, removed
+        response = phone.post(scoring_settings.PAGE + "/key", data=form | {"origin": "https://scoring.example.net:443"}
+                              | token, headers=sent, follow_redirects=False)  # fmt: skip
+        assert response.status_code == 303 and get_secret(name) == after
+        assert "fake-key-" not in phone.get(response.headers["location"], headers=cookie).text
     set_secret(name, "fake-key-1234")
-    for form in ({"key": "fake-key-5678"}, {"remove": "1"}):
-        response = phone.post(scoring_settings.PAGE + "/key", data=form | {"csrf_token": session.csrf},
-                              headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
-        assert (response.status_code, scoring_settings.ON_THE_LAPTOP in words(response)) == (403, True)
-    assert get_secret(name) == "fake-key-1234"  # neither changed nor removed
-    model = next(iter(prices.models("openai")))
-    response = phone.post(scoring_settings.PAGE + "/paid", data={"kind": "openai", "model": model, "confirm": "on",
-                          "csrf_token": session.csrf}, headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
-    assert response.status_code == 303 and load_config().ai.evaluator.model == model  # saves no key: works here
+    other_port = own | {"address": "https://scoring.example.net:8443/v1"}
+    moved = phone.post(scoring_settings.PAGE + "/own", data=other_port | token, headers=sent, follow_redirects=False)
+    assert (moved.headers["location"], get_secret(name)) == (f"{scoring_settings.PAGE}?saved=own&old_key=removed", None)
+    role = load_config().ai.evaluator
+    assert (role.address, role.key_name) == (other_port["address"], scoring_settings.key_name(other_port["address"]))
+    assert llm.check(role) == (False, "No key is saved for scoring.example.net: save it in Settings, where you chose "
+                                      "this address.")  # fmt: skip
+    paid = {"kind": "openai", "model": next(iter(prices.models("openai"))), "confirm": "on"}
+    response = phone.post(scoring_settings.PAGE + "/paid", data=paid | token, headers=sent, follow_redirects=False)
+    assert response.status_code == 303 and load_config().ai.evaluator.model == paid["model"]  # saves no key
 
 
 def test_settings_on_the_phone_links_to_the_usajobs_key_page_like_the_laptop(phone, settings):
@@ -791,6 +802,8 @@ LIFTED = [  # each key route open on the phone, with a form that would change so
     (gmail_settings.PAGE + "/client", {"client_id": "x.apps.googleusercontent.com", "client_secret": "fake-secret"}),
     (usajobs_settings.PAGE, {"key": "fake-key-5678", "email": "sam.fake@example.com"}),
     (usajobs_settings.PAGE + "/remove", {}),
+    (scoring_settings.PAGE + "/key", {"key": "fake-key-5678", "origin": "https://a.example:443"}),
+    (scoring_settings.PAGE + "/own", {"address": "https://a.example:8443/v1", "model": "my-model", "confirm": "on"}),
 ]
 
 
@@ -799,8 +812,12 @@ def test_a_key_route_on_the_phone_still_needs_the_login_the_token_and_the_phones
     phone, tmp_path, data_dir, monkeypatch, fake_keychain, address, form
 ):
     path = writer_config(tmp_path, data_dir, monkeypatch)
+    scoring_key = llm.scoring_key_name("https://a.example/v1")  # scoring through a.example too, with its own key
+    scorer = f"  evaluator:\n{SAVED_OWN}      key_name: {scoring_key}\n"
+    path.write_text(path.read_text(encoding="utf-8") + scorer, encoding="utf-8")
     set_secret("openai", "fake-key-1234")
     set_secret(usajobs.KEY, "fake-key-1234")
+    set_secret(scoring_key, "fake-key-1234")
     before, settings_before = dict(fake_keychain.store), path.read_bytes()
     gone = phone.post(address, data=form, headers=ORIGIN, follow_redirects=False)
     assert (gone.status_code, gone.headers["location"]) == (303, "/login")  # no login cookie

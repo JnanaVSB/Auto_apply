@@ -214,10 +214,10 @@ def own_key_name(address: str) -> str:
     return "own-" + hashlib.sha256((where(address) or address).encode()).hexdigest()[:16]
 
 
-def scoring_key_name(host: str) -> str:
-    """The Scoring page's name for your own address's key, tied to its host: a key saved for one host never goes to
-    another."""
-    return f"own-scoring-{hashlib.sha256(host.encode()).hexdigest()[:16]}"
+def scoring_key_name(address: str) -> str:
+    """The Scoring page's name for your own address's key: one per scheme, host and port, as own_key_name, but an entry
+    of its own, apart from the Writer page's key for the same address."""
+    return "own-scoring-" + hashlib.sha256((where(address) or address).encode()).hexdigest()[:16]
 
 
 def key_label(role: AIRole) -> str:
@@ -232,12 +232,13 @@ def _key(role: AIRole) -> str:
             "The key saved before was shared by every own address, so it is no longer sent. Open Settings, Writer, "
             f"and save the key for {host} again."
         )
-    # Your own address gets only a key saved for it (Writer or Scoring page), refused before the keychain is read too:
-    # a name typed into the settings file could be another service's key.
-    if role.own and role.key_name not in (own_key_name(role.address), scoring_key_name(host)):
+    # Your own address gets only a key saved for its scheme, host and port (Writer or Scoring page), refused before
+    # the keychain is read too: a name typed into the settings file could be another service's key.
+    if role.own and role.key_name not in (own_key_name(role.address), scoring_key_name(role.address)):
         raise StopScoring(
-            f"The settings file names a key for {host} that was not saved for that address, so nothing is sent. "
-            "Open Settings, save this address again, then its key."
+            f"The settings file names a key that is not this address's own, so nothing is sent to {host}. If you "
+            "just updated the app, start the dashboard once: it renames keys an older version saved. Otherwise open "
+            "Settings, save this address again, then its key."
         )
     key = get_secret(role.key_name)
     if not key and role.own:

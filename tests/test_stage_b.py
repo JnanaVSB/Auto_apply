@@ -191,7 +191,7 @@ def test_reasons_get_your_details_back_and_a_body_link_never_becomes_yours():
 
 
 OPENROUTER = "https://openrouter.ai/api/v1"
-OPENROUTER_KEY = llm.scoring_key_name("openrouter.ai")  # the Scoring page's name for its key
+OPENROUTER_KEY = llm.scoring_key_name(OPENROUTER)  # the Scoring page's name for its key
 CLAUDE = AIRole(service="anthropic", model="claude-sonnet-5-5", key_name="anthropic")
 OPENAI = AIRole(service="openai-compatible", model="gpt-6.1-sol", address="https://api.openai.com/v1", key_name="k")
 

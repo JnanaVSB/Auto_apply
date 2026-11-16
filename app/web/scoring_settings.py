@@ -1,9 +1,12 @@
 """Settings → Scoring model (/settings/scoring-model), kept apart from main.py: which model gives jobs their AI score.
 On this computer (Ollama, the default), or through OpenAI, Anthropic or your own address once you ticked the box for
 exactly that address. OpenAI and Anthropic use the Writer page's key; your own address's key goes only into the
-keychain, under a name tied to its host. A save writes the model and the ticked address together, or nothing."""
+keychain, under a name tied to its scheme, host and port. A save writes the model and the ticked address together,
+or nothing."""
 
+import hashlib
 from collections.abc import Callable
+from contextlib import suppress
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -16,11 +19,10 @@ from app.keychain import KeychainError, delete_secret, get_secret, set_secret
 from app.llm import prices
 from app.llm import scoring_key_name as key_name
 from app.scoring.stage_b import CHOOSES_FOR_YOU
-from app.web import actions, security
+from app.web import actions
 from app.web.writer_settings import KEY, OPENAI_ADDRESS, number, saved_keys
 
 PAGE = "/settings/scoring-model"
-ON_THE_LAPTOP = "Change this key on the laptop."
 ACCOUNT_ID = "YOUR-ACCOUNT-ID"
 PRESETS = {  # each fills in only the address; you make your own account and key
     "groq": ("Groq", "https://api.groq.com/openai/v1"),
@@ -42,9 +44,7 @@ SAVED = {
 OLD_KEY = {  # what became of the key of the address you moved away from
     "removed": "The key for the old address was removed from this computer.",
     "failed": "The key for the old address could not be removed and is still in this computer's keychain. To remove "
-    "it: on the laptop, save the old address again, then save the new one.",
-    "laptop": "The key for the old address is still in the laptop's keychain. To remove it: on the laptop, save the "
-    "old address again, then save the new one.",
+    "it: save the old address again, then save the new one.",
 }
 OWN_FIELDS = ("address", "model", "needs_key", "price_input", "price_output")
 UNTICKED = "Not saved: tick the box to confirm that your resume (contact details hidden) and job ads go to {}."
@@ -62,9 +62,9 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
 
     @app.post(f"{PAGE}/own")
     async def score_through_own_address(request: Request) -> Response:
-        old, (role, problem) = _keyed_host(), _own(request.state.form)  # the old host, read before the save
+        old, (role, problem) = _keyed_address(), _own(request.state.form)  # the old address, read before the save
         response = await _cloud(request, page, role, problem, "own")
-        return _forget_old_key(request.state.remote, old, _host(role["address"]), response)
+        return _forget_old_key(old, role["address"], response)
 
     @app.post(f"{PAGE}/paid")
     async def score_through_openai_or_anthropic(request: Request) -> Response:
@@ -80,7 +80,6 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
 
     @app.post(f"{PAGE}/key")
     async def save_key(request: Request) -> Response:
-        security.laptop_only(request, ON_THE_LAPTOP)
         form = request.state.form
         remove = bool(form.get("remove"))
         try:
@@ -89,13 +88,13 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             return page(request, "scoring_settings.html", file_problem=str(error))
         if not scorer.own:
             return await _view(request, page, problem="Not saved: save your own address first, then its key.")
-        host = _host(scorer.address)
-        if form.get("host", "") != host:  # a page opened for another address, or before a switch
+        place = llm.where(scorer.address)
+        if not place or form.get("origin") != place:  # a page opened for another address, or before a switch
             problem = "Not saved: the address changed since this page was opened; reload it, then save the key."
             return await _view(request, page, problem=problem)
         if not remove and not KEY.fullmatch(form.get("key", "")):
             return await _view(request, page, problem="Not saved: paste the whole key, without spaces.")
-        name = key_name(host)
+        name = key_name(scorer.address)
         try:
             delete_secret(name) if remove else set_secret(name, form["key"])
         except KeychainError as error:
@@ -138,7 +137,7 @@ def _own(form: dict[str, str]) -> tuple[dict, str | None]:
     (https://, both prices or neither, a model name) are checked when it is saved."""
     address, model = form.get("address", "").strip().removesuffix("/"), form.get("model", "").strip()
     role = {"service": "openai-compatible", "model": model, "address": address, "thinking": "off"}
-    role |= {"key_name": key_name(_host(address))} if form.get("needs_key") else {}
+    role |= {"key_name": key_name(address)} if form.get("needs_key") else {}
     role |= {name: number(form[name]) for name in ("price_input", "price_output") if form.get(name, "").strip()}
     if ACCOUNT_ID in address:
         return role, f"Not saved: put your own Cloudflare account id where the address says {ACCOUNT_ID}."
@@ -158,30 +157,65 @@ def _paid(form: dict[str, str]) -> tuple[dict, str | None]:
     return role, None
 
 
-def _forget_old_key(remote: bool, old: str, new: str, response: Response) -> Response:
-    """After your own address was saved: when the host really changed and a key was saved for the old one, it goes
-    from the keychain (on the laptop only) and the page says what became of it. The save stands whatever happens."""
-    if response.status_code != 303 or not old or old == new:  # not saved, no old key to leave behind, or the same host
+def _forget_old_key(old: str, new: str, response: Response) -> Response:
+    """After your own address was saved: when the place it sends to really changed (another scheme, host or port) and
+    a key was saved for the old one, that key goes from the keychain and the page says so. The save stands whatever
+    happens."""
+    if response.status_code != 303 or not old or llm.where(old) == llm.where(new):  # not saved, no old key, same place
         return response
     outcome = ""
     try:
         if get_secret(name := key_name(old)) is not None:  # a key never pasted needs no line
-            if not remote:
-                delete_secret(name)  # only the old host's own key, once the new address is saved
-            outcome = "&old_key=laptop" if remote else "&old_key=removed"
+            delete_secret(name)  # only the old place's own key, once the new address is saved
+            outcome = "&old_key=removed"
     except KeychainError:  # the page says so, never the key's name
         outcome = "&old_key=failed"
     return RedirectResponse(f"{PAGE}?saved=own{outcome}", 303)
 
 
-def _keyed_host() -> str:
-    """The host of the saved own address when its key is this page's own key for that host (never the Writer page's)."""
+def _keyed_address() -> str:
+    """The saved own address when its key is this page's own key for that address (never the Writer page's)."""
     try:
         scorer = load_config().ai.evaluator
     except ConfigError:
         return ""
-    host = _host(scorer.address)
-    return host if scorer.own and host and scorer.key_name == key_name(host) else ""
+    return scorer.address if scorer.own and scorer.key_name == key_name(scorer.address) else ""
+
+
+def move_host_key() -> None:
+    """Run once as the dashboard starts: a scoring model on your own address still using this page's old key name, tied
+    to its host only, is given the name for its scheme, host and port, and its key moves there (a different key already
+    saved there is never overwritten: the old entry then stays, unused). Safe to stop at any point and to run again; a
+    missing or broken settings file, or a keychain that can't be read, leaves it for the next start (meanwhile the old
+    name is refused when sending, in app/llm)."""
+    try:
+        scorer = load_config().ai.evaluator
+    except (ConfigError, OSError, ValueError):  # ValueError: a settings file that isn't text
+        return
+    old = _host_key_name(_host(scorer.address))
+    if not scorer.own or scorer.key_name != old:
+        return  # any other model or key name is left alone
+    target, moved = key_name(scorer.address), False  # moved: the key now sits under target, so its old entry may go
+    try:
+        if key := get_secret(old):
+            if get_secret(target) is None:
+                set_secret(target, key)
+            moved = get_secret(target) == key
+    except KeychainError:
+        return
+
+    def change(settings: dict) -> dict:
+        ai = settings["ai"]
+        return settings | {"ai": ai | {"evaluator": ai["evaluator"] | {"key_name": target}}}
+
+    if actions.update_settings(change) is None and moved:
+        with suppress(KeychainError):  # if it stays, nothing names it any more
+            delete_secret(old)
+
+
+def _host_key_name(host: str) -> str:
+    """This page's key name before keys were tied to scheme, host and port: by host only. Used only to move it."""
+    return f"own-scoring-{hashlib.sha256(host.encode()).hexdigest()[:16]}"
 
 
 def _host(address: str) -> str:
@@ -219,15 +253,15 @@ async def _view(
         paid[typed["kind"]]["model"] = typed.get("model", "")
     elif typed:
         own |= {name: typed.get(name, "") for name in OWN_FIELDS}
-    key_host = _host(scorer.address) if scorer.own else ""  # a key belongs to the saved address's host only
+    key_place = llm.where(scorer.address) if scorer.own else ""  # a key belongs to the saved address's place only
     try:
-        key = bool(key_host) and get_secret(key_name(key_host)) is not None
+        key = bool(key_place) and get_secret(key_name(scorer.address)) is not None
     except KeychainError:
         key = None
     return page(
         request, "scoring_settings.html", scorer=scorer, host=_host(scorer.address), own=own,
         own_host=_host(own["address"]), ticked=bool(own["address"]) and own["address"] == config.scoring.cloud_ok,
-        presets=PRESETS, key=key, key_host=key_host, on_the_laptop=ON_THE_LAPTOP, paid=paid, problem=problem, test=test,
-        saved=SAVED.get(request.query_params.get("saved", "")),
+        own_place=llm.where(own["address"]), presets=PRESETS, key=key, key_place=key_place, paid=paid, problem=problem,
+        test=test, saved=SAVED.get(request.query_params.get("saved", "")),
         old_key=OLD_KEY.get(request.query_params.get("old_key", "")),
     )  # fmt: skip
