@@ -14,6 +14,8 @@ from app.web import main, summary
 
 TODAY = date(2026, 11, 12)
 WEEK, MONTH, FIRST = date(2026, 11, 6), date(2026, 10, 14), date(2026, 8, 14)  # the first days of each window
+FINISHED = """INSERT INTO collect_runs (started_at, finished_at, outcome)
+    VALUES ('2026-11-16T09:00:00+00:00', '2026-11-16T09:05:00+00:00', 'done')"""  # a first collection that finished
 
 
 def utc(day, *time):
@@ -334,10 +336,13 @@ def test_the_page_wrapper_class_is_used_by_no_other_template():
          "Your first collection stopped: No internet connection. Press Collect now on the Collect page to try again."),
     ],
 )  # fmt: skip
-def test_the_page_says_how_the_first_collection_goes(client, state, lines, words):
+def test_the_page_says_how_the_first_collection_goes(client, conn, state, lines, words):
     log_in(client)
     worker = client.app.state.collector
     worker.task, worker.state, worker.lines = "collect", state, lines
+    if state == "done":
+        with conn:
+            conn.execute(FINISHED)
     assert "Your first collection" not in client.get("/summary").text  # not one the dashboard started by itself
     worker.first = True
     text = client.get("/summary").text
@@ -390,6 +395,8 @@ def test_the_first_collection_line_names_the_right_way_to_score_and_ends_with_a_
     log_in(client)
     worker = client.app.state.collector
     worker.first, worker.task, worker.state = True, "collect", "done"
+    with conn:
+        conn.execute(FINISHED)
     assert (
         "Your first collection is done. Scoring follows by itself while the dashboard is open."
         in client.get("/summary").text
@@ -398,5 +405,15 @@ def test_the_first_collection_line_names_the_right_way_to_score_and_ends_with_a_
     ready_to_score["config"] = ready_to_score["config"].model_copy(update={"scoring": off})
     assert "Your first collection is done. Score it with Score now on the Collect page." in client.get("/summary").text
     with conn:
-        conn.executemany("INSERT INTO collect_runs (started_at) VALUES (?)", [("2026-11-16T10:00:00+00:00",)] * 2)
+        conn.execute("INSERT INTO collect_runs (started_at) VALUES ('2026-11-16T10:00:00+00:00')")
     assert "Your first collection" not in client.get("/summary").text  # a later Collect now is not the first
+
+
+def test_the_first_collection_is_done_also_when_it_ran_inside_a_phone_book_refresh(client, conn):
+    log_in(client)
+    worker = client.app.state.collector
+    worker.first, worker.task, worker.state = True, "refresh", "running"  # the refresh carries on after it
+    assert "Your first collection" not in client.get("/summary").text  # no stored run yet
+    with conn:
+        conn.execute(FINISHED)
+    assert "Your first collection is done." in client.get("/summary").text

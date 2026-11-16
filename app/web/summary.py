@@ -96,18 +96,20 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], scoring: Callabl
 
 
 def _first_collection(collector: Collector, conn: sqlcipher3.Connection, automatic: bool) -> str:
-    """How the collection this dashboard started by itself goes; nothing once a refresh has taken its place, or once
-    another collection was recorded after it (a Collect now press is not the first)."""
-    if not collector.first or collector.task != "collect":
+    """How the collection this dashboard started by itself goes; nothing once another collection was recorded after it
+    (a Collect now press is not the first). "Done" comes from its stored row, so it shows also when the collection
+    ran inside a paused phone-book refresh."""
+    if not collector.first:
         return ""
-    if conn.execute("SELECT count(*) FROM collect_runs").fetchone()[0] > 1:
+    runs = conn.execute("SELECT outcome FROM collect_runs").fetchall()
+    if len(runs) > 1:
         return ""
-    if collector.state == "running":
+    if collector.task == "collect" and collector.state == "running":
         return "Your first collection is running: jobs appear here as boards are read."
-    if collector.state == "failed":
+    if collector.task == "collect" and collector.state == "failed":
         reason = (collector.lines or [""])[-1].removeprefix("Error: ")
         return f"Your first collection stopped: {reason} Press Collect now on the Collect page to try again."
-    if collector.state == "done":
+    if runs == [("done",)]:
         scoring = (
             "Scoring follows by itself while the dashboard is open."
             if automatic

@@ -75,7 +75,7 @@ def _confirmed(final: Path, unfinished: bool) -> bool:
 def _move(path: Path, target: Path) -> None:
     """Rename into the backup folder (the same disk, so nothing is copied); a name already taken gets a number."""
     free, number = target, 1
-    while free.exists():
+    while free.exists(follow_symlinks=False):  # a link, even one pointing nowhere, is a taken name too
         number += 1
         free = target.with_name(f"{target.name}.{number}")
     path.replace(free)
@@ -145,8 +145,15 @@ def main(argv: list[str] | None = None) -> int:
             for name in LOCKS:  # all held to the end, so nothing of the app runs meanwhile
                 held.enter_context(closing(collect.lock(data_dir, name, BUSY)))
             folder = _folder(data_dir)
+            if folder.is_symlink() or (
+                folder.exists() and not (folder.is_dir() and folder.resolve().parent == data_dir.resolve())
+            ):  # never a write outside the data folder
+                raise db.DatabaseError(
+                    f"{folder.name} is a link or not a folder of the data folder itself: "
+                    "move it away, then run this again."
+                )
             final = folder.with_name(folder.name.removesuffix(UNFINISHED))
-            if final.exists():
+            if final.exists(follow_symlinks=False):
                 raise db.DatabaseError(
                     f"A folder named {final.name} is already in the data folder: rename it, then run this again."
                 )

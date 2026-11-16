@@ -279,6 +279,25 @@ def test_running_twice_keeps_two_backups_and_deletes_nothing(folder, run, monkey
     assert (first / db.RECOVERY_FILE).exists() and (second / db.RECOVERY_FILE).exists()
 
 
+def test_a_backup_folder_that_is_a_link_is_refused_and_nothing_moves(folder, run, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir(mode=0o755)
+    mode = elsewhere.stat().st_mode
+    (folder / "start-over-2026-11-15-090000.partial").symlink_to(elsewhere, target_is_directory=True)
+    before = files(folder)
+    code, out, err = run("start over")
+    assert code == 1 and "is a link or not a folder of the data folder itself" in err
+    assert list(elsewhere.iterdir()) == [] and elsewhere.stat().st_mode == mode
+    assert files(folder) == before and (folder / db.DB_FILE).exists()
+
+
+def test_a_link_pointing_nowhere_is_a_taken_name(tmp_path):
+    (tmp_path / "moved").symlink_to(tmp_path / "nowhere")
+    (tmp_path / "file").write_text("made-up")
+    start_over._move(tmp_path / "file", tmp_path / "moved")
+    assert (tmp_path / "moved").is_symlink() and (tmp_path / "moved.2").read_text() == "made-up"
+
+
 def test_new_empty_never_replaces_a_file(tmp_path):
     path = tmp_path / "app.db.new"
     path.write_text("made-up")
