@@ -25,6 +25,7 @@ git clone https://github.com/JnanaVSB/Auto_apply.git && cd Auto_apply && ./setup
 It checks the system, installs Miniforge if there is no conda 26.1 or newer (after asking), builds the `auto_apply`
 environment, then makes your settings file and the encrypted database, offers to download the scoring files and to
 start the dashboard; running it again is safe. Step by step, with every question and stop: [docs/friend-setup.md](docs/friend-setup.md).
+The welcome screens after the first login, the first collection and starting over: [docs/first-setup.md](docs/first-setup.md).
 
 **Or by hand** (still the way on Windows):
 1. Create and activate the environment.
