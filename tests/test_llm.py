@@ -13,7 +13,7 @@ FAKE_KEY = "fake-key-123"  # tests only
 SHAPE = {"type": "object"}
 LOCAL = AIRole(model="gemma4:26b-a4b-it-q8_0")
 GROQ = AIRole(service="openai-compatible", model="openai/gpt-oss-120b", address="https://api.groq.com/openai/v1",
-              key_name="groq")  # fmt: skip
+              key_name=llm.own_key_name("https://api.groq.com/openai/v1"))  # fmt: skip
 CLAUDE = AIRole(service="anthropic", model="claude-sonnet-5-5", key_name="anthropic")
 
 
@@ -37,8 +37,8 @@ def ollama_reply(content='{"score": 80, "reasons": []}'):
 
 @pytest.fixture
 def keys(fake_keychain):
-    fake_keychain.store[(SERVICE, "groq")] = FAKE_KEY
-    fake_keychain.store[(SERVICE, "anthropic")] = FAKE_KEY
+    for name in ("groq", GROQ.key_name, OPENROUTER.key_name, "anthropic"):  # "groq": the OpenAI role's key here
+        fake_keychain.store[(SERVICE, name)] = FAKE_KEY
 
 
 def test_ollama_request_and_answer():
@@ -174,8 +174,11 @@ def test_too_many_requests_from_your_own_address_is_limited_with_its_wait(keys, 
 def test_missing_key_is_named_and_nothing_is_sent():
     transport, requests = fake()
     with pytest.raises(llm.StopScoring, match="No key is saved in the keychain under the name 'groq'"):
+        llm.ask(OPENAI, "rules", "texts", SHAPE, transport=transport)
+    with pytest.raises(llm.StopScoring) as raised:  # your own address's key is named by its host, never its code
         llm.ask(GROQ, "rules", "texts", SHAPE, transport=transport)
-    assert requests == []
+    assert str(raised.value) == "No key is saved for api.groq.com: save it in Settings, where you chose this address."
+    assert GROQ.key_name not in str(raised.value) and requests == []
 
 
 def test_the_key_all_own_addresses_used_to_share_is_never_sent_even_while_saved(fake_keychain):
@@ -186,6 +189,22 @@ def test_the_key_all_own_addresses_used_to_share_is_never_sent_even_while_saved(
     assert "Open Settings, Writer, and save the key for api.groq.com again." in str(raised.value)
     works, line = llm.check(role, transport)  # the Test button too
     assert not works and "no longer sent" in line and FAKE_KEY not in line and requests == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["anthropic", "openai", "my-key", llm.own_key_name("https://openrouter.ai/api/v1"),
+     llm.own_key_name("https://api.groq.com:8443/openai/v1"), llm.own_key_name("http://api.groq.com/openai/v1"),
+     llm.scoring_key_name("openrouter.ai")],
+)  # fmt: skip
+def test_your_own_address_never_gets_a_key_saved_for_anything_else_even_while_saved(fake_keychain, name):
+    fake_keychain.store[(SERVICE, name)] = FAKE_KEY
+    role, (transport, requests) = GROQ.model_copy(update={"key_name": name}), fake()
+    with pytest.raises(llm.StopScoring, match="names a key for api.groq.com that was not saved for that") as raised:
+        llm.ask(role, "rules", "texts", SHAPE, transport=transport)
+    assert "Open Settings, save this address again, then its key." in str(raised.value)
+    works, line = llm.check(role, transport)  # the Test button too
+    assert not works and line == str(raised.value) and FAKE_KEY not in line and name not in line and requests == []
 
 
 DOWNLOADED = httpx.Response(200, json={"models": [{"name": "gemma4:26b-a4b-it-q8_0"}]})
@@ -246,7 +265,7 @@ def test_ollama_lists_its_downloaded_models(reply, names):
 OPENAI = AIRole(service="openai-compatible", model="gpt-6.1-sol", address="https://api.openai.com/v1", key_name="groq")
 OWN = AIRole(service="openai-compatible", model="my-model", address="http://192.168.1.5:8000/v1")  # no key
 OPENROUTER = AIRole(service="openai-compatible", model="meta-llama/llama-3.3-70b-instruct",
-                    address="https://openrouter.ai/api/v1", key_name="groq")  # fmt: skip
+                    address="https://openrouter.ai/api/v1", key_name=llm.scoring_key_name("openrouter.ai"))  # fmt: skip
 OPENAI_ANSWER = {
     "choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}],
     "usage": {"prompt_tokens": 1200, "prompt_tokens_details": {"cached_tokens": 200}, "completion_tokens": 300},
@@ -419,6 +438,17 @@ def test_your_own_address_without_a_key_is_sent_no_key(fake_keychain):
     assert llm.call(OWN, "rules", "texts", SHAPE, transport=transport).text == "{}"
     assert str(requests[0].url) == "http://192.168.1.5:8000/v1/chat/completions"
     assert "Authorization" not in requests[0].headers
+    transport, requests = fake(httpx.Response(200, json={"data": [{"id": OWN.model}]}))
+    llm.check(OWN, transport)  # the Test button too: the per-address rule is only for an address with a key name
+    assert str(requests[0].url) == "http://192.168.1.5:8000/v1/models" and "Authorization" not in requests[0].headers
+
+
+@pytest.mark.parametrize("name", [llm.own_key_name(GROQ.address), llm.scoring_key_name("api.groq.com")])
+def test_your_own_address_gets_the_key_saved_for_it_on_the_writer_or_the_scoring_page(fake_keychain, name):
+    fake_keychain.store[(SERVICE, name)] = FAKE_KEY
+    transport, requests = fake(httpx.Response(200, json=OPENAI_ANSWER))
+    llm.call(GROQ.model_copy(update={"key_name": name}), "rules", "texts", SHAPE, transport=transport)
+    assert (requests[0].url.host, requests[0].headers["Authorization"]) == ("api.groq.com", f"Bearer {FAKE_KEY}")
 
 
 @pytest.mark.parametrize(

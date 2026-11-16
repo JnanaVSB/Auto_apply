@@ -10,7 +10,7 @@ from test_flow import GOOD, made_up_job
 from test_runs import LOCAL
 from test_web_ready import CHOSEN, scored
 
-from app import prepare
+from app import llm, prepare
 from app.config import REVIEWERS, AIRole, AISettings, Config, CouncilSettings, CustomMember, SpendingSettings
 from app.council import automatic, estimate, flow, runner
 from app.keychain import SERVICE
@@ -146,10 +146,18 @@ def test_council_hours_may_run_past_midnight(time, inside):
 
 def test_a_paid_member_without_a_key_makes_it_wait(conn, data_dir, ready_jobs, fake_keychain):
     config = settings(data_dir, writer=OPUS)
-    assert "no key is saved under 'anthropic'" in automatic.start_due(conn, config, NIGHT)
+    assert "no key 'anthropic' is saved" in automatic.start_due(conn, config, NIGHT)
     fake_keychain.store[(SERVICE, "anthropic")] = "fake-key"
     automatic.start_due(conn, config, NIGHT)
     assert one(conn, "SELECT count(*) FROM preparations")[0] == 3
+
+
+def test_a_missing_key_of_your_own_address_is_named_by_its_host_never_its_coded_name(conn, data_dir, ready_jobs):
+    address = "https://models.example.org/v1"
+    own = AIRole(service="openai-compatible", model="my-model", address=address, key_name=llm.own_key_name(address))
+    waits = automatic.start_due(conn, settings(data_dir, writer=own), NIGHT)
+    assert waits == "Automatic preparation waits: no key for models.example.org is saved (Settings)."
+    assert own.key_name not in waits and one(conn, "SELECT count(*) FROM preparations")[0] == 0
 
 
 def test_a_job_starts_only_if_its_estimate_fits_what_is_left_after_the_jobs_running(conn, data_dir, ready_jobs,
@@ -169,7 +177,7 @@ def test_a_member_you_added_counts_in_the_key_check_and_the_estimate(conn, data_
     config = settings(data_dir, daily=1, rounds=5)  # everyone else on the laptop: free
     added = CustomMember(id="x1", name="Recruiter", role=OPUS)
     config = config.model_copy(update={"ai": config.ai.model_copy(update={"extra": [added]})})
-    assert "no key is saved under 'anthropic'" in automatic.start_due(conn, config, NIGHT)
+    assert "no key 'anthropic' is saved" in automatic.start_due(conn, config, NIGHT)
     fake_keychain.store[(SERVICE, "anthropic")] = "fake-key"
     assert "estimated cost doesn't fit" in automatic.start_due(conn, config, NIGHT)
     assert one(conn, "SELECT count(*) FROM preparations")[0] == 1  # its Opus reviews would take the second past $1

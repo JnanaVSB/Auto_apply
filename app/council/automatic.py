@@ -12,6 +12,7 @@ from app.config import OPENAI_HOST, AIRole, Config
 from app.council import estimate, flow, runs, spending
 from app.documents import writer_sources
 from app.keychain import KeychainError, get_secret
+from app.llm import key_label
 from app.resume import ResumeError, read_resume
 from app.scoring import ready
 
@@ -30,7 +31,7 @@ def start_due(conn: sqlcipher3.Connection, config: Config, now: datetime | None 
         return f"Automatic preparation waits for the council hours ({council.start} to {council.end})."
     members = config.ai.members
     if missing := missing_key([config.ai.writer, *members.values()]):
-        return f"Automatic preparation waits: no key is saved under '{missing}' (Settings)."
+        return f"Automatic preparation waits: no {missing} is saved (Settings)."
     try:
         resume = read_resume(config.data_dir).fingerprint
     except ResumeError:
@@ -63,15 +64,15 @@ def _in_hours(time: str, start: str, end: str) -> bool:
 
 
 def missing_key(roles: list[AIRole]) -> str | None:
-    """The name of a paid member's key that isn't saved (or can't be read), else None."""
+    """A paid member's key that isn't saved (or can't be read), as messages name it (llm.key_label), else None."""
     for role in roles:
         paid = role.service == "anthropic" or urlsplit(role.address).hostname == OPENAI_HOST
         if (paid or role.own) and role.key_name:
             try:
                 if not get_secret(role.key_name):
-                    return role.key_name
+                    return key_label(role)
             except KeychainError:
-                return role.key_name
+                return key_label(role)
     return None
 
 

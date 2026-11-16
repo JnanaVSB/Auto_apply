@@ -2,7 +2,6 @@
 test, the spending limits and the one-page switch. With ?member=, the same picker chooses a council member's model
 (app/web/council_settings.py). Keys go only into the keychain: never shown back, never in a file."""
 
-import hashlib
 import re
 from collections.abc import Callable
 from contextlib import suppress
@@ -17,7 +16,7 @@ from app import llm
 from app.config import OPENAI_HOST, AIRole, Config, ConfigError, load_config
 from app.council import reviewers
 from app.keychain import KeychainError, delete_secret, get_secret, set_secret
-from app.llm import ollama, prices
+from app.llm import ollama, own_key_name, prices
 from app.web import actions, security
 
 PAGE = "/settings/writer"
@@ -83,11 +82,11 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
                 return page(request, "writer_settings.html", file_problem=str(error))
             member = _member(request, config)
             role = _role_of(config, member)
-            where = _where(role.address) if _own_key(role) else ""
+            where = llm.where(role.address) if _own_key(role) else ""
             if not where or form.get("origin") != where:  # a page opened for another address, or before a change
                 problem = "Not saved: the address changed since this page was opened; reload it, then save the key."
                 return await _view(request, page, problem=problem)
-            name, back, shown = role.key_name, f"member={member}&", f"the {key_label(role)}"
+            name, back, shown = role.key_name, f"member={member}&", f"the {llm.key_label(role)}"
         if not remove and not KEY.fullmatch(form.get("key", "")):
             return await _view(request, page, problem="Not saved: paste the whole key, without spaces.")
         try:
@@ -127,41 +126,13 @@ def _moves_a_key(form: dict[str, str], role: dict, current: AIRole | None) -> bo
         return False
     saved = current is not None and current.own
     used_before, on_now = bool(saved and current.key_name), bool(role.get("key_name"))
-    same_host = saved and _origin(role["address"]) == _origin(current.address)
+    same_host = saved and llm.origin(role["address"]) == llm.origin(current.address)
     return (on_now and not (used_before and same_host)) or (used_before and not same_host)
-
-
-def _origin(address: str) -> tuple[str, str, int | None] | None:
-    """Where an address sends its requests: scheme, host and port (the scheme's usual port when none is written);
-    None when it can't be read. On the phone a key stays only where all three are the same."""
-    try:
-        parts = urlsplit(address)
-        port = parts.port if parts.port is not None else {"https": 443, "http": 80}.get(parts.scheme)
-    except ValueError:  # a broken address, or a port out of range
-        return None
-    return (parts.scheme, parts.hostname, port) if parts.hostname else None
-
-
-def _where(address: str) -> str:
-    """Where an address sends its requests, as one text such as https://example.org:443; empty when it can't be read."""
-    origin = _origin(address)
-    return "{}://{}:{}".format(*origin) if origin else ""
-
-
-def own_key_name(address: str) -> str:
-    """The keychain name of your own address's key: one per scheme, host and port, so a key is only ever sent where it
-    was saved. An address that can't be read (a port out of range, say) is named by its whole text instead."""
-    return "own-" + hashlib.sha256((_where(address) or address).encode()).hexdigest()[:16]
 
 
 def _own_key(role: AIRole | None) -> bool:
     """Whether the role is your own address using the key saved for that address."""
     return bool(role and role.own and role.key_name == own_key_name(role.address))
-
-
-def key_label(role: AIRole) -> str:
-    """A role's key as messages name it: by its name, or by host for your own address's key (whose name is a code)."""
-    return f"key for {urlsplit(role.address).hostname}" if _own_key(role) else f"key '{role.key_name}'"
 
 
 def _role_of(config: Config, member: str) -> AIRole | None:
@@ -298,7 +269,7 @@ async def _view(
     member = _member(request, config)
     writer, evaluator = _role_of(config, member), config.ai.evaluator
     keys = saved_keys(writer and writer.key_name)
-    own_origin = _where(writer.address) if _own_key(writer) else ""
+    own_origin = llm.where(writer.address) if _own_key(writer) else ""
     key_rows = [(name, label, keys[name]) for name, label in KEYS.items()]  # each key form: name, label, saved
     key_rows += [("own", f"Key for {own_origin}", keys.get(writer.key_name))] if own_origin else []
     name = reviewers.name(member, config.ai.names) if member != "writer" else ""
@@ -307,7 +278,7 @@ async def _view(
         SWAP if writer and writer.service == "ollama" and local_scorer
         and (writer.model, writer.context) != (evaluator.model, evaluator.context) else "",
         NOT_COUNTED if writer and writer.own and writer.price_input is None else "",
-        f"No {key_label(writer)} is saved: add it in Keys below."
+        f"No {llm.key_label(writer)} is saved: add it in Keys below."
         if writer and writer.key_name and keys.get(writer.key_name) is False else "",
     ]  # fmt: skip
     return page(

@@ -7,6 +7,7 @@ the tokens the service counted, so its cost can be worked out (app/llm/prices.py
 charged.
 """
 
+import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import NamedTuple
@@ -190,13 +191,57 @@ def answer_data(reply: httpx.Response) -> dict:
     return data
 
 
+def origin(address: str) -> tuple[str, str, int | None] | None:
+    """Where an address sends its requests: scheme, host and port (the scheme's usual port when none is written);
+    None when it can't be read. On the phone a key stays only where all three are the same."""
+    try:
+        parts = urlsplit(address)
+        port = parts.port if parts.port is not None else {"https": 443, "http": 80}.get(parts.scheme)
+    except ValueError:  # a broken address, or a port out of range
+        return None
+    return (parts.scheme, parts.hostname, port) if parts.hostname else None
+
+
+def where(address: str) -> str:
+    """Where an address sends its requests, as one text such as https://example.org:443; empty when it can't be read."""
+    found = origin(address)
+    return "{}://{}:{}".format(*found) if found else ""
+
+
+def own_key_name(address: str) -> str:
+    """The keychain name of your own address's key: one per scheme, host and port, so a key is only ever sent where it
+    was saved. An address that can't be read (a port out of range, say) is named by its whole text instead."""
+    return "own-" + hashlib.sha256((where(address) or address).encode()).hexdigest()[:16]
+
+
+def scoring_key_name(host: str) -> str:
+    """The Scoring page's name for your own address's key, tied to its host: a key saved for one host never goes to
+    another."""
+    return f"own-scoring-{hashlib.sha256(host.encode()).hexdigest()[:16]}"
+
+
+def key_label(role: AIRole) -> str:
+    """A role's key as messages name it: by host for your own address (its key's name is a code), else by its name."""
+    return f"key for {urlsplit(role.address).hostname}" if role.own else f"key '{role.key_name}'"
+
+
 def _key(role: AIRole) -> str:
+    host = urlsplit(role.address).hostname or ""
     if role.key_name == SHARED_KEY:  # refused before the keychain is read: even while still saved, it goes nowhere
         raise StopScoring(
             "The key saved before was shared by every own address, so it is no longer sent. Open Settings, Writer, "
-            f"and save the key for {urlsplit(role.address).hostname} again."
+            f"and save the key for {host} again."
+        )
+    # Your own address gets only a key saved for it (Writer or Scoring page), refused before the keychain is read too:
+    # a name typed into the settings file could be another service's key.
+    if role.own and role.key_name not in (own_key_name(role.address), scoring_key_name(host)):
+        raise StopScoring(
+            f"The settings file names a key for {host} that was not saved for that address, so nothing is sent. "
+            "Open Settings, save this address again, then its key."
         )
     key = get_secret(role.key_name)
+    if not key and role.own:
+        raise StopScoring(f"No key is saved for {host}: save it in Settings, where you chose this address.")
     if not key:
         raise StopScoring(f"No key is saved in the keychain under the name '{role.key_name}'.")
     return key

@@ -191,6 +191,7 @@ def test_reasons_get_your_details_back_and_a_body_link_never_becomes_yours():
 
 
 OPENROUTER = "https://openrouter.ai/api/v1"
+OPENROUTER_KEY = llm.scoring_key_name("openrouter.ai")  # the Scoring page's name for its key
 CLAUDE = AIRole(service="anthropic", model="claude-sonnet-5-5", key_name="anthropic")
 OPENAI = AIRole(service="openai-compatible", model="gpt-6.1-sol", address="https://api.openai.com/v1", key_name="k")
 
@@ -200,7 +201,7 @@ OPENAI = AIRole(service="openai-compatible", model="gpt-6.1-sol", address="https
     [
         (CLAUDE, "", "isn't ticked for this address"),
         (OPENAI, "https://api.openai.com/v2", "isn't ticked for this address"),
-        *((AIRole(service="openai-compatible", model=model, address=OPENROUTER, key_name="k"), OPENROUTER,
+        *((AIRole(service="openai-compatible", model=model, address=OPENROUTER, key_name=OPENROUTER_KEY), OPENROUTER,
            "lets OpenRouter choose the model") for model in ("openrouter/free", "openrouter/auto", "OpenRouter/Free")),
         (OWN, "", "isn't ticked for this address"),
         (OWN, "https://scoring.example.net/accounts/fake-account-1111/v1", "isn't ticked for this address"),

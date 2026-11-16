@@ -3,7 +3,6 @@ On this computer (Ollama, the default), or through OpenAI, Anthropic or your own
 exactly that address. OpenAI and Anthropic use the Writer page's key; your own address's key goes only into the
 keychain, under a name tied to its host. A save writes the model and the ticked address together, or nothing."""
 
-import hashlib
 from collections.abc import Callable
 from urllib.parse import urlsplit
 
@@ -15,6 +14,7 @@ from app import llm
 from app.config import DEFAULT_ADDRESSES, AISettings, ConfigError, load_config
 from app.keychain import KeychainError, delete_secret, get_secret, set_secret
 from app.llm import prices
+from app.llm import scoring_key_name as key_name
 from app.scoring.stage_b import CHOOSES_FOR_YOU
 from app.web import actions, security
 from app.web.writer_settings import KEY, OPENAI_ADDRESS, number, saved_keys
@@ -156,11 +156,6 @@ def _paid(form: dict[str, str]) -> tuple[dict, str | None]:
     if kind not in PAID or model not in prices.models(kind):
         return role, "Not saved: choose one of the listed models."
     return role, None
-
-
-def key_name(host: str) -> str:
-    """The keychain name of your own address's key, tied to its host: a key saved for one host never goes to another."""
-    return f"own-scoring-{hashlib.sha256(host.encode()).hexdigest()[:16]}"
 
 
 def _forget_old_key(remote: bool, old: str, new: str, response: Response) -> Response:

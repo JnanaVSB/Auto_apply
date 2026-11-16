@@ -174,8 +174,8 @@ def test_a_key_saved_for_one_host_never_goes_to_another(client, settings_file, f
     assert "saved for api.groq.com" in post(client, PAGE + "/test").text
     post(client, PAGE + "/own", address=openrouter, model="fake-model", needs_key="on", confirm="on")
     text = post(client, PAGE + "/test").text
-    assert "not saved for openrouter.ai" in text and "No key is saved in the keychain under the name" in text
-    with pytest.raises(llm.StopScoring, match="No key is saved in the keychain"):
+    assert "not saved for openrouter.ai" in text and "No key is saved for openrouter.ai" in text
+    with pytest.raises(llm.StopScoring, match="No key is saved for openrouter.ai"):
         llm.call(scoring(settings_file)[0], "Score this job.", "A job.", {}, transport=fake)
     assert sent == [("api.groq.com", f"Bearer {FAKE_KEY}")]  # the Groq key went to Groq only: nothing to openrouter.ai
 

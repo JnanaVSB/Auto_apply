@@ -13,9 +13,10 @@ from starlette.exceptions import HTTPException
 
 from app.config import OPENAI_HOST, REVIEWERS, AIRole, Config, ConfigError, load_config
 from app.council import automatic, estimate, reviewers
+from app.llm import key_label
 from app.resume import CONTROL
 from app.web import actions
-from app.web.writer_settings import OPENAI_ADDRESS, SWAP, key_label, saved_keys
+from app.web.writer_settings import OPENAI_ADDRESS, SWAP, saved_keys
 
 PAGE = "/settings/council"
 GEMMA, QWEN = "gemma4:26b-a4b-it-q8_0", "qwen3.6:35b-a3b"
@@ -88,8 +89,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             except ConfigError:
                 missing = None
             if missing:
-                label = next(key_label(role) for role in roles if role.key_name == missing)
-                return _view(request, page, problem=f"Not saved: automatic preparation needs the {label} saved "
+                return _view(request, page, problem=f"Not saved: automatic preparation needs the {missing} saved "
                                                     "first (Writer settings, Keys).", typed=form)  # fmt: skip
         return _saved(request, page, "council", lambda old: old | {"council": council}, form)
 

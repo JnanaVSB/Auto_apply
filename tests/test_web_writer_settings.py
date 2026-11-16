@@ -207,7 +207,7 @@ def test_a_key_stays_with_its_address_and_a_new_address_starts_without_one(clien
     assert second not in (first, None) and (SERVICE, second) not in fake_keychain.store
     assert "No key for other.example.org is saved" in text and fake_keychain.store[(SERVICE, first)] == FAKE_KEY
     sent = []
-    with pytest.raises(llm.StopScoring, match="No key is saved in the keychain"):
+    with pytest.raises(llm.StopScoring, match="No key is saved for other.example.org"):
         llm.call(writer(settings_file), "rules", "texts", {}, transport=httpx.MockTransport(sent.append))
     assert sent == []  # nothing went to the new address, least of all the first address's key
     post(client, "/settings/writer", **OWN, needs_key="on", confirm="on")  # back to the first address: its key again
@@ -226,7 +226,7 @@ def test_a_reviewer_at_another_address_never_gets_the_writers_key(client, settin
 
     ai, fake = load_config(settings_file).ai, httpx.MockTransport(service)
     llm.check(ai.writer, fake)
-    with pytest.raises(llm.StopScoring, match="No key is saved in the keychain"):
+    with pytest.raises(llm.StopScoring, match="No key is saved for other.example.org"):
         llm.call(ai.truth, "rules", "texts", {}, transport=fake)
     assert sent == [("models.example.org", f"Bearer {FAKE_KEY}")]  # the Writer's key went to the Writer's address only
 
