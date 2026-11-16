@@ -25,7 +25,16 @@ from app.keychain import get_secret, set_secret
 from app.llm import prices
 from app.sources import usajobs
 from app.web import __main__ as web_command
-from app.web import gmail_settings, main, preparer, scoring_settings, security, usajobs_settings, writer_settings
+from app.web import (
+    gmail_settings,
+    key_list,
+    main,
+    preparer,
+    scoring_settings,
+    security,
+    usajobs_settings,
+    writer_settings,
+)
 
 PHONE = "https://laptop.tail0000.ts.net"
 HOST = "laptop.tail0000.ts.net"
@@ -789,6 +798,19 @@ def test_the_phone_saves_replaces_and_removes_the_scoring_key_and_a_new_place_re
     assert response.status_code == 303 and load_config().ai.evaluator.model == paid["model"]  # saves no key
 
 
+def test_the_phone_lists_and_removes_a_saved_key_and_never_sees_it_or_its_name(phone, tmp_path, data_dir, monkeypatch):
+    writer_config(tmp_path, data_dir, monkeypatch)  # the Writer on a.example, with its own key
+    name = writer_settings.own_key_name("https://a.example/v1")
+    set_secret(name, "fake-key-1234")
+    cookie, session = phone_login(phone)
+    page = words(phone.get(key_list.PAGE, headers=cookie))
+    assert "Writer and council key for https://a.example:443" in page and "fake-key-" not in page and name not in page
+    form = {"kind": "writer", "place": "https://a.example:443", "anyway": "on", "csrf_token": session.csrf}
+    response = phone.post(key_list.PAGE + "/remove", data=form, headers=cookie | ORIGIN, follow_redirects=False)
+    assert (response.status_code, get_secret(name)) == (303, None)
+    assert "Key removed from this computer." in phone.get(response.headers["location"], headers=cookie).text
+
+
 def test_settings_on_the_phone_links_to_the_usajobs_key_page_like_the_laptop(phone, settings):
     cookie, _ = phone_login(phone)
     page = phone.get("/settings", headers=cookie)
@@ -804,6 +826,7 @@ LIFTED = [  # each key route open on the phone, with a form that would change so
     (usajobs_settings.PAGE + "/remove", {}),
     (scoring_settings.PAGE + "/key", {"key": "fake-key-5678", "origin": "https://a.example:443"}),
     (scoring_settings.PAGE + "/own", {"address": "https://a.example:8443/v1", "model": "my-model", "confirm": "on"}),
+    (key_list.PAGE + "/remove", {"kind": "scoring", "place": "https://a.example:443", "anyway": "on"}),
 ]
 
 

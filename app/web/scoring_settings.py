@@ -4,7 +4,6 @@ exactly that address. OpenAI and Anthropic use the Writer page's key; your own a
 keychain, under a name tied to its scheme, host and port. A save writes the model and the ticked address together,
 or nothing."""
 
-import hashlib
 from collections.abc import Callable
 from contextlib import suppress
 from urllib.parse import urlsplit
@@ -19,7 +18,7 @@ from app.keychain import KeychainError, delete_secret, get_secret, set_secret
 from app.llm import prices
 from app.llm import scoring_key_name as key_name
 from app.scoring.stage_b import CHOOSES_FOR_YOU
-from app.web import actions
+from app.web import actions, key_list
 from app.web.writer_settings import KEY, OPENAI_ADDRESS, number, saved_keys
 
 PAGE = "/settings/scoring-model"
@@ -99,6 +98,8 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             delete_secret(name) if remove else set_secret(name, form["key"])
         except KeychainError as error:
             return await _view(request, page, problem=str(error))
+        if not remove:  # its place goes on Settings → Saved keys
+            key_list.remember("scoring", place)
         return RedirectResponse(f"{PAGE}?saved={'removed' if remove else 'key'}", 303)
 
 
@@ -192,7 +193,7 @@ def move_host_key() -> None:
         scorer = load_config().ai.evaluator
     except (ConfigError, OSError, ValueError):  # ValueError: a settings file that isn't text
         return
-    old = _host_key_name(_host(scorer.address))
+    old = key_list.host_key_name(_host(scorer.address))
     if not scorer.own or scorer.key_name != old:
         return  # any other model or key name is left alone
     target, moved = key_name(scorer.address), False  # moved: the key now sits under target, so its old entry may go
@@ -211,11 +212,6 @@ def move_host_key() -> None:
     if actions.update_settings(change) is None and moved:
         with suppress(KeychainError):  # if it stays, nothing names it any more
             delete_secret(old)
-
-
-def _host_key_name(host: str) -> str:
-    """This page's key name before keys were tied to scheme, host and port: by host only. Used only to move it."""
-    return f"own-scoring-{hashlib.sha256(host.encode()).hexdigest()[:16]}"
 
 
 def _host(address: str) -> str:

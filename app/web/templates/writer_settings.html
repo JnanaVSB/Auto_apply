@@ -86,7 +86,7 @@
 </form>
 
 <h2>Keys</h2>
-<p class="hint">Kept only in your computer's keychain: never shown again, never written to a file.</p>
+<p class="hint">Kept only in your computer's keychain: never shown again, never written to a file. Every key saved for your own addresses, with what uses it: <a href="/settings/saved-keys">Settings → Saved keys</a>.</p>
 {% for name, label, saved in key_rows %}
 <form method="post" action="/settings/keys/{{ name }}" class="actions">{{ csrf_field() }}
   {% if name == "own" %}{{ member_field() }}<input type="hidden" name="origin" value="{{ own_origin }}">{% endif %}

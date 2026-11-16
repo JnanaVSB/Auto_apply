@@ -61,8 +61,9 @@ OpenAI and Anthropic have their own sections on the page, each with a list of mo
   then paste its key in **Your own address's key**. It's kept in your computer's keychain for that address only: the
   same scheme (https or http), host and port (a different host or port, or http instead of https, needs its own key),
   never shown again and never written to a file. You can change it on the laptop or from your phone. After you switch
-  to another service, its old key stays in your keychain until you switch back and remove it, or remove it with your
-  system's keychain tool.
+  to another service, its old key stays in your keychain: **Settings → Saved keys** lists every key saved for your
+  own addresses, with what still uses it, and removes the ones you choose. A key left by an address you replaced
+  before that list came with the app isn't on it; the page says how to clear those.
 - **OpenAI and Anthropic:** these use the same key as the Writer page (**Settings → Writer**). The Scoring model page
   only shows whether that key is saved, with a link to add it.
 

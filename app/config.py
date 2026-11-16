@@ -36,6 +36,7 @@ Price = Annotated[float, Field(ge=0, le=1000)]  # dollars per 1M tokens
 Time = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]  # 24-hour clock, e.g. 22:00
 REVIEWERS = ("truth", "hiring", "editor", "ats", "domain")  # the council's five permanent members, besides the Writer
 PHONE_ADDRESS = re.compile(r"https://(?:[a-z0-9-]+\.){2,}ts\.net(?::[1-9][0-9]{0,4})?")
+PLACE = re.compile(r"https?://[^\s/?#@]{1,253}:[0-9]{1,5}")  # where a key was saved, as app/llm's where() writes it
 
 
 class ConfigError(Exception):
@@ -266,6 +267,25 @@ class ExportSettings(BaseModel):
     every_days: Annotated[int, Field(ge=0, le=365, strict=True)] = 0  # dashboard schedule; 0 = off
 
 
+def _places(places: list[str]) -> list[str]:
+    if not all(PLACE.fullmatch(place) for place in places):
+        raise ValueError("each must look like https://host:port, as the app writes it")
+    return list(dict.fromkeys(places))
+
+
+Places = Annotated[list[str], Field(max_length=50), AfterValidator(_places)]
+
+
+class SavedKeysSettings(BaseModel):
+    """The places (scheme://host:port) a key for your own address was saved for, by the page that saved it, so
+    Settings → Saved keys finds them again: never a key, never its name. Written by the app only."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    writer: Places = []  # Settings → Writer, for the Writer and the council
+    scoring: Places = []  # Settings → Scoring model
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -288,6 +308,7 @@ class Config(BaseModel):
     spending: SpendingSettings = SpendingSettings()
     council: CouncilSettings = CouncilSettings()
     export: ExportSettings = ExportSettings()
+    saved_keys: SavedKeysSettings = SavedKeysSettings()
 
     @field_validator("gmail_every_minutes")
     @classmethod

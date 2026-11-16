@@ -17,7 +17,7 @@ from app.config import OPENAI_HOST, AIRole, Config, ConfigError, load_config
 from app.council import reviewers
 from app.keychain import KeychainError, delete_secret, get_secret, set_secret
 from app.llm import ollama, own_key_name, prices
-from app.web import actions
+from app.web import actions, key_list
 
 PAGE = "/settings/writer"
 KEYS = {"anthropic": "Anthropic", "openai": "OpenAI"}  # keychain name: shown name (your own address's: own_key_name)
@@ -68,7 +68,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
     async def save_key(request: Request, name: str) -> Response:
         if name not in (*KEYS, "own"):
             raise HTTPException(404)
-        form, back, shown = request.state.form, "", f"'{name}'"
+        form, back, shown, where = request.state.form, "", f"'{name}'", ""
         remove = bool(form.get("remove"))
         if name == "own":  # the key of the member's saved own address, under that address's name only
             try:
@@ -88,6 +88,8 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             delete_secret(name) if remove else set_secret(name, form["key"])
         except KeychainError as error:  # your own address's key is named by its host, never by its coded name
             return await _view(request, page, problem=str(error).replace(f"'{name}'", shown))
+        if where and not remove:  # your own address's key: its place goes on Settings → Saved keys
+            key_list.remember("writer", where)
         request.app.state.preparer.resume()  # a service paused for its key is tried again
         return RedirectResponse(f"{PAGE}?{back}saved={'removed' if remove else 'key'}", 303)
 

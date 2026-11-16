@@ -108,3 +108,9 @@ council:
 export:
   folder: ""  # full path; empty until you choose one on Settings → Export
   every_days: 0  # 0 = off, 1 to 365
+
+# Settings → Saved keys: the places (scheme://host:port) the app saved a key for your own address for, so it can
+# list and remove them. Written by the app: never a key or its name.
+# saved_keys:
+#   writer: ["https://models.example.org:443"]
+#   scoring: []

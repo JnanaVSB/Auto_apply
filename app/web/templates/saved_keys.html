@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Saved keys{% endblock %}
+{% block content %}
+<h1>Saved keys</h1>
+<p><a href="/settings">Back to Settings</a> · <a href="/settings/writer">Writer settings</a> · <a href="/settings/scoring-model">Scoring model</a></p>
+{% if file_problem %}
+<p class="error" role="alert">{{ file_problem }}</p>
+<p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>
+{% else %}
+{% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
+{% if done %}<p class="result" role="status">{{ done }}</p>{% endif %}
+<p class="hint">The keys saved in your computer's keychain for your own addresses. A key is never shown. Anthropic's and
+  OpenAI's keys are on <a href="/settings/writer">Settings → Writer</a>.</p>
+{% if lines is none %}
+<p class="error">The keychain can't be read: unlock it (log out of the computer and back in), then reload this page.</p>
+{% elif not lines %}
+<p>No key for your own addresses is saved on this computer.</p>
+{% endif %}
+{% for kind, place, label, users in lines or [] %}
+<form method="post" action="/settings/saved-keys/remove" class="actions">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="place" value="{{ place }}">
+  <strong>{{ label }}</strong>
+  {% if users %}<label class="tick"><input type="checkbox" name="anyway" value="on"> In use by {{ users }}: tick to remove it anyway (that model stops until you paste the key again)</label>
+  {% else %}<span>not in use</span>{% endif %}
+  <button type="submit">Remove</button>
+</form>
+{% endfor %}
+<p class="hint">This list can't show a key saved for an address you replaced before the list came with the app: its
+  place was never noted. To clear one, save that address again on its page, remove its key there, then choose your
+  address again. Or open your computer's keychain tool (Keychain Access on a Mac, Passwords and Keys on Linux,
+  Credential Manager on Windows) and delete the "auto_apply" entries whose name starts with "own-" that you no longer
+  use. Never delete the one named "db_key": it opens your database.</p>
+{% endif %}
+{% endblock %}

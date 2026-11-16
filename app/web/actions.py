@@ -380,7 +380,7 @@ def _from_form(old: dict, form: dict[str, str]) -> dict:
         evaluator |= {name: read(form[field]) for field, (name, read) in EVALUATOR_FIELDS.items() if field in form}
     ai |= {"evaluator": evaluator} if evaluator else {}
     # on other pages
-    kept = {name: dict(old.get(name) or {}) for name in ("documents", "spending", "council", "export")}
+    kept = {name: dict(old.get(name) or {}) for name in ("documents", "spending", "council", "export", "saved_keys")}
     if "phone_address" in old:  # on its own page
         settings["phone_address"] = old["phone_address"]
     return settings | {name: section for name, section in {"scoring": scoring, "ai": ai, **kept}.items() if section}

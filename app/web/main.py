@@ -37,6 +37,7 @@ from app.web import (
     emails,
     export_settings,
     gmail_settings,
+    key_list,
     look,
     phone_settings,
     pilot,
@@ -148,6 +149,7 @@ def create_app(
     app.state.mailer = Mailer(data_dir)  # the Gmail sync
     writer_settings.move_shared_key()  # once, before anything can send a key; it never stops the dashboard starting
     scoring_settings.move_host_key()  # the same for the Scoring page's key, once named by its host only
+    key_list.remember_in_use()  # keys saved before Settings → Saved keys existed, while still in use
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
     @app.exception_handler(HTTPException)
@@ -415,6 +417,7 @@ def create_app(
     phone_settings.add_routes(app, _page)
     usajobs_settings.add_routes(app, _page)
     scoring_settings.add_routes(app, _page)
+    key_list.add_routes(app, _page)
     plugin.add_routes(app, data_dir)
     plugin_settings.add_routes(app, _page)
     emails.add_routes(app, _page)
