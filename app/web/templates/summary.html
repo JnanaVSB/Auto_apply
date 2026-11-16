@@ -19,6 +19,8 @@
     {%- else %}Nothing needs your attention right now.{% endif %}</p>
   {% if missing %}<p class="hint">Still missing from your welcome questions: {{ missing | join(", ") }}.
     <a href="/welcome">Continue the welcome questions</a></p>{% endif %}
+  {% if first %}<p class="hint" role="status">{{ first }} <a href="/collect">Open the Collect page</a></p>{% endif %}
+  {% for line in lacks %}<p class="hint">Scoring needs: {{ line }}</p>{% endfor %}
 </div>
 
 <ul class="stats" aria-label="At a glance">

@@ -10,8 +10,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from helpers import ACME, ADDRESS, LIST, NO_HN_COMMENTS, FakeWeb, board_job, csrf, entry, log_in, one, settings
+from test_web_welcome import DONE, store
 
 from app import collect, fetch, phonebook
+from app.config import RoleSettings, SourceSettings
 from app.fetch import Fetcher
 from app.web import collector, main, security
 
@@ -350,3 +352,50 @@ def test_reloading_after_collect_now_never_starts_another(client, conn):
     client.get("/collect")
     client.get("/collect")  # a reload is a plain page view
     assert conn.execute("SELECT count(*) FROM collect_runs").fetchone()[0] == 1
+
+
+def test_the_first_collection_starts_by_itself_once_the_welcome_answers_are_saved(client, conn, config, data_dir):
+    config["config"] = config["config"].model_copy(update={"collect_every_hours": 0})
+    worker = client.app.state.collector
+    worker.tick(conn)  # the welcome answers are missing: nothing starts
+    assert worker._thread is None and not worker.first
+    store(data_dir, **DONE)
+    worker.tick(conn)
+    assert (finish(client).state, worker.task, worker.first) == ("done", "collect", True)
+    worker.tick(conn)  # collected once: never again by itself
+    assert not worker.running and one(conn, "SELECT count(*) FROM collect_runs") == (1,)
+
+
+def test_the_first_collection_never_starts_by_itself_after_any_collection(client, conn, config, data_dir):
+    config["config"] = config["config"].model_copy(update={"collect_every_hours": 0})
+    store(data_dir, **DONE)
+    with conn:
+        conn.execute("INSERT INTO collect_runs (started_at) VALUES ('2026-10-21T08:30:00+00:00')")
+    worker = client.app.state.collector
+    worker.tick(conn)
+    assert worker._thread is None and not worker.first
+
+
+def test_the_first_collection_starts_once_per_dashboard_run(client, conn, config, data_dir, held, monkeypatch):
+    config["config"] = config["config"].model_copy(update={"collect_every_hours": 0})
+    store(data_dir, **DONE)
+    worker, started = client.app.state.collector, []
+    start = worker.start
+    monkeypatch.setattr(worker, "start", lambda task="collect": started.append(task) or start(task))
+    worker.tick(conn)
+    worker.tick(conn)  # still running: not again
+    assert started == ["collect"]
+    held.set()
+    assert finish(client).state == "done"
+    worker.tick(conn)  # the held run saved no row, yet it is not started again until Collect now is pressed
+    assert started == ["collect"] and one(conn, "SELECT count(*) FROM collect_runs") == (0,)
+
+
+def test_the_first_collection_waits_for_roles_and_sources(data_dir, conn):
+    store(data_dir, **DONE)
+    worker, ready = collector.Collector(data_dir, Fetcher()), settings(data_dir)
+    assert worker.first_due(conn, ready) is True
+    empty = ready.model_copy(update={"roles": RoleSettings(), "sources": SourceSettings()})
+    assert worker.first_due(conn, empty) is False
+    worker.collection_wanted = True  # a collection already asked for, waiting for a refresh to pause
+    assert worker.first_due(conn, ready) is False

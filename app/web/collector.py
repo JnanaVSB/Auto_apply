@@ -18,6 +18,7 @@ from app import collect, db, phonebook
 from app.config import Config, ConfigError, load_config
 from app.fetch import Fetcher, Guarded
 from app.keychain import KeychainError
+from app.web import welcome
 
 STOP_WAIT_SECONDS = 5  # how long closing the dashboard waits for a collection to stop at its next request
 START_WAIT_SECONDS = 10  # how long "Collect now" waits to hear whether the collection got its lock
@@ -39,6 +40,7 @@ class Collector:
     collection_wanted: bool = False  # asked for while a refresh runs: it runs as soon as the refresh pauses
     refresh_paused: bool = False  # a collection runs inside a paused refresh
     notice: str | None = None  # why the last "Collect now" did not start; shown once on the Collect page
+    first: bool = False  # this dashboard started the first collection by itself; the Summary shows how it goes
     _thread: threading.Thread | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
     _starting: threading.Lock = field(default_factory=threading.Lock)
@@ -159,6 +161,20 @@ class Collector:
         last = datetime.fromisoformat(row[0]) if row[0] else None
         return last is None or (now or datetime.now(UTC)) - last >= timedelta(hours=every_hours)
 
+    def first_due(self, conn: sqlcipher3.Connection, config: Config) -> bool:
+        """True when nothing was ever collected, no collection runs, and the roles, sources and welcome answers are
+        saved: the dashboard then starts the first collection by itself, once per run (a failed one is tried again
+        only by Collect now). Reads this computer only."""
+        if self.first or self.collection_wanted or (self.running and self.task == "collect"):
+            return False
+        if conn.execute("SELECT 1 FROM collect_runs LIMIT 1").fetchone():
+            return False
+        try:
+            collect.check_settings(config)
+        except collect.CollectError:
+            return False  # the Collect page says what is missing
+        return not welcome.still_missing(conn)
+
     def refresh_due(self, conn: sqlcipher3.Connection, every_days: int, now: datetime | None = None) -> bool:
         """True when the phone-book schedule is on, nothing runs here, and phonebook.due says so."""
         return bool(every_days) and not self.running and phonebook.due(conn, every_days, now or datetime.now(UTC))
@@ -171,6 +187,9 @@ class Collector:
         except ConfigError:
             return  # shown on the Collect page; nothing starts until the settings are fixed
         if self.due(conn, config.collect_every_hours):
+            self.start()
+        elif self.first_due(conn, config):
+            self.first = True  # before starting: never twice, even when the start is refused or fails early
             self.start()
         elif self.refresh_due(conn, config.phonebook_every_days):
             self.start("refresh")

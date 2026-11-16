@@ -5,9 +5,11 @@ import re
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from helpers import CHANGED, add_job, log_in, version
+from helpers import CHANGED, add_job, log_in, settings, version
 from test_web_scoring import CHOSEN, scored
 
+from app.config import AIRole, AISettings
+from app.scoring import files
 from app.web import main, summary
 
 TODAY = date(2026, 11, 12)
@@ -320,3 +322,81 @@ def test_the_page_wrapper_class_is_used_by_no_other_template():
     used = re.compile(rf'class="(?:[^"]* )?{wrapper}[ "]')
     others = [path.name for path in folder.glob("*.html") if path.name != "summary.html"]
     assert [name for name in others if used.search((folder / name).read_text("utf-8"))] == []
+
+
+@pytest.mark.parametrize(
+    ("state", "lines", "words"),
+    [
+        ("running", [], "Your first collection is running: jobs appear here as boards are read."),
+        ("done", ["Finished."],
+         "Your first collection is done. Scoring follows by itself while the dashboard is open."),
+        ("failed", ["Error: No internet connection."],
+         "Your first collection stopped: No internet connection. Press Collect now on the Collect page to try again."),
+    ],
+)  # fmt: skip
+def test_the_page_says_how_the_first_collection_goes(client, state, lines, words):
+    log_in(client)
+    worker = client.app.state.collector
+    worker.task, worker.state, worker.lines = "collect", state, lines
+    assert "Your first collection" not in client.get("/summary").text  # not one the dashboard started by itself
+    worker.first = True
+    text = client.get("/summary").text
+    assert f'<p class="hint" role="status">{words} <a href="/collect">Open the Collect page</a></p>' in text
+
+
+@pytest.fixture
+def ready_to_score(data_dir, tmp_path, monkeypatch):
+    """Settings with all scoring needs: a made-up resume, a small stand-in scoring file, the local evaluator."""
+    (data_dir / "resume.tex").write_text("Made-up resume text for the tests only. " * 20, encoding="utf-8")
+    fake = files.SetupFile("fake.bin", "a fake file", "https://files.example/fake.bin", 4, "0" * 64)
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / fake.name).write_bytes(b"fake")
+    monkeypatch.setattr(files, "FILES", (fake,))
+    monkeypatch.setattr(files, "cache_dir", lambda: tmp_path / "cache")
+    config = {"config": settings(data_dir)}
+    monkeypatch.setattr(summary, "load_config", lambda: config["config"])
+    return config
+
+
+def test_the_page_says_nothing_of_scoring_when_it_has_all_it_needs(client, ready_to_score):
+    log_in(client)
+    assert "Scoring needs" not in client.get("/summary").text
+
+
+def test_the_page_names_what_scoring_still_needs(client, data_dir, tmp_path, ready_to_score):
+    log_in(client)
+    (data_dir / "resume.tex").unlink()
+    (tmp_path / "cache" / "fake.bin").unlink()
+    claude = AIRole(service="anthropic", model="claude-sonnet-5-5", key_name="anthropic")  # cloud_ok not ticked
+    ready_to_score["config"] = ready_to_score["config"].model_copy(update={"ai": AISettings(evaluator=claude)})
+    text = client.get("/summary").text
+    assert text.count("Scoring needs: ") == 3
+    assert "Scoring needs: Resume not found: save your LaTeX resume as resume.tex in your data folder" in text
+    size = sum(file.size for file in files.FILES) / 1_000_000
+    files_line = (
+        f"The scoring files (about {size:.0f} MB) are downloaded the first time scoring runs, or now with "
+        "python -m app.score setup in the project folder."
+    )
+    assert f"Scoring needs: {files_line}" in text
+    assert "Scoring needs: The box for sending your resume to api.anthropic.com" in text
+    assert "Settings → Scoring model" in text
+    (tmp_path / "cache" / "fake.bin").write_bytes(b"cut")  # a download cut short: the wrong size
+    assert files_line in client.get("/summary").text
+
+
+def test_the_first_collection_line_names_the_right_way_to_score_and_ends_with_a_second_run(
+    client, conn, ready_to_score
+):
+    log_in(client)
+    worker = client.app.state.collector
+    worker.first, worker.task, worker.state = True, "collect", "done"
+    assert (
+        "Your first collection is done. Scoring follows by itself while the dashboard is open."
+        in client.get("/summary").text
+    )
+    off = ready_to_score["config"].scoring.model_copy(update={"automatic": False})
+    ready_to_score["config"] = ready_to_score["config"].model_copy(update={"scoring": off})
+    assert "Your first collection is done. Score it with Score now on the Collect page." in client.get("/summary").text
+    with conn:
+        conn.executemany("INSERT INTO collect_runs (started_at) VALUES (?)", [("2026-11-16T10:00:00+00:00",)] * 2)
+    assert "Your first collection" not in client.get("/summary").text  # a later Collect now is not the first

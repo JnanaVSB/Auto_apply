@@ -9,9 +9,14 @@ import sqlcipher3
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, Response
 
+from app import llm
+from app.config import Config, ConfigError, load_config
+from app.resume import ResumeError, read_resume
+from app.scoring import files, stage_b
 from app.scoring.ready import STATUS
 from app.tracker import STAGES
 from app.web import queries, welcome
+from app.web.collector import Collector
 
 DAYS = 91  # the longest chart: 13 columns of 7 days ending today
 PERIODS = {7: (7, 1), 30: (30, 1), 90: (DAYS, 7)}  # the chart's switch: days shown, and days per column
@@ -80,7 +85,62 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], scoring: Callabl
     async def summary_page(request: Request) -> Response:
         conn = request.app.state.conn
         found = gather(conn, scoring(), date.today())
-        return page(request, "summary.html", **found, missing=welcome.still_missing(conn))
+        try:
+            config = load_config()
+        except ConfigError:  # the Settings page says what is wrong
+            config = None
+        automatic = config is None or config.scoring.automatic
+        first = _first_collection(request.app.state.collector, conn, automatic)
+        lacks = _scoring_lacks(config) if config else []
+        return page(request, "summary.html", **found, missing=welcome.still_missing(conn), first=first, lacks=lacks)
+
+
+def _first_collection(collector: Collector, conn: sqlcipher3.Connection, automatic: bool) -> str:
+    """How the collection this dashboard started by itself goes; nothing once a refresh has taken its place, or once
+    another collection was recorded after it (a Collect now press is not the first)."""
+    if not collector.first or collector.task != "collect":
+        return ""
+    if conn.execute("SELECT count(*) FROM collect_runs").fetchone()[0] > 1:
+        return ""
+    if collector.state == "running":
+        return "Your first collection is running: jobs appear here as boards are read."
+    if collector.state == "failed":
+        reason = (collector.lines or [""])[-1].removeprefix("Error: ")
+        return f"Your first collection stopped: {reason} Press Collect now on the Collect page to try again."
+    if collector.state == "done":
+        scoring = (
+            "Scoring follows by itself while the dashboard is open."
+            if automatic
+            else "Score it with Score now on the Collect page."
+        )
+        return f"Your first collection is done. {scoring}"
+    return ""
+
+
+def _scoring_lacks(config: Config) -> list[str]:
+    """What scoring still needs, each naming the page or command that fixes it. Read on this computer only: nothing
+    is sent, and a scoring file's size is enough here (scoring itself checks its fingerprint)."""
+    lacks = []
+    try:
+        read_resume(config.data_dir)
+    except ResumeError as error:
+        lacks.append(str(error))
+    folder = files.cache_dir()
+    try:
+        downloaded = all((folder / file.name).stat().st_size == file.size for file in files.FILES)
+    except OSError:  # missing, or the cache folder can't be read
+        downloaded = False
+    if not downloaded:
+        size = sum(file.size for file in files.FILES) / 1_000_000
+        lacks.append(
+            f"The scoring files (about {size:.0f} MB) are downloaded the first time scoring runs, or now with "
+            "python -m app.score setup in the project folder."
+        )
+    try:
+        stage_b.gate(config.ai.evaluator, config.scoring)
+    except llm.StopScoring as error:
+        lacks.append(str(error))
+    return lacks
 
 
 def gather(conn: sqlcipher3.Connection, scoring: queries.Scoring, today: date) -> dict:
