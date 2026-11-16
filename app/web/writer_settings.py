@@ -17,11 +17,9 @@ from app.config import OPENAI_HOST, AIRole, Config, ConfigError, load_config
 from app.council import reviewers
 from app.keychain import KeychainError, delete_secret, get_secret, set_secret
 from app.llm import ollama, own_key_name, prices
-from app.web import actions, security
+from app.web import actions
 
 PAGE = "/settings/writer"
-ON_THE_LAPTOP = "Change your keys on the laptop."
-ADDRESS_ON_THE_LAPTOP = "Change the address of a service that uses a key on the laptop."
 KEYS = {"anthropic": "Anthropic", "openai": "OpenAI"}  # keychain name: shown name (your own address's: own_key_name)
 KEY = re.compile(r"[\x21-\x7e]{1,500}")  # a key as services give them: visible characters, no spaces
 NUMBER = re.compile(r"[0-9]{1,5}(\.[0-9]{1,6})?")  # a price or a limit; anything else is kept, so the check names it
@@ -50,8 +48,6 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             return page(request, "writer_settings.html", file_problem=str(error))
         member = _member(request, config)
         role, problem = _role(form, _role_of(config, member), await run_in_threadpool(ollama.installed, OLLAMA))
-        if not problem and request.state.remote and _moves_a_key(form, role, _role_of(config, member)):
-            problem = ADDRESS_ON_THE_LAPTOP  # the key would go to a host it was not saved for: nothing is saved
         problem = problem or actions.update_settings(lambda old: old | {"ai": _with(old.get("ai") or {}, member, role)})
         if problem:
             return await _view(request, page, problem=problem, typed=form)
@@ -70,7 +66,6 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
 
     @app.post("/settings/keys/{name}")
     async def save_key(request: Request, name: str) -> Response:
-        security.laptop_only(request, ON_THE_LAPTOP)  # before the form's key is read or the keychain touched
         if name not in (*KEYS, "own"):
             raise HTTPException(404)
         form, back, shown = request.state.form, "", f"'{name}'"
@@ -115,19 +110,6 @@ def _member(request: Request, config: Config) -> str:
     if member not in ("writer", *config.ai.members):
         raise HTTPException(404)
     return member
-
-
-def _moves_a_key(form: dict[str, str], role: dict, current: AIRole | None) -> bool:
-    """Whether this save of your own address could send the own-address key somewhere it was not saved for: a key
-    turned on where the saved role used none (the key may be one saved for another host), or any other scheme, host or
-    port while a key is on now or was used before. Decided by the form's kind: no address (OpenAI's too) can be typed
-    to receive it."""
-    if form.get("kind") != "own":
-        return False
-    saved = current is not None and current.own
-    used_before, on_now = bool(saved and current.key_name), bool(role.get("key_name"))
-    same_host = saved and llm.origin(role["address"]) == llm.origin(current.address)
-    return (on_now and not (used_before and same_host)) or (used_before and not same_host)
 
 
 def _own_key(role: AIRole | None) -> bool:
@@ -283,7 +265,7 @@ async def _view(
     ]  # fmt: skip
     return page(
         request, "writer_settings.html", writer=writer, kind=writer and _kind(writer), key_rows=key_rows,
-        own_origin=own_origin, member=member, member_name=name, on_the_laptop=ON_THE_LAPTOP,
+        own_origin=own_origin, member=member, member_name=name,
         values=_values(writer, evaluator, typed), installed=await run_in_threadpool(ollama.installed, OLLAMA),
         models={kind: prices.models(kind) for kind in ("anthropic", "openai")}, checked=prices.checked(),
         spending=config.spending, one_page=config.documents.one_page, warnings=[line for line in warnings if line],

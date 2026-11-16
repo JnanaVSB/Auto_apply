@@ -17,7 +17,7 @@ from test_tracker import version
 from test_web_emails import email
 from test_web_tracker import APPLIED_CARD
 
-from app import collect, config, tracker
+from app import collect, config, llm, tracker
 from app.config import PROJECT_DIR, Config, load_config
 from app.fetch import Fetcher
 from app.gmail.client import CLIENT_ID, CLIENT_SECRET, REFRESH, SCOPE
@@ -633,36 +633,36 @@ def press_connect(client):
     return parse_qs(urlsplit(reply.headers["location"]).query)["state"][0]
 
 
-def test_the_usajobs_key_page_is_refused_on_the_phone_and_saves_nothing(phone):
+def test_the_usajobs_key_page_opens_saves_and_removes_on_the_phone_and_never_shows_the_key(phone):
+    assert phone.get(usajobs_settings.PAGE, follow_redirects=False).headers["location"] == "/login"
     cookie, session = phone_login(phone)
-    page = phone.get(usajobs_settings.PAGE, headers=cookie)
-    assert (page.status_code, usajobs_settings.ON_THE_LAPTOP in words(page)) == (403, True)
     set_secret(usajobs.KEY, "fake-key-1234")
+    page = phone.get(usajobs_settings.PAGE, headers=cookie)
+    assert (page.status_code, 'name="key"' in page.text, "fake-key-1234" in page.text) == (200, True, False)
     form = {"key": "fake-key-5678", "email": "sam.fake@example.com", "csrf_token": session.csrf}
-    for address in (usajobs_settings.PAGE, usajobs_settings.PAGE + "/remove"):
-        response = phone.post(address, data=form, headers=cookie | ORIGIN, follow_redirects=False)
-        assert (response.status_code, usajobs_settings.ON_THE_LAPTOP in words(response)) == (403, True)
-    assert get_secret(usajobs.KEY) == "fake-key-1234"  # neither changed nor removed
-    assert get_secret(usajobs.EMAIL) is None
+    saved = phone.post(usajobs_settings.PAGE, data=form, headers=cookie | ORIGIN)
+    assert (get_secret(usajobs.KEY), get_secret(usajobs.EMAIL)) == ("fake-key-5678", "sam.fake@example.com")
+    assert 'role="status">Saved.</p>' in saved.text
+    assert "fake-key-5678" not in words(saved) and "sam.fake@example.com" not in words(saved)
+    removed = phone.post(usajobs_settings.PAGE + "/remove", data={"csrf_token": session.csrf}, headers=cookie | ORIGIN)
+    assert 'role="status">Removed.</p>' in removed.text
+    assert (get_secret(usajobs.KEY), get_secret(usajobs.EMAIL)) == (None, None)
 
 
-def test_the_writer_keys_are_refused_on_the_phone_but_the_page_is_shown(phone, data_dir, tmp_path, monkeypatch):
-    (tmp_path / "config.yaml").write_text(f"data_dir: {data_dir}\n", encoding="utf-8")
-    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.yaml")
+def test_the_phone_saves_replaces_and_removes_writer_keys_and_never_sees_one(phone, tmp_path, data_dir, monkeypatch):
+    writer_config(tmp_path, data_dir, monkeypatch)  # your own address a.example, its key switched on
+    # the own key's name, and what its form sends besides the key
+    own = writer_settings.own_key_name("https://a.example/v1"), {"member": "writer", "origin": "https://a.example:443"}
     cookie, session = phone_login(phone)
-    set_secret("openai", "fake-key-1234")
-    page = phone.get(writer_settings.PAGE, headers=cookie)
-    text = words(page)
-    assert (
-        page.status_code == 200 and writer_settings.ON_THE_LAPTOP in text and "<strong>OpenAI</strong>: saved" in text
-    )
-    assert 'name="key"' not in page.text and "Remove key" not in page.text  # no key form on the phone
-    for name in ("openai", "own"):  # your own address's key form too: refused before anything is read
-        for form in ({"key": "fake-key-5678"}, {"remove": "1"}):
-            response = phone.post(f"/settings/keys/{name}", data=form | {"csrf_token": session.csrf},
+    page = phone.get(writer_settings.PAGE, headers=cookie).text
+    assert all(f'action="/settings/keys/{name}"' in page for name in ("anthropic", "openai", "own"))
+    steps = [({"key": key}, key) for key in ("fake-key-1234", "fake-key-5678")] + [({"remove": "1"}, None)]
+    for name, (saved, more) in {"openai": ("openai", {}), "own": own}.items():
+        for form, after in steps:  # saved, replaced, removed
+            response = phone.post(f"/settings/keys/{name}", data=form | more | {"csrf_token": session.csrf},
                                   headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
-            assert (response.status_code, writer_settings.ON_THE_LAPTOP in words(response)) == (403, True)
-    assert get_secret("openai") == "fake-key-1234"  # neither changed nor removed
+            assert response.status_code == 303 and get_secret(saved) == after
+            assert "fake-key-" not in phone.get(response.headers["location"], headers=cookie).text
 
 
 SAVED_OWN = "      service: openai-compatible\n      model: my-model\n      address: https://a.example/v1\n"
@@ -687,67 +687,31 @@ def saved_writer(path):
 
 
 @pytest.mark.parametrize("member", ["writer", "truth"])
-@pytest.mark.parametrize("address", ["https://b.example/v1", "https://api.openai.com/v1", "https://a.example:8443/v1"])
-def test_the_phone_cannot_point_a_saved_key_at_another_host(phone, tmp_path, data_dir, monkeypatch, address, member):
-    path = writer_config(tmp_path, data_dir, monkeypatch, key=True, member=member)
+@pytest.mark.parametrize("key", [True, False], ids=["key on", "key off"])
+@pytest.mark.parametrize(
+    ("saved", "typed"),
+    [
+        ("https://a.example/v1", "https://b.example/v1"),
+        ("https://a.example/v1", "https://a.example:8443/v1"),
+        ("https://192.168.1.5/v1", "http://192.168.1.5/v1"),
+        ("https://192.168.1.5/v1", "http://192.168.1.5:443/v1"),
+    ],
+)
+def test_the_phone_may_move_an_own_address_and_switch_its_key_on_and_the_new_place_starts_with_no_key(
+    phone, tmp_path, data_dir, monkeypatch, saved, typed, key, member
+):
+    path = writer_config(tmp_path, data_dir, monkeypatch, key=key, member=member, address=saved)
+    set_secret(writer_settings.own_key_name(saved), "fake-key-1234")
     cookie, session = phone_login(phone)
     url = writer_settings.PAGE + ("" if member == "writer" else f"?member={member}")
-    response = phone.post(url, data=own_form(session, address, needs_key="on"), headers=cookie | ORIGIN)
-    assert response.status_code == 200 and writer_settings.ADDRESS_ON_THE_LAPTOP in words(response)
+    form = own_form(session, typed, needs_key="on")
+    response = phone.post(url, data=form, headers=cookie | ORIGIN, follow_redirects=False)
     after = load_config(path).ai
-    assert (after.writer if member == "writer" else after.members[member]).address == "https://a.example/v1"
-
-
-def test_the_phone_cannot_tick_a_key_for_another_host_either_when_the_saved_address_had_none(
-    phone, tmp_path, data_dir, monkeypatch
-):
-    path = writer_config(tmp_path, data_dir, monkeypatch, key=False)
-    cookie, session = phone_login(phone)
-    refused = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1", needs_key="on"),
-                         headers=cookie | ORIGIN)  # fmt: skip
-    assert (
-        writer_settings.ADDRESS_ON_THE_LAPTOP in words(refused) and saved_writer(path).address == "https://a.example/v1"
-    )
-    allowed = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1"),
-                         headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
-    assert allowed.status_code == 303 and saved_writer(path).address == "https://b.example/v1"  # no key anywhere
-
-
-def test_the_phone_cannot_turn_a_key_on_in_two_steps_by_moving_first_and_ticking_after(
-    phone, tmp_path, data_dir, monkeypatch
-):
-    path = writer_config(tmp_path, data_dir, monkeypatch, key=False)
-    cookie, session = phone_login(phone)
-    moved = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1"),
-                       headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
-    assert moved.status_code == 303 and saved_writer(path).address == "https://b.example/v1"  # no key: allowed
-    ticked = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1", needs_key="on"),
-                        headers=cookie | ORIGIN)  # fmt: skip
-    assert writer_settings.ADDRESS_ON_THE_LAPTOP in words(ticked) and saved_writer(path).key_name is None
-
-
-def test_the_phone_cannot_tick_a_key_for_a_first_own_address(phone, tmp_path, data_dir, monkeypatch):
-    (tmp_path / "config.yaml").write_text(f"data_dir: {data_dir}\n", encoding="utf-8")  # no own address saved yet
-    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.yaml")
-    monkeypatch.setattr(writer_settings.ollama, "installed", lambda *args: [])
-    cookie, session = phone_login(phone)
-    response = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1", needs_key="on"),
-                          headers=cookie | ORIGIN)  # fmt: skip
-    assert writer_settings.ADDRESS_ON_THE_LAPTOP in words(response)
-    assert load_config(tmp_path / "config.yaml").ai.writer is None  # nothing was saved
-
-
-def test_the_phone_may_untick_a_key_on_the_same_host_but_not_change_the_host_with_one_saved(
-    phone, tmp_path, data_dir, monkeypatch
-):
-    path = writer_config(tmp_path, data_dir, monkeypatch, key=True)
-    cookie, session = phone_login(phone)
-    moved = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1"), headers=cookie | ORIGIN)
-    assert writer_settings.ADDRESS_ON_THE_LAPTOP in words(moved)
-    assert saved_writer(path).key_name == writer_settings.own_key_name("https://a.example/v1")
-    unticked = phone.post(writer_settings.PAGE, data=own_form(session, "https://a.example/v1"),
-                          headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
-    assert unticked.status_code == 303 and saved_writer(path).key_name is None
+    role = after.writer if member == "writer" else after.members[member]
+    assert (response.status_code, role.address, role.key_name) == (303, typed, writer_settings.own_key_name(typed))
+    host = urlsplit(typed).hostname
+    assert llm.check(role) == (False, f"No key is saved for {host}: save it in Settings, where you chose this address.")
+    assert get_secret(writer_settings.own_key_name(saved)) == "fake-key-1234"  # the old place keeps its own, unused
 
 
 def test_the_phone_may_still_change_the_model_and_test_an_address_that_keeps_its_host(
@@ -771,18 +735,6 @@ def test_the_phone_may_still_change_the_model_and_test_an_address_that_keeps_its
         assert saved_writer(path).key_name == writer_settings.own_key_name("https://a.example/v1")
 
 
-@pytest.mark.parametrize("address", ["http://192.168.1.5/v1", "http://192.168.1.5:443/v1"])
-def test_the_phone_cannot_move_a_saved_key_from_https_to_plain_http(phone, tmp_path, data_dir, monkeypatch, address):
-    path = writer_config(tmp_path, data_dir, monkeypatch, key=True, address="https://192.168.1.5/v1")
-    cookie, session = phone_login(phone)
-    response = phone.post(
-        writer_settings.PAGE, data=own_form(session, address, needs_key="on"), headers=cookie | ORIGIN
-    )
-    assert response.status_code == 200 and writer_settings.ADDRESS_ON_THE_LAPTOP in words(response)
-    saved = saved_writer(path)
-    assert (saved.address, saved.key_name) == ("https://192.168.1.5/v1", writer_settings.own_key_name(saved.address))
-
-
 def test_the_laptop_still_moves_a_key_to_another_host(laptop, tmp_path, data_dir, monkeypatch):
     path = writer_config(tmp_path, data_dir, monkeypatch, key=True)
     log_in(laptop)
@@ -791,19 +743,20 @@ def test_the_laptop_still_moves_a_key_to_another_host(laptop, tmp_path, data_dir
     assert saved_writer(path).address == "https://b.example/v1"
 
 
-def test_the_google_client_is_saved_on_the_laptop_only_and_the_phone_sees_the_state(phone, laptop):
+def test_the_phone_replaces_the_google_client_keeps_the_sign_in_and_never_sees_the_secret(phone):
+    fake_google(phone)
+    set_secret(REFRESH, LASTING)  # connected
+    phone.app.state.gmail_transport = httpx.MockTransport(FakeGoogle({"/token": [400]}))  # the old sign-in is refused
     cookie, session = phone_login(phone)
-    form = {"client_id": "x.apps.googleusercontent.com", "client_secret": "fake-secret", "csrf_token": session.csrf}
-    response = phone.post(gmail_settings.PAGE + "/client", data=form, headers=cookie | ORIGIN, follow_redirects=False)
-    assert (response.status_code, gmail_settings.CLIENT_ON_THE_LAPTOP in words(response)) == (403, True)
-    assert get_secret(CLIENT_ID) is None
-    page = phone.get(gmail_settings.PAGE, headers=cookie)
-    assert page.status_code == 200 and gmail_settings.CLIENT_ON_THE_LAPTOP in words(page)
-    assert 'name="client_secret"' not in page.text and "Not saved yet." in words(page)
-    log_in(laptop)
-    assert laptop.post(gmail_settings.PAGE + "/client", data=form | {"csrf_token": csrf(laptop)},
-                       follow_redirects=False).status_code == 303  # fmt: skip
-    assert get_secret(CLIENT_ID) == "x.apps.googleusercontent.com"
+    new = {"client_id": "456-new.apps.googleusercontent.com", "client_secret": "fake-new-secret"}
+    response = phone.post(gmail_settings.PAGE + "/client", data=new | {"csrf_token": session.csrf},
+                          headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
+    assert (response.status_code, response.headers["location"]) == (303, f"{gmail_settings.PAGE}?done=client")
+    assert (get_secret(CLIENT_ID), get_secret(CLIENT_SECRET)) == tuple(new.values())
+    assert get_secret(REFRESH) == LASTING  # the sign-in stays: only Disconnect removes it
+    page = words(phone.get(response.headers["location"], headers=cookie))
+    assert 'name="client_secret"' in page and "Google refused the sign-in (400)" in page
+    assert all(saved not in page for saved in ("456-new", "fake-new-secret", "made-up-secret", LASTING))
 
 
 def test_the_scoring_key_is_refused_on_the_phone_but_the_page_works(phone, data_dir, tmp_path, monkeypatch):
@@ -825,11 +778,41 @@ def test_the_scoring_key_is_refused_on_the_phone_but_the_page_works(phone, data_
     assert response.status_code == 303 and load_config().ai.evaluator.model == model  # saves no key: works here
 
 
-def test_settings_on_the_phone_says_where_to_change_the_usajobs_key(phone, settings):
+def test_settings_on_the_phone_links_to_the_usajobs_key_page_like_the_laptop(phone, settings):
     cookie, _ = phone_login(phone)
     page = phone.get("/settings", headers=cookie)
-    assert usajobs_settings.ON_THE_LAPTOP in words(page)
-    assert f'href="{usajobs_settings.PAGE}"' not in page.text
+    assert page.text.count(f'href="{usajobs_settings.PAGE}"') == 1 and "USAJobs key on the laptop" not in words(page)
+
+
+LIFTED = [  # each key route open on the phone, with a form that would change something there
+    ("/settings/keys/openai", {"key": "fake-key-5678"}),
+    ("/settings/keys/own", {"key": "fake-key-5678", "member": "writer", "origin": "https://a.example:443"}),
+    (writer_settings.PAGE, {"kind": "own", "model": "my-model", "address": "https://b.example/v1", "confirm": "on"}),
+    (gmail_settings.PAGE + "/client", {"client_id": "x.apps.googleusercontent.com", "client_secret": "fake-secret"}),
+    (usajobs_settings.PAGE, {"key": "fake-key-5678", "email": "sam.fake@example.com"}),
+    (usajobs_settings.PAGE + "/remove", {}),
+]
+
+
+@pytest.mark.parametrize(("address", "form"), LIFTED)
+def test_a_key_route_on_the_phone_still_needs_the_login_the_token_and_the_phones_origin(
+    phone, tmp_path, data_dir, monkeypatch, fake_keychain, address, form
+):
+    path = writer_config(tmp_path, data_dir, monkeypatch)
+    set_secret("openai", "fake-key-1234")
+    set_secret(usajobs.KEY, "fake-key-1234")
+    before, settings_before = dict(fake_keychain.store), path.read_bytes()
+    gone = phone.post(address, data=form, headers=ORIGIN, follow_redirects=False)
+    assert (gone.status_code, gone.headers["location"]) == (303, "/login")  # no login cookie
+    cookie, session = phone_login(phone)
+    for data, headers in (
+        (form, cookie | ORIGIN),  # no token
+        (form | {"csrf_token": "made-up-token"}, cookie | ORIGIN),  # a wrong token
+        (form | {"csrf_token": session.csrf}, cookie | {"Origin": "https://attacker.example"}),  # another website
+    ):
+        refused = phone.post(address, data=data, headers=headers, follow_redirects=False)
+        assert (refused.status_code, EXPIRED in words(refused)) == (403, True)
+    assert fake_keychain.store == before and path.read_bytes() == settings_before
 
 
 def test_the_usajobs_key_page_still_opens_on_the_laptop(laptop):
@@ -871,7 +854,6 @@ def test_gmail_settings_on_the_phone_say_where_to_connect_and_keep_the_rest(phon
         "/settings/gmail/period",
     ):
         assert f'action="{form}"' in page.text
-    assert 'action="/settings/gmail/client"' not in page.text  # the Google client is saved on the laptop only
     data = {"csrf_token": session.csrf}
     assert (
         phone.post("/settings/gmail/sync", data=data, headers=cookie | ORIGIN, follow_redirects=False).status_code

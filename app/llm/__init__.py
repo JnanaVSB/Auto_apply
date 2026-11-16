@@ -193,7 +193,7 @@ def answer_data(reply: httpx.Response) -> dict:
 
 def origin(address: str) -> tuple[str, str, int | None] | None:
     """Where an address sends its requests: scheme, host and port (the scheme's usual port when none is written);
-    None when it can't be read. On the phone a key stays only where all three are the same."""
+    None when it can't be read. A key saved for your own address stays only where all three are the same."""
     try:
         parts = urlsplit(address)
         port = parts.port if parts.port is not None else {"https": 443, "http": 80}.get(parts.scheme)
