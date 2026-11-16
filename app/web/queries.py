@@ -86,7 +86,7 @@ JOB_SCORING = f"""{STATUS} AS status, s.score, s.reasons, s.failed, s.odd, s.sco
 OTHER_SCORES = """SELECT model, score, failed, scored_on FROM ai_scores WHERE job_id = ? AND model != ?
     ORDER BY scored_on DESC"""
 SOURCES_OF = """SELECT s.source, s.listed, s.unlisted_on, s.unlisted_reason, r.retired_on, r.last_ok, r.stopped_on,
-        r.name IS NOT NULL AND s.source NOT LIKE 'simplify:%', s.source_job_id
+        r.name IS NOT NULL AND s.source NOT LIKE 'simplify:%', s.source_job_id, s.url, s.title
     FROM job_sources s LEFT JOIN sources r ON r.name = s.source WHERE s.job_id = ? ORDER BY s.rowid"""
 # A job the "To do on a computer" list can show: open and not skipped, still at Ready on the Tracker (or not on it),
 # and no application recorded
@@ -377,20 +377,31 @@ def job(conn: sqlcipher3.Connection, job_id: int) -> dict | None:
     found["locations"], found["terms"] = json.loads(found["locations"]), json.loads(found["terms"])
     # checked again here, not only when the job was first saved: the app must never open simplify.jobs
     found["open_manually_only"] = bool(found["open_manually_only"]) or is_simplify_site(found["apply_url"])
-    found["sources"] = [
-        {
-            "label": source_label(source),
-            "state": source_state(listed, since, reason),
-            "board": _board_state(stopped, retired, read),
-            "name": source,
-            "stoppable": bool(board),  # a company board, which you can stop reading or read again
-            "stopped": bool(stopped),
-            "via": _listing(source, source_job_id),
-        }
-        for source, listed, since, reason, retired, read, stopped, board, source_job_id in conn.execute(
-            SOURCES_OF, (job_id,)
+    titles = {" ".join(found["title"].split()).casefold()}  # each title said once, capitals and spaces ignored
+    found["sources"] = []
+    for source, listed, since, reason, retired, read, stopped, board, source_job_id, url, title in conn.execute(
+        SOURCES_OF, (job_id,)
+    ):
+        # a list's own link, kept when the board's posting gave the job its link
+        also_at = url if source.startswith("simplify:") and url not in (None, found["apply_url"]) else None
+        plain = " ".join((title or "").split()).casefold()
+        also_as = title if title is not None and url == found["apply_url"] and plain not in titles else None
+        if also_as is not None:  # another listing with the job's own link, under another title
+            titles.add(plain)
+        found["sources"].append(
+            {
+                "label": source_label(source),
+                "state": source_state(listed, since, reason),
+                "board": _board_state(stopped, retired, read),
+                "name": source,
+                "stoppable": bool(board),  # a company board, which you can stop reading or read again
+                "stopped": bool(stopped),
+                "via": _listing(source, source_job_id),
+                "also_at": also_at,
+                "also_at_opens": also_at is not None and not is_simplify_site(also_at),  # simplify.jobs: text only
+                "also_as": also_as,
+            }
         )
-    ]
     return found
 
 

@@ -15,13 +15,16 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from app.config import AIRole
-from app.keychain import get_secret
+from app.config import DEFAULT_ADDRESSES, OPENAI_HOST, AIRole
+from app.keychain import KeychainError, get_secret
 
 TIMEOUT_SECONDS = 120  # per answer; the first answer of the day also loads the model (about 20 s)
 CHECK_SECONDS = 10
 MAX_WAIT_DIGITS = 6  # a Retry-After longer than this (over 11 days) is not a number of seconds we believe
 SHARED_KEY = "own-address"  # the key all own addresses once shared: never sent now, as each address has its own
+UNUSABLE = "The model's address in the settings can't be used: check it there."
+# Anthropic's and OpenAI's keys by keychain name: the company's name, and the one address its key is ever sent to
+COMPANIES = {"anthropic": ("Anthropic", DEFAULT_ADDRESSES["anthropic"]), "openai": ("OpenAI", f"https://{OPENAI_HOST}")}
 
 
 class Usage(NamedTuple):
@@ -137,7 +140,7 @@ def connected(
                 f"Could not reach {urlsplit(role.address).hostname}: check your internet connection."
             ) from None
         except (httpx.InvalidURL, httpx.UnsupportedProtocol):  # never sent either
-            raise StopScoring("The model's address in the settings can't be used: check it there.") from None
+            raise StopScoring(UNUSABLE) from None
         except httpx.TimeoutException:
             raise TimedOut(f"no answer within {timeout} seconds") from None
         except httpx.HTTPError:  # sent, then the connection broke or the answer came garbled
@@ -210,7 +213,8 @@ def where(address: str) -> str:
 
 def own_key_name(address: str) -> str:
     """The keychain name of your own address's key: one per scheme, host and port, so a key is only ever sent where it
-    was saved. An address that can't be read (a port out of range, say) is named by its whole text instead."""
+    was saved. An address that can't be read (a port out of range, say) is named by its whole text instead, and is
+    never sent a key (see _key)."""
     return "own-" + hashlib.sha256((where(address) or address).encode()).hexdigest()[:16]
 
 
@@ -226,12 +230,29 @@ def key_label(role: AIRole) -> str:
 
 
 def _key(role: AIRole) -> str:
-    host = urlsplit(role.address).hostname or ""
+    host, place = urlsplit(role.address).hostname or "", where(role.address)
+    # Anthropic's or OpenAI's model gets only that company's key, at the company's own scheme, host and port (the path
+    # may differ), refused before the keychain is read: a name or address typed into the settings file goes nowhere.
+    if not role.own:
+        name = "anthropic" if role.service == "anthropic" else "openai"
+        company, address = COMPANIES[name]
+        if role.key_name != name or place != where(address):
+            given = (
+                "this Ollama model a key, which Ollama never uses"
+                if role.service == "ollama"
+                else f"this {company} model another key or another address than {company}'s own"
+            )
+            raise StopScoring(
+                f"The settings file gives {given}, so nothing is sent to {host}. Open Settings and choose this model "
+                "again on its page."
+            )
     if role.key_name == SHARED_KEY:  # refused before the keychain is read: even while still saved, it goes nowhere
         raise StopScoring(
-            "The key saved before was shared by every own address, so it is no longer sent. Open Settings, Writer, "
-            f"and save the key for {host} again."
+            "The key saved before was shared by every own address, so it is no longer sent. Open Settings, save the "
+            f"address for {host} again where you chose it (Writer or Scoring model), then its key."
         )
+    if role.own and not place:  # an address that can't be read: its key's name, from its whole text, is no place's
+        raise StopScoring(UNUSABLE)
     # Your own address gets only a key saved for its scheme, host and port (Writer or Scoring page), refused before
     # the keychain is read too: a name typed into the settings file could be another service's key.
     if role.own and role.key_name not in (own_key_name(role.address), scoring_key_name(role.address)):
@@ -240,7 +261,12 @@ def _key(role: AIRole) -> str:
             "just updated the app, start the dashboard once: it renames keys an older version saved. Otherwise open "
             "Settings, save this address again, then its key."
         )
-    key = get_secret(role.key_name)
+    try:
+        key = get_secret(role.key_name)
+    except KeychainError as error:  # the same error, but your own address's key named by its host, never its code
+        raise KeychainError(
+            str(error).replace(f"'{role.key_name}'", f"the key for {host}") if role.own else error
+        ) from None
     if not key and role.own:
         raise StopScoring(f"No key is saved for {host}: save it in Settings, where you chose this address.")
     if not key:

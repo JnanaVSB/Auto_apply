@@ -98,8 +98,9 @@ def test_the_list_holds_at_most_50_places_each_keeps_one_of_each_and_an_older_fi
 
 
 @pytest.mark.parametrize(
-    "address", [A, "https://A.example:443/v2", "http://192.168.1.5:8000/v1", "http://[fd00::5]:8000/v1"]
-)
+    "address",
+    [A, "https://A.example:443/v2", "http://192.168.1.5:8000/v1", "http://[fd00::5]:8000/v1", "https://[2001:db8::1]/v1"],
+)  # fmt: skip
 def test_a_place_names_the_same_keys_as_the_address_it_came_from(address):
     place = llm.where(address)
     assert config.PLACE.fullmatch(place)
@@ -124,13 +125,27 @@ def test_a_key_saved_on_either_page_puts_its_place_on_the_list(client, fake_keyc
                for other in (writer_settings.PAGE, scoring_settings.PAGE))  # fmt: skip
 
 
+def test_a_full_list_drops_the_places_whose_key_is_gone_then_the_oldest_so_a_new_place_is_listed(
+    client, fake_keychain, monkeypatch
+):
+    roles(writer=own(A, llm.own_key_name(A)))
+    full = [f"https://h{n}.example:443" for n in range(50)]
+    fake_keychain.store |= {(SERVICE, llm.own_key_name(place)): FAKE_KEY for place in full[1::2]}  # half hold a key
+    assert actions.update_settings(lambda old: old | {"saved_keys": {"writer": full}}) is None
+    assert post(client, "/settings/keys/own", key=FAKE_KEY, origin=A_HERE, member="writer").history
+    assert index().writer == [*full[1::2], A_HERE]
+    fake_keychain.store |= {(SERVICE, llm.own_key_name(place)): FAKE_KEY for place in full}  # all hold a key
+    assert actions.update_settings(lambda old: old | {"saved_keys": {"writer": full}}) is None
+    key_list.remember("writer", B_HERE)
+    assert index().writer == [*full[1:], B_HERE]  # still full: the oldest went
+    del fake_keychain.store[(SERVICE, llm.own_key_name(full[3]))]
+    monkeypatch.setattr(fake_keychain, "get_password", lambda *args: (_ for _ in ()).throw(KeyringLocked("locked")))
+    key_list.remember("writer", C_HERE)  # which hold a key can't be told: none is dropped for that, the oldest go
+    assert index().writer == [*full[2:], B_HERE, C_HERE]
+
+
 def test_a_list_that_cant_be_written_never_fails_a_key_save(client, fake_keychain, monkeypatch, settings_file):
     roles(writer=own(A, llm.own_key_name(A)), evaluator=own(SCORING, llm.scoring_key_name(SCORING)))
-    full = {"writer": [f"https://h{n}.example:443" for n in range(50)], "scoring": []}
-    assert actions.update_settings(lambda old: old | {"saved_keys": full}) is None  # a full list: one more is refused
-    before = settings_file.read_bytes()
-    assert post(client, "/settings/keys/own", key=FAKE_KEY, origin=A_HERE, member="writer").history
-    assert settings_file.read_bytes() == before and fake_keychain.store[(SERVICE, llm.own_key_name(A))] == FAKE_KEY
     monkeypatch.setattr(key_list.actions, "update_settings", lambda change: "The settings could not be saved.")
     assert post(client, scoring_settings.PAGE + "/key", key=FAKE_KEY, origin=SCORING_HERE).history
     assert fake_keychain.store[(SERVICE, llm.scoring_key_name(SCORING))] == FAKE_KEY and index().scoring == []
@@ -231,6 +246,15 @@ def test_an_old_host_only_scoring_key_kept_by_its_move_is_listed_and_removable(c
     assert remove(client, "scoring-host", "scoring.example.net").headers["location"] == f"{PAGE}?done=removed"
     assert (SERVICE, HOST_ONLY) not in fake_keychain.store
     assert fake_keychain.store[(SERVICE, saved_later)] == "fake-key-saved-later"
+
+
+def test_an_old_host_only_scoring_key_of_an_ipv6_address_is_listed_and_removable(client, fake_keychain):
+    address, old = "https://[2001:db8::1]/v1", key_list.host_key_name("2001:db8::1")  # its host, without brackets
+    roles(evaluator=own(address, llm.scoring_key_name(address)))
+    fake_keychain.store[(SERVICE, old)] = FAKE_KEY
+    assert "Scoring key, old style, for 2001:db8::1 (any port) not in use" in page(client)
+    assert remove(client, "scoring-host", "2001:db8::1").headers["location"] == f"{PAGE}?done=removed"
+    assert (SERVICE, old) not in fake_keychain.store
 
 
 def test_a_key_in_use_is_removed_only_with_the_tick_as_the_settings_are_when_pressed(client, fake_keychain):

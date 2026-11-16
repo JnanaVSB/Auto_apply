@@ -36,6 +36,7 @@ Price = Annotated[float, Field(ge=0, le=1000)]  # dollars per 1M tokens
 Time = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]  # 24-hour clock, e.g. 22:00
 REVIEWERS = ("truth", "hiring", "editor", "ats", "domain")  # the council's five permanent members, besides the Writer
 PHONE_ADDRESS = re.compile(r"https://(?:[a-z0-9-]+\.){2,}ts\.net(?::[1-9][0-9]{0,4})?")
+MOST_PLACES = 50  # places kept for each page in saved_keys; app/web/key_list.py keeps the newest
 PLACE = re.compile(r"https?://[^\s/?#@]{1,253}:[0-9]{1,5}")  # where a key was saved, as app/llm's where() writes it
 
 
@@ -273,7 +274,7 @@ def _places(places: list[str]) -> list[str]:
     return list(dict.fromkeys(places))
 
 
-Places = Annotated[list[str], Field(max_length=50), AfterValidator(_places)]
+Places = Annotated[list[str], Field(max_length=MOST_PLACES), AfterValidator(_places)]
 
 
 class SavedKeysSettings(BaseModel):

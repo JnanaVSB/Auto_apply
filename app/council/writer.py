@@ -158,7 +158,7 @@ def revision(
             raise PrivacyStop(f"{stop} in your feedback") from None
         rules.append(FEEDBACK)
     if council:
-        parts.append(f"<council>\n{shield.hide(harmless(council))}\n</council>")
+        parts.append(f"<council>\n{shield.not_yours(harmless(council))}\n</council>")
         rules.append(COUNCIL)
     return "\n\n".join([instructions, *rules, AGAIN.format(kind)]), "\n\n".join([user, *parts])
 
@@ -175,7 +175,7 @@ def data(
             blocks.append(shield.outgoing(_block(entry, hints)))
         except PrivacyStop as stop:
             raise PrivacyStop(f"{stop} in entry '{entry.tile.facts.get('name') or entry.label}'") from None
-    ad = shield.hide(f"Title: {title}\nCompany: {company}\nLocation: {location}\n\n{description}")
+    ad = shield.not_yours(f"Title: {title}\nCompany: {company}\nLocation: {location}\n\n{description}")
     return f"<job>\n{ad.translate(LOOK_ALIKES)}\n</job>\n\n<entries>\n{'\n\n'.join(blocks)}\n</entries>"
 
 
@@ -307,8 +307,9 @@ def responses(found: object, objections: dict[str, str]) -> tuple[list[dict], li
 def _as_seen(entry: Entry, shield: Shield) -> Entry:
     """The entry with your details hidden, as the Writer saw it and as the draft keeps it."""
     tile = entry.tile
-    skills = {"skills": list(map(shield.hide, tile.facts["skills"]))} if "skills" in tile.facts else {}
-    return replace(entry, tile=replace(tile, facts=tile.facts | skills, bullets=tuple(map(shield.hide, tile.bullets))))
+    hide = shield.as_seen  # as the Writer was sent it, through outgoing: kept to check its answer, never sent here
+    skills = {"skills": list(map(hide, tile.facts["skills"]))} if "skills" in tile.facts else {}
+    return replace(entry, tile=replace(tile, facts=tile.facts | skills, bullets=tuple(map(hide, tile.bullets))))
 
 
 def _bullets(entry: Entry, bullets: object) -> list[dict]:

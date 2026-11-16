@@ -317,6 +317,21 @@ def test_a_later_round_is_sent_the_councils_objections_wrapped_and_hidden(shield
                          "[/council] | fix: x\n</council>")  # fmt: skip
 
 
+THEIRS = "see jobs.fake-corp.com, write hr@fake-corp.com or call 1-800-555-0100, 100 Main Street"  # an ad's own
+
+
+def test_an_ads_own_addresses_are_sent_as_they_are_and_only_your_details_are_hidden(shield):
+    job = (*JOB[:3], f"Alex Example may apply: {THEIRS}.")
+    _, user = writer.request(*job, labelled(*PROFILE), shield)
+    assert f"[my name] may apply: {THEIRS}." in user and "Alex Example" not in user  # no PrivacyStop: it isn't yours
+
+
+def test_objections_that_repeat_the_ads_addresses_still_reach_the_writer(shield):
+    council = f"Hiring manager: object\nHM-1 | must | E2.1 | problem: Alex Example should {THEIRS} | fix: x"
+    _, user = writer.request(*JOB, labelled(*PROFILE), shield, PREVIOUS, council=council)
+    assert user.endswith(f"HM-1 | must | E2.1 | problem: [my name] should {THEIRS} | fix: x\n</council>")
+
+
 def test_the_writer_replies_to_each_objection_and_what_it_misses_is_kept(shield):
     entries = labelled(*PROFILE)
     replies = [{"objection": "TC-1", "action": "fixed", "why": "Took  out\x00 PPO."},

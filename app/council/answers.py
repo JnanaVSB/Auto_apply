@@ -128,7 +128,7 @@ def request(
     instructions = f"{SKILL_FILE.read_text(encoding='utf-8').strip()}\n\n{RULES}"
     asked = "\n\n".join(_question(f"Q{number}", field) for number, field in enumerate(fields, 1))
     user = data(title, company, location, description, entries, shield, hints=False)
-    return instructions, f"{user}\n\n<questions>\n{shield.hide(asked).translate(LOOK_ALIKES)}\n</questions>"
+    return instructions, f"{user}\n\n<questions>\n{shield.not_yours(asked).translate(LOOK_ALIKES)}\n</questions>"
 
 
 def checked(text: str, fields: list[Field], entries: list[Entry], ad: str) -> Checked:

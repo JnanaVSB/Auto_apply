@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import sqlcipher3
 
-from app import jobs
+from app import jobs, tracker
 from app.config import RoleSettings
 from app.sources import Job, gh_jid_of
 from app.submit import fills
@@ -668,6 +668,89 @@ def test_a_job_you_added_keeps_its_own_link(conn):
     assert links(conn) == [PAGE]
 
 
+# A job in Ready by its finished resume alone (no Tracker card, nothing sent) is repaired the same way
+
+FINISHED_RESUME = """INSERT INTO preparations (job_id, kind, version, sources, writer, status, draft, created_on)
+    VALUES (1, 'resume', 1, '[]', '{}', 'done', '{}', 'now')"""
+RECORD = """INSERT INTO submissions (job_id, submitted_on, saved_on, how, address, fields, files)
+    VALUES (1, '2026-10-20', 'then', 'by hand', 'x', '[]', '[]')"""
+CARD = "INSERT INTO tracker (job_id, stage, round, applied_on, changed_on) VALUES (1, ?, ?, ?, 'then')"
+
+
+def wrong_merge_in_ready(conn):
+    """A page and its board posting merged the old way (the job kept the page's link), then a finished resume."""
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET apply_url = ?", (PAGE,))  # as an earlier version left it
+        conn.execute(FINISHED_RESUME)
+
+
+def test_a_job_in_ready_by_its_finished_resume_alone_is_repaired_and_keeps_all_it_has(conn):
+    wrong_merge_in_ready(conn)
+    with conn:
+        conn.execute("INSERT INTO ai_scores (job_id, model, score, resume, scored_on) VALUES (1, 'm', 80, 'fp', 'now')")
+        conn.execute("UPDATE jobs SET for_computer = 1")
+    kept = """SELECT j.id, j.match_key, j.for_computer, s.score, s.changed, p.version, p.status
+        FROM jobs j JOIN ai_scores s ON s.job_id = j.id JOIN preparations p ON p.job_id = j.id"""
+    before = one_row(conn, kept)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert links(conn) == [BOARD_LINK] and one_row(conn, kept) == before
+    repaired = rows(conn, "*")
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)  # running again changes nothing
+    assert rows(conn, "*") == repaired
+    jobs.save(conn, SIMPLIFY, [page_job()], ROLES, LATER)  # and the page's own entry never moves the link back
+    assert links(conn) == [BOARD_LINK] and one_row(conn, kept) == before
+
+
+def card(stage):
+    """A Tracker card in `stage`; one in Ready is a card moved back there."""
+    return CARD, (stage, "1" if stage == "interview" else None, None if stage == "ready" else "2026-10-20")
+
+
+@pytest.mark.parametrize(
+    ("sql", "values"),
+    [
+        *map(card, tracker.STAGES),
+        (RECORD, ()),
+        ("UPDATE jobs SET not_interested = 1", ()),
+        ("UPDATE jobs SET status = 'closed'", ()),
+        ("UPDATE jobs SET added_by_you = 1", ()),
+    ],
+)
+def test_a_job_with_a_tracker_card_or_a_record_or_turned_down_closed_or_yours_keeps_its_link(conn, sql, values):
+    wrong_merge_in_ready(conn)
+    with conn:
+        conn.execute(sql, values)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert links(conn) == [PAGE]
+
+
+def test_a_job_in_ready_never_takes_a_link_another_job_holds(conn):
+    wrong_merge_in_ready(conn)
+    other = simplify_job(source_job_id="s-9", title="Another Role", url=BOARD_LINK, locations=["Remote"])
+    jobs.save(conn, SIMPLIFY, [other], ROLES, NOW)  # another job now holds the board's link (apply_url is UNIQUE)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert links(conn) == [PAGE, BOARD_LINK]
+
+
+def test_a_job_in_ready_whose_link_names_another_posting_keeps_it(conn):
+    wrong_merge_in_ready(conn)
+    other = PAGE.replace("gh_jid=123", "gh_jid=999")
+    with conn:
+        conn.execute("UPDATE jobs SET apply_url = ?", (other,))
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert links(conn) == [other]
+
+
+def test_a_job_in_ready_only_on_a_feed_still_never_gives_way_to_a_board(conn):
+    jobs.save(conn, FEED, [feed_job()], ROLES, NOW)
+    with conn:
+        conn.execute(FINISHED_RESUME)
+    jobs.save(conn, "greenhouse:acme", [board_job()], ROLES, LATER)
+    assert links(conn) == [LISTING, BOARD_LINK]  # two jobs: joins and a feed's take-over still need a free job
+
+
 def test_a_feed_job_naming_another_posting_never_pairs_with_the_boards_posting_by_name(conn):
     named = "https://acme.example/careers/ml?gh_jid=124"
     jobs.save(conn, FEED, [feed_job(source_job_id=named, url=named, locations=[])], ROLES, NOW)
@@ -809,3 +892,150 @@ def test_two_entries_of_one_list_carrying_one_board_id_never_both_join_the_board
     jobs.save(conn, SIMPLIFY, [page_job(), other], ROLES, LATER)
     held = "SELECT job_id FROM job_sources WHERE source = ? ORDER BY source_job_id"
     assert [row[0] for row in conn.execute(held, (SIMPLIFY,))] == [1, 2]
+
+
+# A board's own posting that joins a list's job by name and places gives the job its link; each entry keeps the link
+# and title it gave ("also listed at")
+
+CAREERS = "https://careers.acme.example/jobs/ml-engineer"
+LIST_TITLE = "MACHINE LEARNING ENGINEER"  # the board's title in other capitals: the same name
+OTHER_LIST = "simplify:New-Grad-Positions"
+
+
+def list_job(**changes):
+    """A list's entry for job(): the same company, title and places, linked to the company's own site."""
+    return simplify_job(**{"url": CAREERS, "title": LIST_TITLE} | changes)
+
+
+def entry_links(conn):
+    return conn.execute("SELECT source, url, title FROM job_sources ORDER BY source, source_job_id").fetchall()
+
+
+@pytest.mark.parametrize("list_link", [CAREERS, "https://simplify.jobs/p/ml-engineer"])
+@pytest.mark.parametrize("board_first", [False, True])
+def test_the_boards_posting_gives_the_job_its_link_in_either_order_and_each_entry_keeps_its_own(
+    conn, board_first, list_link
+):
+    steps = [(SIMPLIFY, list_job(url=list_link)), ("greenhouse:acme", job())]
+    for source, found in steps[::-1] if board_first else steps:
+        jobs.save(conn, source, [found], ROLES, NOW)
+    assert rows(conn, "apply_url, open_manually_only") == [(BOARD_LINK, 0)]  # its form can be read and filled
+    assert entry_links(conn) == [("greenhouse:acme", BOARD_LINK, job().title), (SIMPLIFY, list_link, LIST_TITLE)]
+
+
+@pytest.mark.parametrize("kind", ["lever", "ashby"])
+def test_a_lever_or_ashby_posting_gives_its_link_too(conn, kind):
+    jobs.save(conn, SIMPLIFY, [list_job()], ROLES, NOW)
+    jobs.save(conn, f"{kind}:acme", [job(source=f"{kind}:acme", source_job_id="abc")], ROLES, LATER)
+    assert links(conn) == [jobs.BOARDS[kind].JOB_LINK.format("acme", "abc")]
+
+
+@pytest.mark.parametrize("board_first", [False, True])
+def test_reading_the_list_and_the_board_again_changes_nothing(conn, board_first):
+    steps = [(SIMPLIFY, list_job()), ("greenhouse:acme", job())]
+    steps = steps[::-1] if board_first else steps
+    for source, found in steps:
+        jobs.save(conn, source, [found], ROLES, NOW)
+    before = rows(conn, "*"), entry_links(conn)
+    again = [jobs.save(conn, source, [found], ROLES, NOW) for source, found in steps]
+    assert (rows(conn, "*"), entry_links(conn)) == before
+    assert [(counts.new, counts.updated) for counts in again] == [(0, 0), (0, 0)]
+
+
+@pytest.mark.parametrize(
+    ("sql", "values"),
+    [
+        card("applied"),
+        card("ready"),
+        (FINISHED_RESUME, ()),
+        (RECORD, ()),
+        ("UPDATE jobs SET added_by_you = 1", ()),
+        ("UPDATE jobs SET not_interested = 1", ()),
+    ],
+    ids=["applied", "moved back to ready", "finished resume", "submitted", "added by you", "not interested"],
+)
+def test_a_job_on_the_tracker_in_ready_sent_yours_or_turned_down_keeps_the_lists_link(conn, sql, values):
+    jobs.save(conn, SIMPLIFY, [list_job()], ROLES, NOW)
+    with conn:
+        conn.execute(sql, values)
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, LATER)
+    assert links(conn) == [CAREERS] and len(entry_links(conn)) == 2  # joined as before, its link untouched
+
+
+def test_a_board_link_another_job_holds_is_never_taken(conn):
+    jobs.save(conn, SIMPLIFY, [list_job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET not_interested = 1")
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, NOW)  # joins, but a turned-down job keeps its link
+    jobs.save(conn, OTHER_LIST, [simplify_job(source=OTHER_LIST, locations=["New York, NY"])], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET not_interested = 0")
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, LATER)  # another job now holds the board's link
+    assert links(conn) == [CAREERS, BOARD_LINK]
+
+
+def test_a_list_entry_linking_to_the_board_is_not_the_boards_own_posting(conn):
+    jobs.save(conn, SIMPLIFY, [list_job()], ROLES, NOW)
+    jobs.save(conn, OTHER_LIST, [simplify_job(source=OTHER_LIST)], ROLES, NOW)  # its link is the board's
+    assert links(conn) == [CAREERS] and len(entry_links(conn)) == 2
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, LATER)  # the board's own posting
+    assert links(conn) == [BOARD_LINK]
+
+
+def test_a_board_posting_renamed_since_it_joined_leaves_the_lists_link_alone(conn):
+    jobs.save(conn, SIMPLIFY, [list_job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET not_interested = 1")
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, NOW)  # joined by name and places while turned down
+    with conn:
+        conn.execute("UPDATE jobs SET not_interested = 0")
+    jobs.save(conn, "greenhouse:acme", [job(title="Senior Machine Learning Engineer")], ROLES, LATER)
+    assert links(conn) == [CAREERS]  # joined by its id now, not by name and places
+
+
+def test_a_list_link_to_another_board_posting_is_never_replaced(conn):
+    lever = "https://jobs.lever.co/acme/abc"  # where that list's form is read and filled
+    jobs.save(conn, SIMPLIFY, [list_job(url=lever)], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, LATER)
+    assert links(conn) == [lever] and len(entry_links(conn)) == 2
+
+
+def test_two_board_postings_sharing_name_and_places_leave_the_lists_link_alone(conn):
+    second = "https://job-boards.greenhouse.io/acme/jobs/124"
+    jobs.save(conn, SIMPLIFY, [list_job()], ROLES, NOW)
+    for when in (NOW, LATER):  # which of the two is the list's entry can't be told, so neither takes its link
+        jobs.save(conn, "greenhouse:acme", [job(), job(source_job_id="124", url=second)], ROLES, when)
+    assert links(conn) == [CAREERS, second]
+
+
+def test_an_old_list_entry_with_no_link_yet_keeps_the_jobs_link_until_the_list_is_read_again(conn):
+    jobs.save(conn, SIMPLIFY, [list_job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE job_sources SET url = NULL, title = NULL")  # as saved before version 29
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, NOW)
+    assert links(conn) == [CAREERS]  # the old link would be lost
+    jobs.save(conn, SIMPLIFY, [list_job()], ROLES, LATER)
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, LATER)
+    assert links(conn) == [BOARD_LINK] and entry_links(conn)[1] == (SIMPLIFY, CAREERS, LIST_TITLE)
+
+
+def test_an_interrupted_save_keeps_the_lists_link_and_the_next_run_gives_the_boards(conn, monkeypatch):
+    jobs.save(conn, SIMPLIFY, [list_job()], ROLES, NOW)
+
+    def disk_full(*args):
+        raise sqlcipher3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(jobs, "_refresh_status", disk_full)
+        with pytest.raises(sqlcipher3.OperationalError):
+            jobs.save(conn, "greenhouse:acme", [job()], ROLES, LATER)
+    assert links(conn) == [CAREERS] and entry_links(conn) == [(SIMPLIFY, CAREERS, LIST_TITLE)]
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, LATER)
+    assert links(conn) == [BOARD_LINK]
+
+
+def test_a_job_only_on_a_feed_still_takes_the_boards_link_and_key_as_before(conn):
+    jobs.save(conn, FEED, [feed_job(title=LIST_TITLE)], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, LATER)
+    assert rows(conn, "apply_url, match_key, open_manually_only") == [(BOARD_LINK, jobs.match_key(job()), 0)]
+    assert entry_links(conn) == [(FEED, LISTING, LIST_TITLE), ("greenhouse:acme", BOARD_LINK, job().title)]

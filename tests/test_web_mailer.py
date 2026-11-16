@@ -29,11 +29,17 @@ def settings(tmp_path, data_dir, monkeypatch):
     return write
 
 
+SIGNED_IN = "2026-11-01T09:00:00+00:00"
+
+
 @pytest.fixture
-def connected():
+def connected(conn):
+    """What a finished Connect leaves: the sign-in in the keychain and its time in the database."""
     for name, value in ((client.CLIENT_ID, "id.apps.googleusercontent.com"), (client.CLIENT_SECRET, "made-up"),
                         (client.REFRESH, "made-up-lasting")):  # fmt: skip
         set_secret(name, value)
+    with conn:
+        conn.execute("INSERT INTO gmail_sync (id, connected_on) VALUES (1, ?)", (SIGNED_IN,))
 
 
 @pytest.fixture
@@ -86,7 +92,7 @@ def test_a_chosen_period_is_read_without_moving_the_sync_position(conn, data_dir
     found._pass((date(2026, 10, 1), date(2026, 10, 31)))
     assert found.period_notice == "Read 0 new e-mails from 2026-10-01 to 2026-10-31: 0 cards moved, 0 to check."
     assert found.notice is None and found.tried is None and fake.calls("/profile") == 0
-    assert one(conn, "SELECT count(*) FROM gmail_sync")[0] == 0
+    assert one(conn, "SELECT history_id, last_sync_on, last_result FROM gmail_sync") == (None, None, None)
 
 
 def test_a_period_and_a_sync_asked_together_both_run_the_period_first(data_dir, monkeypatch):
@@ -120,6 +126,32 @@ def test_without_a_sign_in_nothing_is_read(data_dir, settings):
     found = Mailer(data_dir)
     found._pass()
     assert found.notice == mailer_module.NOT_CONNECTED
+
+
+@pytest.mark.parametrize("to", [None, "2026-11-04T09:00:00+00:00"])  # Disconnect, or a connect to another account
+@pytest.mark.parametrize("period", [None, (date(2026, 10, 1), date(2026, 10, 31))])
+def test_a_disconnect_while_the_sign_in_is_read_stops_the_pass_before_gmail_is_asked(
+    conn, data_dir, settings, connected, monkeypatch, to, period
+):
+    def read(name):  # the sign-in as it was, handed over just as Disconnect (or a new connect) is saved
+        if name == client.REFRESH:
+            with conn:
+                conn.execute("UPDATE gmail_sync SET connected_on = ?, history_id = NULL WHERE id = 1", (to,))
+        return "made-up"
+
+    monkeypatch.setattr(mailer_module, "get_secret", read)
+    found = Mailer(data_dir, httpx.MockTransport(fake := FakeGoogle({"/messages": [{}]})))
+    found._pass(period)
+    assert (found.period_notice if period else found.notice) == sync.DISCONNECTED
+    assert fake.requests == [] and one(conn, "SELECT history_id, last_sync_on FROM gmail_sync") == (None, None)
+
+
+def test_a_sign_in_left_in_the_keychain_after_disconnect_reads_nothing(conn, data_dir, settings, connected):
+    with conn:
+        conn.execute("UPDATE gmail_sync SET connected_on = NULL WHERE id = 1")  # Disconnect, its keychain part undone
+    found = Mailer(data_dir, httpx.MockTransport(fake := FakeGoogle({"/messages": [{}]})))
+    found._pass()
+    assert found.notice == mailer_module.NOT_CONNECTED and fake.requests == []
 
 
 def test_an_unexpected_error_logs_its_type_only(data_dir, settings, connected, monkeypatch, caplog):

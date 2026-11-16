@@ -291,7 +291,7 @@ def test_a_closed_site_link_that_joined_another_saved_job_asks_for_nothing(page,
     with conn:
         add_job(conn, "ML Engineer", company="Initech", match_key="initech|mlengineer|", locations="[]",
                 description="From its board.")  # fmt: skip
-    assert HINT not in page(**form(link="https://www.linkedin.com/jobs/view/1")).text
+    assert HINT not in page(**form(link="https://www.linkedin.com/jobs/view/1", seen="1")).text  # past the list
 
 
 def test_a_busy_database_keeps_the_form_and_the_text(page, conn):
@@ -309,7 +309,7 @@ def test_no_hint_when_text_is_given_or_saved_or_on_another_site(page):
     closed = "https://www.linkedin.com/jobs/view/1"
     assert HINT not in page(**form(link=closed, job_text="Text.")).text
     assert HINT not in page(**form(link=closed)).text  # the job has its text now
-    assert HINT not in page(**form(link="https://initech.example/1")).text
+    assert HINT not in page(**form(link="https://initech.example/1", seen="1")).text  # past the look-alike list
 
 
 def test_a_saved_closed_site_job_with_no_text_still_asks(page):

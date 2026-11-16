@@ -6,7 +6,7 @@ from contextlib import closing
 
 import httpx
 import pytest
-from helpers import ACME_JOB, FakeWeb, add_job, board_job, csrf, lever_job, log_in, one, post
+from helpers import ACME_JOB, CHANGED, FakeWeb, add_job, board_job, csrf, lever_job, log_in, one, post, version
 
 from app import collect, jobs
 from app.config import Config, RoleSettings
@@ -292,4 +292,190 @@ def test_a_double_click_on_add_job_finds_already_saved(data_dir, pages):
         click.start()
     for click in clicks:
         click.join(10)
-    assert sorted(results) == ["Added: Acme, ML Intern", "Already saved: Acme, ML Intern"]
+    assert sorted(results) == ["Added: Acme, ML Intern", "Already saved: Acme, ML Intern. It is open"]
+
+
+INDEED = "https://www.indeed.com/viewjob?jk=1"
+SHOWN = r'<li><a href="/jobs/([0-9]+)">'  # one look-alike in the list
+SEEN = r'<input type="hidden" name="seen" value="([0-9a-f]{64})">'  # the list's mark of what you saw
+
+
+def saved(conn, title, company="Initech", places='["Austin, TX"]', **values):
+    """A made-up saved job, keyed as saving keys it: its squashed company, title and places."""
+    key = "|".join(map(jobs._squash, (company, title, places)))
+    with conn:
+        return add_job(conn, title, company=company, match_key=key, locations=places, **values)
+
+
+def everything(conn):
+    tables = ("jobs", "job_sources", "tracker", "tracker_moves")
+    return [conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall() for table in tables]  # noqa: S608
+
+
+def test_add_job_first_shows_the_saved_jobs_that_look_like_it_and_adds_nothing(client, conn):
+    same, longer = saved(conn, "ML Engineer"), saved(conn, "Senior ML Engineer, Platform")
+    saved(conn, "Accountant")
+    saved(conn, "ML Engineer", company="Globex")  # another company with the same title
+    before = everything(conn)
+    text = post(client, "/add/job", link=INDEED, company=" INITECH ", title="ml engineer").text
+    assert re.findall(SHOWN, text) == [str(same), str(longer)]  # the same title first
+    assert "Initech, ML Engineer</a> · Austin, TX · open</li>" in text and "Added: " not in text
+    assert everything(conn) == before
+
+
+@pytest.mark.parametrize(
+    ("link", "found"),
+    [
+        ("https://careers.acme.example/ml?gh_jid=4001", "listed"),
+        ("https://job-boards.greenhouse.io/acme/jobs/4002", "linked"),
+    ],
+)
+def test_the_same_greenhouse_posting_under_another_link_is_found_by_its_id(client, conn, link, found):
+    jobs_by = {
+        "listed": saved(conn, "Robotics Intern", company="Acme"),  # greenhouse:acme lists it as 4001, below
+        "linked": saved(conn, "Data Intern", company="Hooli", apply_url="https://careers.hooli.example/a?gh_jid=4002"),
+    }
+    saved(conn, "Data Intern", company="Hooli", apply_url="https://careers.hooli.example/b?gh_jid=40021")
+    with conn:
+        conn.execute("UPDATE job_sources SET source_job_id = '4001' WHERE job_id = ?", (jobs_by["listed"],))
+    assert re.findall(SHOWN, post(client, "/add/job", link=link).text) == [str(jobs_by[found])]  # no board was read
+
+
+def test_at_most_ten_are_shown_the_same_title_first_then_the_newest(conn):
+    similar = [saved(conn, f"ML Engineer {number}") for number in range(11)]
+    same = saved(conn, "ML Engineer", company="initech")
+    alikes, more = actions.look_alikes(conn, INDEED, "Initech", "ML Engineer")
+    assert [job["id"] for job in alikes] == [same, *reversed(similar[-9:])]
+    assert more == 2
+
+
+@pytest.mark.parametrize(
+    ("company", "title"),
+    [("Globex", "ML Engineer"), ("Initech", "ML Researcher"), ("Initech", ""), ("", "ML Engineer")],
+)
+def test_another_company_or_an_unlike_title_is_not_shown(conn, company, title):
+    saved(conn, "ML Engineer")
+    assert actions.look_alikes(conn, INDEED, company, title) == ([], 0)
+
+
+@pytest.mark.parametrize(
+    ("finished", "stage", "hidden", "status", "said"),
+    [
+        (False, None, 0, ("open", None), "open"),
+        (False, None, 1, ("open", None), "marked Not interested"),
+        (False, None, 0, ("closed", None), "closed"),
+        (
+            False,
+            None,
+            0,
+            ("no longer available", "removed from its board"),
+            "no longer available (removed from its board)",
+        ),
+        (True, None, 0, ("open", None), "in Ready"),
+        (True, None, 1, ("open", None), "marked Not interested"),  # not on the board, as the board hides it in Ready
+        (True, "applied", 1, ("open", None), "on the Tracker in Applied, marked Not interested"),
+        (False, "offer", 0, ("closed", None), "on the Tracker in Offer, closed"),
+    ],
+)
+def test_each_status_is_said_in_plain_words(conn, finished, stage, hidden, status, said):
+    job_id = saved(conn, "ML Engineer", not_interested=hidden, status=status[0], status_reason=status[1])
+    with conn:
+        if finished:
+            version(conn, job_id)
+        if stage:
+            conn.execute(CHANGED, (job_id, stage, None, "2026-11-01", "2026-11-02T10:00:00+00:00"))
+    assert actions.shown_as(conn, job_id)["status"] == said
+
+
+ON_THE_TRACKER = (
+    "INSERT INTO tracker (job_id, stage, applied_on, changed_on) SELECT id, 'applied', '2026-11-01', 'x' FROM jobs"
+)
+
+
+@pytest.mark.parametrize(
+    ("link", "change", "said"),
+    [
+        ("https://initech.example/42", "", "It is open"),
+        ("https://initech.example/42", "UPDATE jobs SET not_interested = 1", "It is marked Not interested"),
+        ("https://initech.example/42", ON_THE_TRACKER, "It is on the Tracker in Applied"),
+        ("https://initech.example/42", "UPDATE jobs SET status = 'closed'", "It is closed"),
+        ("https://www.linkedin.com/jobs/view/1", "", f"It is open. {actions.NEEDS_TEXT}"),  # the status, then the hint
+    ],
+)
+def test_already_saved_says_where_the_job_is_now(data_dir, conn, link, change, said):
+    with closing(Fetcher(httpx.MockTransport(FakeWeb({})))) as fetcher:
+        assert actions.add_job(data_dir, fetcher, link, "Initech", "ML Engineer")[0].startswith("Added: ")
+        with conn:
+            conn.execute(change or "SELECT 1")
+        message = actions.add_job(data_dir, fetcher, link, "Initech", "ML Engineer")[0]
+    assert message == f"Already saved: Initech, ML Engineer. {said}"
+
+
+def test_a_link_already_saved_skips_the_list_and_says_already_saved(client, conn):
+    saved(conn, "ML Engineer", apply_url="https://initech.example/42")
+    saved(conn, "ML Engineer")  # not shown: the link says which job it is
+    text = post(client, "/add/job", link="https://initech.example/42", company="Initech", title="ML Engineer").text
+    assert "Already saved: Initech, ML Engineer. It is open" in text and not re.findall(SHOWN, text)
+
+
+def test_a_link_one_of_a_jobs_listings_gave_is_already_saved_and_shows_no_look_alikes(data_dir, conn):
+    kept = "https://initech.example/careers/ml"  # a list's link, kept on its entry when the job took the board's
+    job_id = saved(conn, "ML Engineer", sources=("simplify:Summer2027-Internships",))
+    with conn:
+        conn.execute("UPDATE job_sources SET url = ?", (kept,))
+    assert actions.look_alikes(conn, kept, "Initech", "ML Engineer") == ([], 0)
+    with closing(Fetcher(httpx.MockTransport(FakeWeb({})))) as fetcher:
+        said = actions.add_job(data_dir, fetcher, kept, "Initech", "ML Engineer")
+    assert said == ("Already saved: Initech, ML Engineer. It is open", job_id)
+    assert one(conn, "SELECT count(*) FROM jobs") == (1,)
+
+
+def test_opening_a_look_alike_is_it_s_this_one_and_writes_nothing(client, conn):
+    job_id = saved(conn, "ML Engineer")
+    before = everything(conn)
+    text = post(client, "/add/job", link=INDEED, company="Initech", title="ML Engineer").text
+    assert f'<a href="/jobs/{job_id}">Initech, ML Engineer</a>' in text
+    assert client.get(f"/jobs/{job_id}").status_code == 200
+    assert everything(conn) == before
+
+
+def test_a_saved_and_a_typed_company_are_shown_as_text(client, conn):
+    saved(conn, "ML Engineer", company="<b>Initech</b>")
+    text = post(client, "/add/job", link=INDEED, company="<b>Initech</b>", title="ML Engineer").text
+    assert "&lt;b&gt;Initech&lt;/b&gt;, ML Engineer</a>" in text and 'value="&lt;b&gt;Initech&lt;/b&gt;"' in text
+    assert "<b>Initech" not in text
+
+
+def test_none_of_these_adds_it_as_new_as_add_job_always_did_and_twice_finds_it_saved(client, conn):
+    saved(conn, "ML Engineer")
+    form = {"link": INDEED, "company": "Initech", "title": "ML Engineer"}
+    shown = post(client, "/add/job", **form).text
+    seen = re.search(SEEN, shown)[1]
+    assert ">None of these: add it as new</button>" in shown
+    assert "Added: Initech, ML Engineer" in post(client, "/add/job", **form, seen=seen).text
+    again = post(client, "/add/job", **form, seen=seen).text  # pressed twice: as a double click on Add job today
+    assert "Already saved: Initech, ML Engineer. It is open" in again
+    assert one(conn, "SELECT count(*) FROM jobs") == (2,)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"link": "https://www.indeed.com/viewjob?jk=2"}, {"company": "INITECH"}, {"title": "Senior ML Engineer"},
+     {"seen": "1"}],  # the mark the list carried before
+)  # fmt: skip
+def test_none_of_these_after_an_edit_shows_the_look_alikes_again_and_adds_nothing(client, conn, changed):
+    saved(conn, "ML Engineer")
+    form = {"link": INDEED, "company": "Initech", "title": "ML Engineer"}
+    form["seen"] = re.search(SEEN, post(client, "/add/job", **form).text)[1]
+    before = everything(conn)
+    text = post(client, "/add/job", **form | changed).text
+    assert re.search(SHOWN, text) and ">None of these: add it as new</button>" in text
+    assert everything(conn) == before
+
+
+def test_none_of_these_beside_a_same_name_job_with_no_places_still_joins_it_as_add_job_does_today(client, conn):
+    saved(conn, "ML Engineer", places="[]")
+    form = {"link": INDEED, "company": "Initech", "title": "ML Engineer"}
+    text = post(client, "/add/job", **form, seen=re.search(SEEN, post(client, "/add/job", **form).text)[1]).text
+    assert "Already saved: Initech, ML Engineer. It is open" in text
+    assert one(conn, "SELECT count(*) FROM jobs") == (1,)

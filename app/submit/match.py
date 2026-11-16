@@ -57,6 +57,7 @@ from app.submit.wordings import (
 TICKED = "yes"  # a consent box to tick
 IN_WINDOW, LEFT_EMPTY = "[in the window]", "[left empty]"  # your choice for one job's question, kept as its answer
 MINE, WRITER = "your answer for this job", "Writer draft"  # where a job's own answer came from
+REMEMBERED = "remembered consent"  # where a consent from your Questionnaire came from
 UPLOAD_WORDS = {"resume": re.compile(r"\b(?:resume|cv)\b"), "cover_letter": re.compile(r"\bcover letter\b")}
 NOT_THIS_ONE = re.compile(  # a label that says no, or names another document, is never read as yours
     r"\b(?:not|never|dont|don t)\b|\b(?:transcript|portfolio|sample|reference|certificate|additional|other)s?\b"
@@ -433,7 +434,7 @@ class _Matcher:
         if choice == "decline" and not field.required:
             return Line(field, "empty", note=name)
         if choice == "accept":
-            return Line(field, "fill", self._tick(field), "remembered consent", note=name)
+            return Line(field, "fill", self._tick(field), REMEMBERED, note=name)
         note = f"{name}: you decline this, but the form requires it" if choice == "decline" else name
         return Line(field, "decide", decision="consent", note=note)
 

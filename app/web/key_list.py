@@ -6,6 +6,7 @@ only a name made here is ever removed: never the database's, Anthropic's, OpenAI
 
 import hashlib
 from collections.abc import Callable
+from contextlib import suppress
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -13,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from app import llm
-from app.config import PLACE, AIRole, AISettings, Config, ConfigError, load_config
+from app.config import MOST_PLACES, PLACE, AIRole, AISettings, Config, ConfigError, load_config
 from app.council import reviewers
 from app.keychain import KeychainError, delete_secret, get_secret
 from app.web import actions
@@ -66,13 +67,27 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
 
 def remember(kind: str, *places: str) -> None:
     """Adds places to the settings file's list (kind: the page that saved their key, writer or scoring), writing it
-    only when one is new. Never fails a key save: a place not written now is added at a start while still in use."""
+    only when one is new. Places whose key is gone leave it then; if it is still full, the oldest go (the newest
+    MOST_PLACES stay). Never fails a key save: a place not written now is added at a start while still in use."""
     try:
-        new = {place for place in places if PLACE.fullmatch(place)} - {*getattr(load_config().saved_keys, kind)}
+        known = getattr(load_config().saved_keys, kind)
+        new = {place for place in places if PLACE.fullmatch(place)} - {*known}
     except (ConfigError, OSError, ValueError):  # ValueError: a settings file that isn't text
         return
-    if new:
-        _index(kind, lambda known: [*known, *sorted(new)])
+    if not new:
+        return
+    try:
+        gone = {place for place in known if get_secret(KINDS[kind](place)) is None}
+    except KeychainError:  # which still hold a key can't be told: they all stay
+        gone = set()
+    _index(kind, lambda old: [*(place for place in old if place not in gone), *sorted(new)][-MOST_PLACES:])
+
+
+def forget(kind: str, place: str) -> None:
+    """Takes a place off the settings file's list once its key was removed, writing it only when the place was there."""
+    with suppress(ConfigError, OSError, ValueError):
+        if place in getattr(load_config().saved_keys, kind):
+            _index(kind, lambda known: [found for found in known if found != place])
 
 
 def remember_in_use() -> None:

@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from app import llm
-from app.config import DEFAULT_ADDRESSES, AISettings, ConfigError, load_config
+from app.config import DEFAULT_ADDRESSES, OPENAI_HOST, AISettings, ConfigError, load_config
 from app.keychain import KeychainError, delete_secret, get_secret, set_secret
 from app.llm import prices
 from app.llm import scoring_key_name as key_name
@@ -96,10 +96,10 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
         name = key_name(scorer.address)
         try:
             delete_secret(name) if remove else set_secret(name, form["key"])
-        except KeychainError as error:
-            return await _view(request, page, problem=str(error))
-        if not remove:  # its place goes on Settings → Saved keys
-            key_list.remember("scoring", place)
+        except KeychainError as error:  # your own address's key is named by its host, never by its coded name
+            problem = str(error).replace(f"'{name}'", f"the key for {_host(scorer.address)}")
+            return await _view(request, page, problem=problem)
+        (key_list.forget if remove else key_list.remember)("scoring", place)  # Saved keys lists it while it is saved
         return RedirectResponse(f"{PAGE}?saved={'removed' if remove else 'key'}", 303)
 
 
@@ -140,6 +140,8 @@ def _own(form: dict[str, str]) -> tuple[dict, str | None]:
     role = {"service": "openai-compatible", "model": model, "address": address, "thinking": "off"}
     role |= {"key_name": key_name(address)} if form.get("needs_key") else {}
     role |= {name: number(form[name]) for name in ("price_input", "price_output") if form.get(name, "").strip()}
+    if _host(address) == OPENAI_HOST:  # OpenAI's model, with OpenAI's key: never your own address
+        return role, "Not saved: this is OpenAI's own address. For OpenAI, choose a model under OpenAI below."
     if ACCOUNT_ID in address:
         return role, f"Not saved: put your own Cloudflare account id where the address says {ACCOUNT_ID}."
     if model.lower().startswith(CHOOSES_FOR_YOU):  # the scoring gate refuses it too
@@ -171,6 +173,8 @@ def _forget_old_key(old: str, new: str, response: Response) -> Response:
             outcome = "&old_key=removed"
     except KeychainError:  # the page says so, never the key's name
         outcome = "&old_key=failed"
+    else:  # no key there now: its place leaves Settings → Saved keys
+        key_list.forget("scoring", llm.where(old))
     return RedirectResponse(f"{PAGE}?saved=own{outcome}", 303)
 
 

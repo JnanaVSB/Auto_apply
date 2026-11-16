@@ -70,7 +70,9 @@ scoring:
 
 # The AI model for each role. Phase 3b uses only the evaluator, which scores jobs on this computer through Ollama:
 # nothing leaves the laptop. service: ollama, openai-compatible or anthropic; a cloud service also needs key_name, the
-# name its key is saved under in your keychain (never the key itself). thinking: "off", "low", "medium", "high" or
+# name its key is saved under in your keychain (never the key itself): the Settings pages write it for you (anthropic
+# and openai for those two, a name made from the address for your own address), and any other name is refused.
+# thinking: "off", "low", "medium", "high" or
 # "xhigh" (Anthropic and OpenAI only; keep the quotes). The Writer and the council's five reviewers (truth, hiring,
 # editor, ats, domain) are chosen on the Settings page. context: Ollama's working size in word-pieces; the whole resume and job ad must fit in it.
 ai:

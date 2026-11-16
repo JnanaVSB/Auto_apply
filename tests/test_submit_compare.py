@@ -347,6 +347,115 @@ def test_a_greenhouse_or_ashby_key_still_passes_on_the_key_alone(key, board):
     assert keys(passed) == [key] and changes == []
 
 
+# Your answers and ticks answer the question as it was worded: the page must still word it so
+
+ASKED = "Are you able to work in the US?"
+BOARDS = [greenhouse.DRAWN, lever.DRAWN, ashby.DRAWN]
+
+
+def given_by(source, form, values):
+    return tuple(replace(line, source=source) for line in lines_of(form, values))
+
+
+@pytest.mark.parametrize(
+    ("saved", "shown"),
+    [(ASKED, ASKED), (ASKED, ASKED.upper()), (ASKED, ASKED.replace(" ", "   ")),
+     ("Do you own a caf\u00e9?", "Do you own a cafe\u0301?"),
+     ("Don't you agree?", "Don’t you agree?"), ("Your “best” paper?", 'Your "best" paper?'),
+     (ASKED, f"{ASKED}*"), (ASKED, f"{ASKED} ✱")],
+)  # fmt: skip
+@pytest.mark.parametrize("board", BOARDS)
+def test_your_answer_goes_whatever_the_capitals_spaces_accent_or_quote_spelling_or_required_mark(saved, shown, board):
+    form = Form((Field("question_7", saved, "text", True, "company"),))
+    lines = given_by(match.MINE, form, {"question_7": "Fake"})
+    passed, changes = compared(lines, [box("question_7", shown, required=True)], board)
+    assert changes == [] and compare.pack(passed, {})[0] == [{"key": "question_7", "kind": "text", "value": "Fake"}]
+
+
+@pytest.mark.parametrize(
+    ("saved", "shown"),
+    [(ASKED, ASKED.replace("US", "UK")), (ASKED, ASKED.replace("you", "you not")), (ASKED, ASKED.rstrip("?")),
+     ("Are you 18?", "Are you < 18?"), ("Are you 18?", "Are you 21?"),
+     ("Are you not able to relocate?", "Are you notable to relocate?"),
+     ("Do you own a caf\u00e9?", "Do you own a cafe?"),
+     (ASKED, f"{ASKED} (required)"), (ASKED, "")],
+)  # fmt: skip
+@pytest.mark.parametrize("board", BOARDS)
+def test_your_answer_to_a_question_with_any_other_change_is_left_out_and_the_panel_says_so(saved, shown, board):
+    form = Form((Field("question_7", saved, "text", True, "company"),))
+    lines = given_by(match.MINE, form, {"question_7": "Fake"})
+    passed, changes = compared(lines, [box("question_7", shown, required=True)], board)
+    assert passed == [] and changes == [{"question": saved, "what": "question changed: answer it yourself"}]
+    assert compare.not_sent(lines, changes) == changes
+
+
+@pytest.mark.parametrize(("shown", "passes"), [("x" * 1_000, True), ("x" * 999 + "y", False), ("x" * 5_000, True)])
+def test_a_label_is_compared_up_to_the_field_s_limit(shown, passes):
+    """A Field keeps 1,000 characters of a label, saved and drawn alike."""
+    form = Form((Field("question_7", "x" * 1_000, "text", True, "company"),))
+    passed, _ = compared(given_by(match.MINE, form, {"question_7": "Fake"}), [box("question_7", shown)])
+    assert (keys(passed) == ["question_7"]) is passes
+
+
+@pytest.mark.parametrize("source", ["", match.REMEMBERED, match.MINE])
+@pytest.mark.parametrize(
+    ("shown", "ticked"),
+    [("I agree to the privacy policy", True), ("I agree to the privacy policy*", True),
+     ("I agree to the sale of my data", False), ("I agree to the privacy policy.", False), ("", False)],
+)  # fmt: skip
+def test_a_consent_is_ticked_only_under_the_same_words(source, shown, ticked):
+    form = Form((Field("consent[a]", "I agree to the privacy policy", "consent", True, "privacy"),))
+    lines = given_by(source, form, {"consent[a]": match.TICKED})
+    passed, changes = compared(lines, [box("consent[a]", shown, "consent")])
+    assert compare.pack(passed, {})[0] == ([{"key": "consent[a]", "kind": "consent", "value": "yes"}] if ticked else [])
+    assert changes == ([] if ticked else [{"question": "I agree to the privacy policy", "what": compare.REWORDED}])
+
+
+AGREE = "I agree to the privacy policy"
+
+
+@pytest.mark.parametrize(("shown", "chosen"), [(AGREE, True), ("I agree to sell my data", False)])
+def test_a_remembered_consent_given_by_a_choice_is_chosen_only_under_the_same_words(shown, chosen):
+    lines = given_by(match.REMEMBERED, Form((yes_no("question_9", AGREE),)), {"question_9": ("Yes",)})
+    passed, changes = compared(lines, [box("question_9", shown, "single", True, choices=offered("Yes", "No"))])
+    assert compare.pack(passed, {})[0] == ([{"key": "question_9", "kind": "single", "value": "Yes"}] if chosen else [])
+    assert changes == ([] if chosen else [{"question": AGREE, "what": compare.REWORDED}])
+
+
+def test_your_file_still_passes_on_its_key_and_kind_alone():
+    form = Form((Field("resume", "Resume/CV", "file", True, "standard"),))
+    passed, changes = compared(given_by(match.MINE, form, {"resume": RESUME_PDF}), [box("resume", "Upload", "file")])
+    assert keys(passed) == ["resume"] and said(changes) == {"Resume/CV": FILE_UNCHECKED}
+
+
+@pytest.mark.parametrize("board", BOARDS)
+def test_a_questionnaire_fact_still_passes_on_its_key_alone(board):
+    form = Form((Field("phone", "Phone", "text", True, "standard"),))
+    lines = given_by("Questionnaire: Contact", form, {"phone": "Fake"})
+    passed, changes = compared(lines, [box("phone", "Your mobile number")], board)
+    assert keys(passed) == ["phone"] and changes == []
+
+
+@pytest.mark.parametrize(
+    ("saved", "shown"), [(WORK, WORK.rstrip("?")), ("Own a caf\u00e9?", "Own a cafe\u0301?"), (WORK, SPONSOR)]
+)
+def test_your_answer_on_a_lever_place_key_needs_both_checks_of_the_words_and_is_said_once(saved, shown):
+    """A "?" passes the place's check and fails yours, an accent spelled another way the other way round, and another
+    question fails both."""
+    key = "cards[c-1][field0]"
+    drawn = box(key, shown, "single", True, choices=offered("Yes", "No"))
+    passed, changes = compared(given_by(match.MINE, Form((yes_no(key, saved),)), {key: ("Yes",)}), [drawn])
+    assert passed == [] and changes == [{"question": saved, "what": compare.REWORDED}]
+
+
+def test_a_reworded_question_only_takes_its_own_answer_out_of_the_pack():
+    lines = given_by(match.MINE, FOUR, FOUR_VALUES)
+    same, _ = compared(lines, list(FOUR_DRAWN.values()))
+    passed, changes = compared(lines, list((FOUR_DRAWN | {"why": box("why", "Why not Acme?", "long_text")}).values()))
+    assert compare.pack(passed, {}) == ([item for item in compare.pack(same, {})[0] if item["key"] != "why"], [])
+    assert changes == [{"question": "Why Acme?", "what": compare.REWORDED}]
+
+
 def test_choices_are_counted_so_one_gone_is_a_change():
     form = Form((Field("level", "Level", "single", True, "company", choices=(Choice("A", "1"), Choice("a", "2"))),))
     drawn_once = [box("level", "Level", "single", True, choices=offered("A"))]

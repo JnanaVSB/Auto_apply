@@ -290,6 +290,92 @@ def test_a_reworded_question_is_asked_again_and_your_old_answer_stays(client, co
     assert one(conn, KEPT_ROW, job, TEAM.key) == ("Search", "you")
 
 
+AGE_FIELD = "question_120"
+AGE = question("Are you 18?", AGE_FIELD, "input_text", required=True)
+UNDER = AGE | {"label": "Are you < 18?"}  # a symbol the stored wording drops
+AGE_ROW = "SELECT answer, wording FROM form_answers WHERE field = 'question_120'"
+
+
+def asked(*numbers):
+    return [question(f"Question {number}?", f"question_{number}", "input_text") for number in numbers]
+
+
+def age_kept(client, conn, data_dir, web, questions):
+    """A job whose form was read from the site with `questions`, AGE among them, and your answer to AGE kept."""
+    web.pages[GREENHOUSE_FORM] = {"questions": questions}
+    job = made_up_job(conn, data_dir)
+    read(client, job)
+    preview.keep(conn, job, status(conn, data_dir, job, AGE_FIELD).field, "Yes")
+    return job
+
+
+def test_read_again_with_only_a_symbol_changed_asks_your_answer_again_and_keeps_it(
+    client, conn, data_dir, web, no_waiting
+):
+    job = age_kept(client, conn, data_dir, web, [*asked(1), AGE])
+    web.pages[GREENHOUSE_FORM] = {"questions": [*asked(1), UNDER]}
+    for _ in range(2):  # reading the same form again changes nothing more
+        read(client, job)
+        found = status(conn, data_dir, job, AGE_FIELD)
+        assert found.source != match.MINE and found.note.startswith(match.CHANGED)
+        assert one(conn, AGE_ROW) == ("Yes", "")
+
+
+@pytest.mark.parametrize("label", ["Are you 18?", "ARE you  18?"])
+def test_read_again_with_the_same_words_keeps_your_answer(client, conn, data_dir, web, no_waiting, label):
+    job = age_kept(client, conn, data_dir, web, [*asked(1), AGE])
+    web.pages[GREENHOUSE_FORM] = {"questions": [*asked(1), AGE | {"label": label}]}
+    read(client, job)
+    assert status(conn, data_dir, job, AGE_FIELD).source == match.MINE
+
+
+@pytest.mark.parametrize(("now", "checked"), [([*asked(1), UNDER], True), ([UNDER], False)])
+def test_read_again_checks_your_answers_only_while_half_the_old_questions_are_still_there(
+    client, conn, data_dir, web, no_waiting, now, checked
+):
+    """The browser read's rule: a read that lost more than half of them blanks nothing, but the form is still saved."""
+    job = age_kept(client, conn, data_dir, web, [*asked(1, 2, 3), AGE])
+    kept = one(conn, AGE_ROW)
+    web.pages[GREENHOUSE_FORM] = {"questions": now}
+    read(client, job)
+    assert one(conn, AGE_ROW) == (("Yes", "") if checked else kept)
+    assert submit.load(conn, job)[0].fields[-1].label == "Are you < 18?"
+
+
+def test_a_first_read_writes_no_answer(client, conn, data_dir, web, no_waiting):
+    job = made_up_job(conn, data_dir)
+    preview.keep(conn, job, submit.Field(AGE_FIELD, "Are you 18?", "text", True, "company"), "Yes")
+    kept = one(conn, AGE_ROW)
+    web.pages[GREENHOUSE_FORM] = {"questions": [UNDER]}
+    read(client, job)
+    assert one(conn, AGE_ROW) == kept and kept[1]
+
+
+def test_a_read_whose_save_fails_leaves_your_answer_as_it_was(client, conn, data_dir, web, no_waiting, monkeypatch):
+    job = age_kept(client, conn, data_dir, web, [*asked(1), AGE])
+    kept = one(conn, AGE_ROW)
+    web.pages[GREENHOUSE_FORM] = {"questions": [*asked(1), UNDER]}
+    monkeypatch.setattr(submit, "SAVE", "INSERT INTO no_such_table VALUES (1)")  # fails inside save's transaction
+    assert read(client, job).status_code == 500
+    monkeypatch.undo()
+    web.pages[GREENHOUSE_FORM] = {"questions": [*asked(1), AGE]}
+    read(client, job)  # the dashboard's next commit, of a form that changes nothing
+    assert one(conn, AGE_ROW) == kept and status(conn, data_dir, job, AGE_FIELD).source == match.MINE
+
+
+def test_a_busy_read_again_leaves_the_dashboard_seeing_later_saves(client, conn, data_dir, web, no_waiting):
+    job = age_kept(client, conn, data_dir, web, [*asked(1), AGE])
+    kept = one(conn, AGE_ROW)
+    web.pages[GREENHOUSE_FORM] = {"questions": [*asked(1), UNDER]}
+    conn.execute("BEGIN IMMEDIATE")  # another program is writing
+    response = read(client, job)
+    conn.rollback()
+    assert response.status_code == 503 and one(conn, AGE_ROW) == kept
+    later = submit.Field("question_9", "Saved after the busy press?", "text", False, "company")
+    submit.save(conn, job, submit.Form((later,)), "api")
+    assert "Saved after the busy press?" in client.get(f"/jobs/{job}/form").text
+
+
 def test_choices_are_kept_as_their_labels_and_filled_by_the_rules(client, conn, data_dir, job):
     text = press(client, job, "answer", field=TEAM.key, answer="7").text
     assert one(conn, KEPT_ROW, job, TEAM.key)[0] == "Robotics <script>x</script>"

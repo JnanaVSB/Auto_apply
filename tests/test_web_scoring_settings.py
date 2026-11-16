@@ -162,6 +162,24 @@ def test_keychain_trouble_is_named_never_the_key(client, fake_keychain, monkeypa
     assert text.count("the keychain can't be read") == 3 and FAKE_KEY not in text  # yours, OpenAI's, Anthropic's
 
 
+def test_a_keychain_failing_on_a_key_save_names_the_host_never_the_coded_name(client, fake_keychain, monkeypatch):
+    post(client, PAGE + "/own", **OWN, needs_key="on", confirm="on")
+    for method, words in (("set_password", "save the key for scoring.example.net in"),
+                          ("delete_password", "remove the key for scoring.example.net from")):  # fmt: skip
+        monkeypatch.setattr(fake_keychain, method, lambda *args: (_ for _ in ()).throw(KeyringLocked("locked")))
+        text = unescape(post(client, PAGE + "/key", key=FAKE_KEY, remove="1" if "delete" in method else "",
+                             origin=HERE).text)  # fmt: skip
+        assert f"Could not {words} the OS keychain (KeyringLocked)." in text
+        assert scoring_settings.key_name(OWN["address"]) not in text and FAKE_KEY not in text
+
+
+def test_openais_address_is_never_saved_as_your_own(client, settings_file):
+    text = unescape(post(client, PAGE + "/own", address="https://api.openai.com/v1", model="gpt-6.1-sol",
+                         needs_key="on", confirm="on").text)  # fmt: skip
+    assert "Not saved: this is OpenAI's own address. For OpenAI, choose a model under OpenAI below." in text
+    assert scoring(settings_file) == (AISettings().evaluator, "")
+
+
 def test_a_key_saved_for_one_host_never_goes_to_another(client, settings_file, fake_keychain, monkeypatch):
     sent = []
 
@@ -349,6 +367,19 @@ def test_another_port_or_scheme_is_another_place_its_old_key_goes_and_nothing_is
     assert sent == []
 
 
+def test_the_place_of_a_removed_key_leaves_the_saved_keys_list(client, settings_file, keyed):
+    def places():
+        return load_config(settings_file).saved_keys.scoring
+
+    assert places() == [HERE]
+    post(client, PAGE + "/own", **MOVED, needs_key="on", confirm="on")  # its old key goes, and its place with it
+    assert places() == [] and keyed.store[(SERVICE, NEW_NAME)] == "fake-other-key"
+    post(client, PAGE + "/key", key=FAKE_KEY, origin="https://moved.example.net:443")
+    assert places() == ["https://moved.example.net:443"]
+    post(client, PAGE + "/key", remove="1", origin="https://moved.example.net:443")
+    assert places() == [] and (SERVICE, NEW_NAME) not in keyed.store
+
+
 def test_a_refused_save_keeps_the_old_key(client, keyed):
     text = post(client, PAGE + "/own", **MOVED).text  # the tick is missing
     assert "Not saved" in text and keyed.store[(SERVICE, OLD_NAME)] == FAKE_KEY
@@ -391,6 +422,7 @@ def test_a_keychain_that_fails_leaves_the_save_and_says_the_key_stayed_without_n
     assert "save the old address again, then save the new one." in text
     assert scoring(settings_file)[0].address == MOVED["address"]
     assert FAKE_KEY not in text and "scoring.example.net" not in text and OLD_NAME not in text
+    assert load_config(settings_file).saved_keys.scoring == [HERE]  # the key stayed, so its place is still listed
 
 
 def test_the_way_the_page_gives_to_remove_a_key_that_stayed_really_works(client, settings_file, keyed, monkeypatch):

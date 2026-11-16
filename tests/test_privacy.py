@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from itertools import product
+from pathlib import Path
 
 import pytest
 from test_tiles import RESUME_CLS
@@ -32,7 +33,7 @@ def shield(old_names=False):
 
 
 def test_contact_details_become_placeholders():
-    assert shield().hide(ABOUT) == (  # [my name 3] is "Example, Alex", 4 "A. Example", 9 the preferred name alone
+    assert shield().outgoing(ABOUT) == (  # [my name 3] is "Example, Alex", 4 "A. Example", 9 the preferred name alone
         "[my name] ([my email], [my phone], [my phone]) lives at [my street address]; see [github link] and "
         "[website link]. Authors: [my name 4], [my name 3]; [my name 9] wrote it."
     )
@@ -40,7 +41,7 @@ def test_contact_details_become_placeholders():
 
 def test_a_draft_from_before_its_details_were_kept_is_put_back_in_the_old_names():
     old = shield(old_names=True)
-    assert old.hide(ABOUT) == (  # exactly as before 8E: one series of numbers for every link
+    assert old.outgoing(ABOUT) == (  # exactly as before 8E: one series of numbers for every link
         "[ME] ([EMAIL], [PHONE], [PHONE]) lives at [ADDRESS]; see [LINK] and [LINK-2]. "
         "Authors: [ME-4], [ME-3]; [ME-9] wrote it."
     )
@@ -86,7 +87,7 @@ def test_every_placeholder_name_is_recognised_plain_and_numbered():
 def test_each_detail_always_gets_the_same_placeholder():
     first, again = shield(), shield()
     text = "Alex Example, alex@example.com, (555) 010-0199, https://github.com/alex-example"
-    assert first.hide(text) == again.hide(text) == "[my name], [my email], [my phone], [github link]"
+    assert first.outgoing(text) == again.outgoing(text) == "[my name], [my email], [my phone], [github link]"
 
 
 def test_a_draft_keeps_what_each_of_its_placeholders_stood_for():
@@ -99,14 +100,14 @@ def test_a_draft_keeps_what_each_of_its_placeholders_stood_for():
 def test_putting_back_restores_the_exact_text():
     text = "A. Example and Lex built it; mail alex@example.com or call +1 (555) 010-0199; https://example.org/paper"
     filter_ = shield()
-    hidden = filter_.hide(text)
+    hidden = filter_.outgoing(text)
     assert "Example" not in hidden and filter_.restore(hidden) == text
     assert filter_.restore("[website link 9] and [my name]") == "[website link 9] and Alex Example"  # unknown: stays
 
 
 def test_the_resume_header_details_are_hidden_too():
     filter_ = privacy.shield({"full_name": "Alex Example"}, [RESUME_CLS], [])
-    assert filter_.hide("alex@example.com, (555) 010-0199, https://example.com/alex") == (
+    assert filter_.outgoing("alex@example.com, (555) 010-0199, https://example.com/alex") == (
         "[my email], [my phone], [website link]"
     )
 
@@ -114,7 +115,7 @@ def test_the_resume_header_details_are_hidden_too():
 def test_the_headers_of_every_source_are_hidden():
     uploaded = RESUME_CLS.replace("alex@example.com", "lex.work@example.org").replace("(555) 010-0199", "480 555 0123")
     filter_ = privacy.shield({"full_name": "Alex Example"}, [RESUME_CLS, uploaded], [])
-    assert filter_.hide("alex@example.com or lex.work@example.org, 480-555-0123") == (
+    assert filter_.outgoing("alex@example.com or lex.work@example.org, 480-555-0123") == (
         "[my email] or [my email 2], [my phone 2]"
     )
 
@@ -130,14 +131,14 @@ def test_the_headers_of_every_source_are_hidden():
     ],
 )
 def test_short_surnames_middle_initials_and_accents_are_hidden(name, text):
-    hidden = privacy.shield({"full_name": name}, [], []).hide(text)
+    hidden = privacy.shield({"full_name": name}, [], []).outgoing(text)
     assert not {"Li", "Jose", "José", "JOSÉ", "Exámple", "Dvorak", "Soren"} & set(hidden.replace(",", " ").split())
 
 
 def test_the_name_at_the_top_of_each_source_is_hidden_too():
     jake = r"\begin{document}\begin{center}\textbf{\Huge \scshape Sam Sample-Person}\end{center}\section{Work}"
     filter_ = privacy.shield({"full_name": "Alexander Example"}, [RESUME_CLS, jake], [])
-    assert PLACEHOLDERS.fullmatch(filter_.hide("Alex Example and S. Sample-Person built it"))
+    assert PLACEHOLDERS.fullmatch(filter_.outgoing("Alex Example and S. Sample-Person built it"))
 
 
 @pytest.mark.parametrize(
@@ -145,7 +146,7 @@ def test_the_name_at_the_top_of_each_source_is_hidden_too():
 )
 def test_a_name_given_in_two_parts_at_the_top_of_a_source_is_hidden_too(header):
     filter_ = privacy.shield({"full_name": "Alexander Smith"}, [header + r"\begin{document}"], [])
-    hidden = filter_.hide("Alex Example built it")
+    hidden = filter_.outgoing("Alex Example built it")
     assert "Alex" not in hidden and "Example" not in hidden and hidden.endswith("built it")
 
 
@@ -175,36 +176,96 @@ def old_header_name(latex):
     return ""
 
 
-FIRSTS = (r"\name{Alex}", r"\name{Alex Example}", r"\author{Alex}", r"\author{Alex Example}", r"\firstname{Alex}")
-SECONDS = ("", "{Example}", r"\familyname{Example}", r"{\LARGE Sam Sample}", "{}", r"{\textbf{Example}}")
-BODIES = ("", r"{\Huge Sam Sample}", r"\begin{document}{\Large Sam Sample}")
+def plain_header_names(latex):
+    """The reading of the names at the top of a source as it was before accent codes were read: plain words only."""
+    names = [old_header_name(latex)]
+    for match in privacy.TWO_PART.finditer(privacy.header_latex(latex)):
+        first, last = match[1] or match[3], match[2] or match[4]
+        if privacy.PLAIN_GROUP.fullmatch(first) and privacy.PLAIN_GROUP.fullmatch(last):
+            words = f"{first[1:-1]} {last[1:-1]}".split()
+            if 2 <= len(words) <= 5 and all(privacy.NAME_WORD.fullmatch(word) for word in words):
+                names.append(" ".join(words))
+    return names
+
+
+FIRSTS = (r"\name{Alex}", r"\name{Alex Example}", r"\author{Alex}", r"\author{Alex Example}", r"\firstname{Alex}",
+          r"\name{Jos\'e}", r"\firstname{Jos{\'e}}", "\\name{Jose\u0301}", r"\name{Zo\"{e} Ana}")  # fmt: skip
+SECONDS = ("", "{Example}", r"\familyname{Example}", r"{\LARGE Sam Sample}", "{}", r"{\textbf{Example}}",
+           r"{Garc\'ia}", r"\lastname{Garc\'{i}a}", "{Garci\u0301a}", r"{Gar\c{c}\~na}", r"{M\"uller\\}",
+           r"{\textbf{Garc\'ia}}")  # fmt: skip
+BODIES = ("", r"{\Huge Sam Sample}", r"\begin{document}{\Large Sam Sample}",
+          r"\firstname{Zo\"e}\lastname{M\"uller} \name{Sam}{Sample}")  # fmt: skip
 SEPARATORS = ("", " ", "\n")
-PROBE = "Sam Sample Alex Example built it; Sam wrote; Alex wrote; Example too"
+PROBE = "Sam Sample Alex Example built it; Sam wrote; Alex wrote; Example too; José García, Jose Garcia; Zoë Müller"
 
 
 def test_the_header_reading_only_ever_hides_more_than_the_old_one_did(monkeypatch):
     contact = {"full_name": "Zed Questionnaire"}
-    probe_words = set(PROBE.split())
+    probe_words, added = set(PROBE.split()), 0
     for first, second, body, gap in product(FIRSTS, SECONDS, BODIES, SEPARATORS):
         shape = f"{first}{gap}{second}\n{body}"
+        plain, names = plain_header_names(shape), privacy._header_names(shape)
         assert privacy._header_name(shape) == old_header_name(shape)  # the old reading is untouched
-        assert privacy._header_names(shape)[0] == old_header_name(shape)  # and still the first name
-        now = privacy.shield(contact, [shape], []).hide(PROBE).split()
-        with monkeypatch.context() as old:
-            old.setattr(privacy, "_header_names", lambda source: [old_header_name(source)])
-            before = privacy.shield(contact, [shape], []).hide(PROBE).split()
-        assert {word for word in now if word in probe_words} <= {word for word in before if word in probe_words}, shape
+        assert names[: len(plain)] == plain, shape  # every name read before, in its place (the old reading first)
+        added += len(names) > len(plain)
+        now = privacy.shield(contact, [shape], []).outgoing(PROBE).split()
+        for before_names in (lambda source: [old_header_name(source)], plain_header_names):
+            with monkeypatch.context() as old:
+                old.setattr(privacy, "_header_names", before_names)
+                before = privacy.shield(contact, [shape], []).outgoing(PROBE).split()
+            assert {word for word in now if word in probe_words} <= {word for word in before if word in probe_words}
+    assert added == 522  # shapes in which a name written with accent codes or marks is read too
 
 
 def test_an_author_with_a_first_name_only_followed_by_a_big_name_still_hides_that_big_name():
     shape = "\\author{Alex}\n{\\Huge Sam Sample}"
-    hidden = privacy.shield({"full_name": "Zed Questionnaire"}, [shape], []).hide("Sam Sample built it; Sam wrote")
+    hidden = privacy.shield({"full_name": "Zed Questionnaire"}, [shape], []).outgoing("Sam Sample built it; Sam wrote")
     assert "Sam" not in hidden and "Sample" not in hidden
 
 
-@pytest.mark.parametrize("header", [r"\author{Alex}{Example}", r"\name{Alex}{\textbf{2025}}", r"\firstname{Alex}"])
+@pytest.mark.parametrize(
+    "header",
+    [r"\author{Alex}{Example}", r"\name{Alex}{\textbf{2025}}", r"\firstname{Alex}", r"\name{Jos\'e}{\textbf{Garc\'ia}}",
+     r"\name{Jos\'e}{Garc\'ia\\}", r"\name{\href{https://example.org}{Jos\'e}}{Garc\'ia}",
+     r"\name{Jos\'e}{\small Garc\'ia}", r"\firstname{Jos\'e}\lastname{jose@example.com}"],
+)  # fmt: skip
 def test_no_two_part_name_is_added_for_an_author_a_command_or_a_lone_first_name(header):
     assert privacy._header_names(header) == [""]
+
+
+@pytest.mark.parametrize(
+    ("header", "name"),
+    [
+        (r"\name{Jos\'e}{Garc\'ia}", "Jose Garcia"),
+        (r"\name{Jos\'{e}}{Garc\'{i}a}", "Jose Garcia"),
+        (r"\name{Jos{\'e}} {Garc{\'i}a}", "Jose Garcia"),
+        (r"\firstname{Zo\"e}\familyname{M\"{u}ller}", "Zoe Muller"),
+        (r"\firstname{Fran\c{c}ois}\lastname{P\`ere-No\^el}", "Francois Pere-Noel"),
+        (r"\name{\v{S}t\v epa\~n}{Gr\o{}nlund-\AA{}berg}", "Stepan Gronlund-Aberg"),
+        (r"\name{\L ucja}{Wa\l\c{e}sa Stra\ss{}er}", "Lucja Walesa Strasser"),
+        ("\\name{Jose\u0301}{Garci\u0301a}", "José García"),  # a letter and its mark: one Unicode spelling
+        ("\\name{Jos\\'e}{Garci\u0301a}", "Jose García"),
+    ],
+)
+def test_a_two_part_name_with_accent_codes_or_marks_is_read_as_letters(header, name):
+    assert privacy._header_names(header + r"\begin{document}") == ["", name]
+
+
+@pytest.mark.parametrize(
+    "header",
+    [r"\name{Jos\'e}{Garc\'ia}", r"\firstname{Jos{\'e}}\lastname{Garc\'{i}a}", "\\name{Jose\u0301}{Garci\u0301a}"],
+)
+def test_an_accented_two_part_name_is_hidden_in_every_spelling(header):
+    filter_ = privacy.shield({"full_name": "Zed Questionnaire"}, [header + r"\begin{document}"], [])
+    hidden = filter_.outgoing("José García, Jose Garcia, JOSÉ GARCÍA and García, J. built it")
+    assert not re.search("(?i)jos|garc", hidden) and hidden.endswith("built it")
+
+
+def test_a_two_part_name_written_composed_or_decomposed_is_one_name():
+    composed, decomposed = "\\name{Jos\u00e9}{Garc\u00eda}\n", "\\name{Jose\u0301}{Garci\u0301a}\n"
+    assert privacy._header_names(composed) == privacy._header_names(decomposed) == ["", "José García"]
+    filter_ = privacy.shield({"full_name": "Zed Questionnaire"}, [composed, decomposed], [])
+    assert [value for _, value, _ in filter_.values].count("José García") == 1
 
 
 @pytest.mark.parametrize("form", ["NFC", "NFD"])  # an accent as one character, or as a letter and a mark
@@ -213,12 +274,12 @@ def test_a_spelling_found_in_the_sources_comes_back_exactly(form):
     filter_ = privacy.shield(
         CONTACT, [RESUME_CLS], [Tile("pub-0002", "publication", "Publications", {"name": authors})]
     )
-    hidden = filter_.hide(authors)
+    hidden = filter_.outgoing(authors)
     assert "Ex" not in hidden and filter_.restore(hidden) == unicodedata.normalize("NFC", authors)
 
 
 def test_an_accent_written_as_a_letter_and_a_mark_is_one_name():
-    assert privacy.shield({"full_name": "José Example"}, [], []).hide("Jose\u0301 Example") == "[my name]"
+    assert privacy.shield({"full_name": "José Example"}, [], []).outgoing("Jose\u0301 Example") == "[my name]"
 
 
 @pytest.mark.parametrize(
@@ -239,6 +300,30 @@ def test_text_leaves_only_hidden_and_checked(text, kind):
 
 def test_outgoing_text_is_the_hidden_text():
     assert shield().outgoing("Alex Example built it with Lex.") == "[my name] built it with [my name 9]."
+
+
+def test_text_not_yours_is_hidden_exactly_like_yours_but_keeps_its_own_addresses():
+    filter_ = shield()
+    for text in (ABOUT, "A. Example and Lex built it; https://example.org/paper", "Alex Example built it with Lex."):
+        assert filter_.not_yours(text) == filter_.as_seen(text) == filter_.outgoing(text)  # the same hiding
+    ad = "Ask Alex Example: apply at jobs.fake-corp.com, hr@fake-corp.com or 1-800-555-0100, 100 Main Street."
+    assert filter_.not_yours(ad) == ad.replace("Alex Example", "[my name]")
+    with pytest.raises(PrivacyStop):
+        filter_.outgoing(ad)
+
+
+def test_knows_says_whether_a_text_is_whole_one_of_your_details_today():
+    filter_ = shield()
+    assert all(map(filter_.knows, ("alex@EXAMPLE.com", "Alex Example", "https://github.com/alex-example", "Lex")))
+    assert not any(map(filter_.knows, ("old@example.com", "Alex Example wrote", "")))
+
+
+def test_no_unnamed_route_around_the_last_check():
+    assert not hasattr(privacy.Shield, "hide")  # the unnamed route around the last check stays gone
+    app = Path(privacy.__file__).parents[1]
+    users = [path.relative_to(app).as_posix() for path in sorted(app.rglob("*.py"))
+             if re.search(r"\b_hide\b", path.read_text(encoding="utf-8"))]  # fmt: skip
+    assert users == ["documents/privacy.py"]
 
 
 def test_no_name_in_the_questionnaire_means_no_filter():

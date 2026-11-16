@@ -790,6 +790,12 @@ UPGRADES = (
     -- 1: the job's text is one you pasted; collections never change it while it is there
     ALTER TABLE jobs ADD COLUMN text_by_you INTEGER NOT NULL DEFAULT 0 CHECK (text_by_you IN (0, 1));
     """,
+    """
+    -- What each source entry gave for its job, so a list's link is kept when the board's own posting gives the job
+    -- its link ("also listed at"). NULL until that source is read again.
+    ALTER TABLE job_sources ADD COLUMN url TEXT;  -- its link, cleaned as saving cleans it
+    ALTER TABLE job_sources ADD COLUMN title TEXT;
+    """,
 )
 SCHEMA_VERSION = len(UPGRADES)
 

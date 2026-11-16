@@ -3,7 +3,7 @@
 from urllib.parse import quote
 
 import pytest
-from helpers import add_job, log_in
+from helpers import ACME_JOB, add_job, log_in
 
 from app.web import queries
 
@@ -170,9 +170,63 @@ def test_job_query_reads_one_job(conn):
         job_id = add_job(conn, "ML Intern")
     assert queries.job(conn, job_id)["sources"] == [
         {"label": "Greenhouse board 'acme'", "state": "listed", "board": "", "name": "greenhouse:acme",
-         "stoppable": False, "stopped": False, "via": None}  # no board record yet, so nothing to stop
+         "stoppable": False, "stopped": False, "via": None, "also_at": None, "also_at_opens": False,
+         "also_as": None}  # no board record yet, so nothing to stop
     ]  # fmt: skip
     assert queries.job(conn, job_id + 1) is None
+
+
+SIMPLIFY, OTHER_LIST = "simplify:Summer2027-Internships", "simplify:New-Grad-Positions"
+CAREERS = "https://careers.acme.example/jobs/ml-intern"
+
+
+def job_listed(conn, *listings):
+    """A job on its board's own link, with each listing's (source, link, title) as saving keeps it."""
+    with conn:
+        job_id = add_job(conn, "ML Intern", sources=(), apply_url=ACME_JOB)
+        conn.executemany(
+            "INSERT INTO job_sources (source, source_job_id, job_id, listed, url, title) VALUES (?, ?, ?, 1, ?, ?)",
+            [(source, str(number), job_id, url, title) for number, (source, url, title) in enumerate(listings)],
+        )
+    return job_id
+
+
+@pytest.mark.parametrize(
+    ("link", "shown"),
+    [
+        (CAREERS, f'<a href="{CAREERS}" target="_blank" rel="noopener noreferrer">{CAREERS}</a>'),
+        ("https://simplify.jobs/p/ml-intern", '<code class="address">https://simplify.jobs/p/ml-intern</code>'),
+    ],
+)
+def test_a_lists_own_link_is_shown_beside_it_and_a_simplify_jobs_one_only_as_text(conn, page, link, shown):
+    feed = ("feed:remoteok", "https://remoteok.com/acme-1", "ML Intern")  # a feed's own link is not a list's
+    text = page(job_listed(conn, ("greenhouse:acme", ACME_JOB, "ML Intern"), (SIMPLIFY, link, "ML Lead"), feed)).text
+    assert f"Simplify Summer2027-Internships: listed · also listed at {shown}</li>" in text
+    assert text.count("also listed") == 1  # nor its other title: that is under another link
+    assert 'href="https://simplify.jobs' not in text
+
+
+def test_an_entry_saved_before_links_and_titles_were_kept_shows_neither(conn, page):
+    text = page(job_listed(conn, ("greenhouse:acme", None, None), (SIMPLIFY, None, None))).text
+    assert "Simplify Summer2027-Internships: listed</li>" in text and "also listed" not in text
+
+
+def test_a_second_listing_on_the_jobs_own_link_shows_its_other_title_once(conn, page):
+    other = "Machine Learning Intern"
+    job_id = job_listed(conn, (SIMPLIFY, ACME_JOB, other), (OTHER_LIST, ACME_JOB, " machine  learning INTERN"))
+    text = page(job_id).text
+    assert f"Simplify Summer2027-Internships: listed · also listed as: {other}</li>" in text
+    assert text.count("also listed as") == 1  # the same title again, in other capitals and spaces
+
+
+def test_a_title_differing_only_in_capitals_or_spaces_or_not_known_is_not_shown(conn, page):
+    text = page(job_listed(conn, (SIMPLIFY, ACME_JOB, "  ml   INTERN "), (OTHER_LIST, ACME_JOB, None))).text
+    assert "also listed" not in text
+
+
+def test_a_listings_title_is_shown_as_plain_text(conn, page):
+    text = page(job_listed(conn, (SIMPLIFY, ACME_JOB, "<script>alert(1)</script>"))).text
+    assert "<script>alert(1)" not in text and "also listed as: &lt;script&gt;alert(1)&lt;/script&gt;</li>" in text
 
 
 def test_a_simplify_jobs_link_saved_without_its_mark_is_still_never_a_link(conn, page):

@@ -59,10 +59,10 @@ INACTIVE = "inactive on Simplify"  # only Simplify marks jobs inactive
 NOT_IN_FEED, FEED_OFF = "no longer in the feed", "feed turned off"
 BOARD_SHUT_DOWN, STOPPED_HIRING = "board shut down", "company stopped hiring"
 NOT_RECORDED = "reason not recorded (before 2026-10-21)"  # filled in on the source's next successful read
-SAVE_ENTRY = """INSERT INTO job_sources (source, source_job_id, job_id, listed, unlisted_on, unlisted_reason)
-    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (source, source_job_id) DO UPDATE SET job_id = excluded.job_id,
-    listed = excluded.listed, unlisted_reason = excluded.unlisted_reason, unlisted_on = CASE
-        WHEN excluded.listed THEN NULL WHEN job_sources.listed THEN excluded.unlisted_on
+SAVE_ENTRY = """INSERT INTO job_sources (source, source_job_id, job_id, listed, unlisted_on, unlisted_reason, url,
+    title) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source, source_job_id) DO UPDATE SET job_id = excluded.job_id,
+    listed = excluded.listed, unlisted_reason = excluded.unlisted_reason, url = excluded.url, title = excluded.title,
+    unlisted_on = CASE WHEN excluded.listed THEN NULL WHEN job_sources.listed THEN excluded.unlisted_on
         ELSE job_sources.unlisted_on END"""  # the day it stopped being listed is kept on later runs
 UNLIST = """UPDATE job_sources SET listed = 0, unlisted_reason = ?,
     unlisted_on = CASE WHEN listed THEN ? ELSE unlisted_on END WHERE source = ? AND source_job_id = ?"""
@@ -107,9 +107,20 @@ JOINS_A_FEED = f"""SELECT id, apply_url FROM jobs j INDEXED BY jobs_match_key WH
 GH_IDS_OF = (
     "SELECT source_job_id FROM job_sources WHERE job_id = ? AND source >= 'greenhouse:' AND source < 'greenhouse;'"
 )
-# A job whose link may be replaced by its board's own: free in the sense a gh_jid join uses
-REPAIRABLE = f"SELECT apply_url FROM jobs j WHERE id = ? AND {FREE} AND {NOT_ADDED_BY_YOU}"  # noqa: S608 (fixed text)
+# A job whose company-page link the gh_jid repair may replace with its board's own (see _save_one): open, wanted, not
+# yours, no Tracker card and nothing sent. Unlike FREE, a finished resume (the Ready lane) doesn't stop it: what the
+# job has is kept by its id. Only this repair reads it; joins and a feed's take-over go by FREE.
+REPAIRABLE = f"""SELECT apply_url FROM jobs j WHERE id = ? AND j.status = 'open' AND j.not_interested = 0
+    AND NOT EXISTS (SELECT 1 FROM tracker WHERE job_id = j.id)
+    AND NOT EXISTS (SELECT 1 FROM submissions WHERE job_id = j.id) AND {NOT_ADDED_BY_YOU}"""  # noqa: S608 (fixed text)
 TAKES_THE_LINK = f"SELECT 1 FROM jobs j WHERE id = ? AND {FREE} AND {ON_FEEDS_ONLY}"  # noqa: S608 (fixed text)
+# A list's job whose link gives way to the board's own posting that joined it by name and places (see _save_one): free
+# and not yours; its link already kept on one of its Simplify entries, so it is never lost; and the board's link no
+# other job's (apply_url is UNIQUE)
+GIVES_WAY = f"""SELECT apply_url FROM jobs j WHERE id = :id AND apply_url != :url AND match_key = :key
+    AND {FREE} AND {NOT_ADDED_BY_YOU}
+    AND EXISTS (SELECT 1 FROM job_sources WHERE job_id = j.id AND source LIKE 'simplify:%' AND url = j.apply_url)
+    AND NOT EXISTS (SELECT 1 FROM jobs WHERE apply_url = :url)"""  # noqa: S608 (fixed text)
 # A feed's listed entries, but for jobs on the Tracker: switching a feed off must not turn a card closed.
 OFF_THE_TRACKER = f"""SELECT source_job_id FROM job_sources s WHERE source = ? AND listed = 1
     AND {NOT_ON_TRACKER.format(job="s.job_id")}"""  # noqa: S608 (fixed text)
@@ -250,9 +261,10 @@ def save(
     gone_from = {"simplify": REMOVED_FROM_SIMPLIFY, "feed": NOT_IN_FEED}
     reason = reason or gone_from.get(source.partition(":")[0], REMOVED_FROM_BOARD)
     linked: dict = {}  # each saved link's Greenhouse id, read once if needed
+    keys = Counter(match_key(job) for job in jobs if job.listed)  # of two postings alike, which a list means is unknown
     with conn:  # one transaction: saved together at the end, or not at all
         for job in jobs:
-            _save_one(conn, job, roles, now, counts, chosen, linked)
+            _save_one(conn, job, roles, now, counts, chosen, linked, keys)
         if complete:
             seen = {job.source_job_id for job in jobs}
             rows = conn.execute(
@@ -278,7 +290,14 @@ def switch_off(conn: sqlcipher3.Connection, source: str, now: str) -> Counts:
 
 
 def _save_one(
-    conn: sqlcipher3.Connection, job: Job, roles: Roles, now: str, counts: Counts, chosen: bool, linked: dict
+    conn: sqlcipher3.Connection,
+    job: Job,
+    roles: Roles,
+    now: str,
+    counts: Counts,
+    chosen: bool,
+    linked: dict,
+    keys: Counter,
 ) -> None:
     url = clean_link(job)
     if url is None:
@@ -315,6 +334,11 @@ def _save_one(
                 "UPDATE jobs SET apply_url = ?, open_manually_only = ? WHERE id = ?",
                 (url, int(is_simplify_site(url)), job_id),
             )
+    if not new and job.listed and job.source.partition(":")[0] in BOARDS and keys[match_key(job)] == 1:
+        # the board's own posting, joined by name and places: its link is where the form is read and filled
+        row = conn.execute(GIVES_WAY, {"id": job_id, "url": url, "key": match_key(job)}).fetchone()
+        if row and posting_of(row[0]) is None:  # never another posting's link: its form may have been read
+            conn.execute("UPDATE jobs SET apply_url = ?, open_manually_only = 0 WHERE id = ?", (url, job_id))
     if new:
         if not (job.listed and (chosen or wanted(job, roles))):
             return
@@ -324,7 +348,7 @@ def _save_one(
         job_id = conn.execute(INSERT_JOB, values).lastrowid
     unlisted = (None, None) if job.listed else (now[:10], INACTIVE)
     # recorded before merging, so a newly found company board owns its details at once
-    conn.execute(SAVE_ENTRY, (job.source, job.source_job_id, job_id, job.listed, *unlisted))
+    conn.execute(SAVE_ENTRY, (job.source, job.source_job_id, job_id, job.listed, *unlisted, url, job.title))
     counts.kept += job.listed
     if new:
         counts.new += 1

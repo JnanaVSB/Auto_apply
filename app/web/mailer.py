@@ -96,16 +96,17 @@ class Mailer:
         try:
             with closing(collect.lock(self.data_dir, LOCK, ELSEWHERE)), closing(db.connect(self.data_dir)) as conn:
                 config = load_config()
+                connected_on = sync.connected(conn)  # before the sign-in: a Disconnect after this stops the pass
                 sign_in = get_secret(client.CLIENT_ID), get_secret(client.CLIENT_SECRET), get_secret(client.REFRESH)
-                if not all(sign_in):
+                if not (connected_on and all(sign_in)):
                     return NOT_CONNECTED
                 with client.Gmail(*sign_in, transport=self.transport) as gmail:
                     # the local model waits while scoring uses the graphics card
                     role, scoring = config.ai.evaluator, lambda: runner.scoring_now(config)
                     if period:
-                        return sync.period(conn, gmail, *period, role, scoring, config.gmail_read_all)
+                        return sync.period(conn, gmail, *period, role, scoring, config.gmail_read_all, connected_on)
                     return sync.run(conn, gmail, config.gmail_lookback_days, datetime.now(UTC), role, scoring,
-                                    config.gmail_read_all)  # fmt: skip
+                                    config.gmail_read_all, connected_on)  # fmt: skip
         except (client.GmailError, KeychainError, collect.CollectError) as error:
             return PERIOD_BUSY if period and str(error) == ELSEWHERE else str(error)
         except ConfigError as error:

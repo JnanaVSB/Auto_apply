@@ -5,6 +5,7 @@ Nothing here ever deletes anything. The two "add" actions contact job sites, so 
 their own database connection.
 """
 
+import json
 import re
 import threading
 import unicodedata
@@ -16,13 +17,13 @@ from pathlib import Path
 import sqlcipher3
 import yaml
 
-from app import collect, db, jobs
+from app import collect, db, jobs, tracker
 from app import config as settings_file
 from app.config import AISettings, Config, ConfigError, ScoringSettings, SourceSettings, load_config
 from app.fetch import Fetcher, FetchError, NotFound
-from app.gmail.match import LEGAL
+from app.gmail.match import LEGAL, words
 from app.keychain import KeychainError
-from app.sources import BOARD_NAME, SourceError, closed_site
+from app.sources import BOARD_NAME, SourceError, closed_site, gh_jid_of, is_simplify_site, posting_of
 from app.sources.boards import BOARDS, reported_company
 from app.sources.feeds import FEEDS
 
@@ -33,6 +34,18 @@ HAS_TEXT = "SELECT 1 FROM jobs WHERE id = ? AND description IS NOT NULL"
 NEEDS_TEXT = "The app never reads this site: paste the job's text here so it can be scored."
 BUSY = "The database is busy (a collection is saving). Try again in a moment."
 ADDING = threading.Lock()  # the two "add" actions run one at a time, so a double click finds "Already saved"
+LOOK_ALIKES = 10  # saved jobs shown at most, most likely first, when a job you add may be saved already
+# Every saved job of one squashed company, by a range on the match_key index (company|title|places): "acme|" up to
+# "acme}", as } is the character after |
+SAME_COMPANY = "SELECT id, title FROM jobs INDEXED BY jobs_match_key WHERE match_key >= ? AND match_key < ?"
+# Saved jobs with one Greenhouse id: a board entry with it (by a range on the entries' key, as jobs.GH_BY_ID), or a
+# link that carries it as gh_jid= (every link read, as jobs.GH_LINKED is on each save; checked exactly afterwards)
+SAME_GH_ID = """SELECT job_id, NULL FROM job_sources
+    WHERE source >= 'greenhouse:' AND source < 'greenhouse;' AND source_job_id = :id
+    UNION ALL SELECT id, apply_url FROM jobs WHERE instr(apply_url, 'gh_jid=' || :id) > 0"""
+# A saved job as you read it: its place on the Tracker (where the board shows it), "Not interested" and its status
+SHOWN_AS = f"""SELECT j.company, j.title, j.locations, coalesce(t.stage, 'ready'), coalesce({tracker.SHOWN}, 0),
+    j.not_interested, j.status, j.status_reason {tracker.CARDS} WHERE j.id = ?"""  # noqa: S608 (fixed text)
 LIST_ROW = re.compile(r"list_url_([0-9]{1,4})")  # one Simplify list on the settings form; there is no limit
 # Whole numbers on the settings form
 NUMBERS = (
@@ -100,6 +113,8 @@ def add_job(
         with ADDING, closing(db.connect(data_dir)) as conn:
             message = collect.add(conn, fetcher, link, details=(company, title), text=text)
             job_id = collect.saved_job(conn, link)
+            if job_id and message.startswith("Already saved"):  # and where that job is now
+                message = f"{message.removesuffix('.')}. It is {shown_as(conn, job_id)['status']}"
             if job_id and closed_site(link) and not conn.execute(HAS_TEXT, (job_id,)).fetchone():
                 message = f"{message}. {NEEDS_TEXT}"
             return message, job_id
@@ -111,6 +126,48 @@ def add_job(
         if "locked" not in str(error):
             raise
         return BUSY, None  # said on the form, so what was typed stays
+
+
+def shown_as(conn: sqlcipher3.Connection, job_id: int) -> dict:
+    """A saved job's company, title, first places and status in plain words, e.g. "on the Tracker in Applied"."""
+    company, title, places, stage, shown, hidden, status, reason = conn.execute(SHOWN_AS, (job_id,)).fetchone()
+    said = []
+    if shown:  # the board's own rule: a Not interested job is on it only past Ready
+        said.append("in Ready" if stage == "ready" else f"on the Tracker in {tracker.STAGES[stage]}")
+    if hidden:
+        said.append("marked Not interested")
+    if status != "open":
+        said.append(f"{status} ({reason})" if reason else status)
+    places = json.loads(places)
+    where = ", ".join(places[:3]) + (f" and {len(places) - 3} more" if len(places) > 3 else "")
+    return {"id": job_id, "company": company, "title": title, "places": where, "status": ", ".join(said) or "open"}
+
+
+def look_alikes(conn: sqlcipher3.Connection, link: str, company: str, title: str) -> tuple[list[dict], int]:
+    """Saved jobs that may be the one you add, most likely first, and how many more there are: the same Greenhouse
+    posting under another link, then the same squashed company with the same title, then with a title whose words
+    all appear in the other's. None for a link already saved (Add job says so) or one Add job refuses. Reads only, and
+    never joins anything: you choose."""
+    link = link.strip()
+    if not link.lower().startswith(("https://", "http://")) or is_simplify_site(link) or collect.saved_job(conn, link):
+        return [], 0
+    rank = {}  # job id: 0 the same posting, 1 the same title, 2 a similar title
+    posting = posting_of(link)
+    gh_id = posting[2] if posting and posting[0] == "greenhouse" else gh_jid_of(link)
+    if gh_id:
+        for job_id, url in conn.execute(SAME_GH_ID, {"id": gh_id}):
+            if url is None or gh_jid_of(url) == gh_id:  # gh_jid=12 is found in gh_jid=123 too
+                rank.setdefault(job_id, 0)
+    squashed, typed, mine = jobs._squash(company), jobs._squash(title), set(words(title))
+    if squashed and typed:
+        for job_id, saved in conn.execute(SAME_COMPANY, (f"{squashed}|", f"{squashed}}}")):
+            theirs = set(words(saved))
+            if jobs._squash(saved) == typed:
+                rank.setdefault(job_id, 1)
+            elif mine and theirs and (mine <= theirs or theirs <= mine):
+                rank.setdefault(job_id, 2)
+    found = sorted(rank, key=lambda job_id: (rank[job_id], -job_id))  # the newest first of each kind
+    return [shown_as(conn, job_id) for job_id in found[:LOOK_ALIKES]], max(0, len(found) - LOOK_ALIKES)
 
 
 def board_names(company: str) -> list[str]:

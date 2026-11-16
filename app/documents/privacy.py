@@ -1,6 +1,7 @@
-"""The privacy gate every cloud AI call must pass: text leaves this computer only through Shield.outgoing. Your contact
+"""The privacy gate every cloud AI call must pass: your own text leaves this computer only through Shield.outgoing,
+text that is not yours (a job ad, a site's questions, a model's words) only through Shield.not_yours. Your contact
 details become placeholders before anything is sent and are put back only on this computer, when the PDF is built. A
-last check stops a call whose text still holds anything that looks like an email, phone number, web address or street
+last check stops your text when it still holds anything that looks like an email, phone number, web address or street
 address. Values are never logged."""
 
 import re
@@ -11,7 +12,7 @@ from functools import cache
 from itertools import pairwise
 
 from app.documents.tiles import HREF, Tile, header_latex
-from app.resume import GROUP, plain_text
+from app.resume import ACCENT, GROUP, LETTER, plain_text
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 SEPARATORS = r" ().\-\u00a0\u2000-\u200a\u2010-\u2013\u202f\u205f\u3000"  # spaces, dots, brackets, hyphens, dashes
@@ -77,15 +78,31 @@ class Shield:
     values: tuple[tuple[re.Pattern, str, str], ...]  # (how it is found, the real text, its placeholder)
 
     def outgoing(self, text: str, other_link: str | None = None) -> str:
-        """The only way text leaves this computer: your details hidden, then the last check (else PrivacyStop). With
-        `other_link`, a web address left in the text (none of yours) becomes that instead of stopping it."""
-        hidden = self.hide(text)
+        """The way your own text leaves this computer: your details hidden, then the last check (else PrivacyStop).
+        With `other_link`, a web address left in the text (none of yours) becomes that instead of stopping it."""
+        hidden = self._hide(text)
         if other_link:
             hidden = WORD.sub(lambda word: other_link if _only_a_link(word[0]) else word[0], hidden)
         last_check(hidden)
         return hidden
 
-    def hide(self, text: str) -> str:
+    def not_yours(self, text: str) -> str:
+        """The way text that is not yours leaves: a job ad, a site's questions, a model's words (a draft also repeats
+        your entries, which the same message sends through outgoing). Your details are hidden exactly as in outgoing,
+        but with no last check, since such text has web addresses, e-mails and phone numbers of its own. Never for
+        your own words."""
+        return self._hide(text)
+
+    def as_seen(self, text: str) -> str:
+        """Your own text as a model was shown it after outgoing (your details hidden), with no last check: kept to
+        check a model's answer, and it may reappear inside a draft, which is sent through not_yours."""
+        return self._hide(text)
+
+    def knows(self, text: str) -> bool:
+        """Whether `text`, whole, is one of your details today (it becomes a single placeholder)."""
+        return bool(PLACEHOLDER.fullmatch(self._hide(text)))
+
+    def _hide(self, text: str) -> str:
         text = unicodedata.normalize("NFC", text)  # one way of writing each accented letter
         for pattern, _, placeholder in self.values:
             text = pattern.sub(placeholder, text)
@@ -197,22 +214,30 @@ def _names(name: str, preferred: str) -> list[str]:
 def _header_name(latex: str) -> str:
     """The name at the top of a source (2 to 5 words of letters), or "" when there is none."""
     for match in HEADER_NAME.finditer(header_latex(latex)):
-        words = plain_text(match[1] or match[2]).split()
-        if 2 <= len(words) <= 5 and all(NAME_WORD.fullmatch(word) for word in words):
-            return " ".join(words)
+        if name := _name_words(plain_text(match[1] or match[2])):
+            return name
     return ""
 
 
 def _header_names(latex: str) -> list[str]:
-    """The name at the top of a source as it was always read, then each two-part name (plain words only)."""
-    names = [_header_name(latex)]
+    """The name at the top of a source as it was always read, each two-part name of plain words, then each other
+    two-part name whose groups hold no command but LaTeX accent codes (as plain_text reads them), read as letters
+    in one Unicode spelling. These come last, so every name read before is still read, in the same place."""
+    names, accented = [_header_name(latex)], []
     for match in TWO_PART.finditer(header_latex(latex)):
         first, last = match[1] or match[3], match[2] or match[4]
-        if PLAIN_GROUP.fullmatch(first) and PLAIN_GROUP.fullmatch(last):
-            words = f"{first[1:-1]} {last[1:-1]}".split()
-            if 2 <= len(words) <= 5 and all(NAME_WORD.fullmatch(word) for word in words):
-                names.append(" ".join(words))
-    return names
+        plain = PLAIN_GROUP.fullmatch(first) and PLAIN_GROUP.fullmatch(last)
+        if plain and (name := _name_words(f"{first[1:-1]} {last[1:-1]}")):
+            names.append(name)
+        elif "\\" not in ACCENT.sub(r"\1", LETTER.sub(r"\1\2\3", first + last)):  # no command left
+            accented.append(_name_words(unicodedata.normalize("NFC", plain_text(f"{first} {last}"))))
+    return names + [name for name in accented if name]
+
+
+def _name_words(text: str) -> str:
+    """`text` as one name when it is 2 to 5 words of letters, else ""."""
+    words = text.split()
+    return " ".join(words) if 2 <= len(words) <= 5 and all(NAME_WORD.fullmatch(word) for word in words) else ""
 
 
 def _name_pattern(text: str) -> re.Pattern:

@@ -5,10 +5,11 @@ import json
 
 import httpx
 import pytest
+from keyring.errors import KeyringLocked
 
 from app import llm
 from app.config import AIRole
-from app.keychain import SERVICE
+from app.keychain import SERVICE, KeychainError
 
 FAKE_KEY = "fake-key-123"  # tests only
 SHAPE = {"type": "object"}
@@ -39,7 +40,7 @@ def ollama_reply(content='{"score": 80, "reasons": []}'):
 
 @pytest.fixture
 def keys(fake_keychain):
-    for name in ("groq", GROQ.key_name, OPENROUTER.key_name, "anthropic"):  # "groq": the OpenAI role's key here
+    for name in ("openai", GROQ.key_name, OPENROUTER.key_name, "anthropic"):
         fake_keychain.store[(SERVICE, name)] = FAKE_KEY
 
 
@@ -175,7 +176,7 @@ def test_too_many_requests_from_your_own_address_is_limited_with_its_wait(keys, 
 
 def test_missing_key_is_named_and_nothing_is_sent():
     transport, requests = fake()
-    with pytest.raises(llm.StopScoring, match="No key is saved in the keychain under the name 'groq'"):
+    with pytest.raises(llm.StopScoring, match="No key is saved in the keychain under the name 'openai'"):
         llm.ask(OPENAI, "rules", "texts", SHAPE, transport=transport)
     with pytest.raises(llm.StopScoring) as raised:  # your own address's key is named by its host, never its code
         llm.ask(GROQ, "rules", "texts", SHAPE, transport=transport)
@@ -188,7 +189,8 @@ def test_the_key_all_own_addresses_used_to_share_is_never_sent_even_while_saved(
     role, (transport, requests) = GROQ.model_copy(update={"key_name": "own-address"}), fake()
     with pytest.raises(llm.StopScoring, match="no longer sent") as raised:
         llm.ask(role, "rules", "texts", SHAPE, transport=transport)
-    assert "Open Settings, Writer, and save the key for api.groq.com again." in str(raised.value)
+    fix = "Open Settings, save the address for api.groq.com again where you chose it (Writer or Scoring model), then"
+    assert f"{fix} its key." in str(raised.value)
     works, line = llm.check(role, transport)  # the Test button too
     assert not works and "no longer sent" in line and FAKE_KEY not in line and requests == []
 
@@ -209,6 +211,92 @@ def test_your_own_address_never_gets_a_key_saved_for_anything_else_even_while_sa
     assert "Otherwise open Settings, save this address again, then its key." in str(raised.value)
     works, line = llm.check(role, transport)  # the Test button too
     assert not works and line == str(raised.value) and FAKE_KEY not in line and name not in line and requests == []
+
+
+# the database's, Gmail's and USAJobs' keys, and your own addresses'
+OTHERS = ("db_key", "gmail-refresh-token", "usajobs-key", llm.SHARED_KEY, llm.own_key_name(GROQ.address),
+          llm.scoring_key_name(GROQ.address))  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("role", "company"),
+    [*((CLAUDE.model_copy(update={"key_name": name}), "Anthropic")
+       for name in (*OTHERS, llm.own_key_name(CLAUDE.address), "openai")),
+     *((AIRole(service="openai-compatible", model="gpt-6.1-sol", address="https://api.openai.com/v1", key_name=name),
+        "OpenAI") for name in (*OTHERS, llm.own_key_name("https://api.openai.com/v1"), "anthropic")),
+     *((AIRole(service="anthropic", model="claude-sonnet-5-5", address=address, key_name="anthropic"), "Anthropic")
+       for address in ("https://evil.example", "https://gateway.example.com/anthropic", "https://api.anthropic.com:8443")),
+     (AIRole(service="openai-compatible", model="gpt-6.1-sol", address="https://api.openai.com:8443/v1",
+             key_name="openai"), "OpenAI")],
+)  # fmt: skip
+def test_anthropic_and_openai_get_only_their_own_key_at_their_own_address_even_while_others_are_saved(
+    fake_keychain, role, company
+):
+    fake_keychain.store |= {(SERVICE, name): FAKE_KEY for name in (*OTHERS, "anthropic", "openai")}
+    asked, get = [], fake_keychain.get_password
+    fake_keychain.get_password = lambda service, name: asked.append(name) or get(service, name)
+    transport, requests = fake()
+    with pytest.raises(llm.StopScoring) as raised:
+        llm.ask(role, "rules", "texts", SHAPE, transport=transport)
+    host = role.address.split("/")[2].partition(":")[0]
+    assert str(raised.value) == (
+        f"The settings file gives this {company} model another key or another address than {company}'s own, so "
+        f"nothing is sent to {host}. Open Settings and choose this model again on its page."
+    )  # fmt: skip
+    assert llm.check(role, transport) == (False, str(raised.value))  # the Test button too
+    assert asked == [] and requests == []  # refused before the keychain is read
+
+
+def test_every_anthropic_and_openai_model_the_pages_and_presets_write_gets_its_companys_key(fake_keychain):
+    from app.council import runner
+    from app.llm import prices
+    from app.web import council_settings, scoring_settings, writer_settings
+
+    fake_keychain.store |= {(SERVICE, "anthropic"): "fake-anthropic-1", (SERVICE, "openai"): "fake-openai-2"}
+    written = [role for preset in council_settings.PRESETS.values() for role in preset if role["service"] != "ollama"]
+    for kind in ("anthropic", "openai"):
+        model = next(iter(prices.models(kind)))
+        written += [scoring_settings._paid({"kind": kind, "model": model})[0],
+                    writer_settings._role({"kind": kind, "model": model}, None, [])[0]]  # fmt: skip
+    roles = [*(AIRole(**role) for role in written), runner.ANTHROPIC]
+    assert len(roles) == 18 + 4 + 1  # three presets of six (the fourth is all local), two pages, the batches
+    assert {(role.service, llm._key(role)) for role in roles} == {
+        ("anthropic", "fake-anthropic-1"), ("openai-compatible", "fake-openai-2")
+    }  # fmt: skip
+
+
+def test_an_ollama_model_given_a_key_by_hand_is_refused_in_its_own_words(fake_keychain):
+    with pytest.raises(llm.StopScoring, match="gives this Ollama model a key, which Ollama never uses, so nothing"):
+        llm._key(AIRole(service="ollama", model="gemma4:26b", key_name="anthropic"))
+
+
+def test_a_locked_keychain_names_your_own_address_by_its_host_and_nothing_is_sent(fake_keychain, monkeypatch):
+    monkeypatch.setattr(fake_keychain, "get_password", lambda *args: (_ for _ in ()).throw(KeyringLocked("locked")))
+    transport, requests = fake()
+    for call in (
+        lambda: llm.ask(GROQ, "rules", "texts", SHAPE, transport=transport),
+        lambda: llm.check(GROQ, transport),
+    ):
+        with pytest.raises(KeychainError) as raised:  # the same error as before, so every caller acts as it did
+            call()
+        assert str(raised.value) == "Could not read the key for api.groq.com from the OS keychain (KeyringLocked)."
+    with pytest.raises(KeychainError, match="^Could not read 'anthropic' from the OS keychain"):  # as before
+        llm.ask(CLAUDE, "rules", "texts", SHAPE, transport=transport)
+    assert requests == []
+
+
+def test_an_address_that_cant_be_read_never_gets_the_key_of_the_ipv6_place_written_the_same(fake_keychain):
+    saved_for = "https://[2001:DB8::1]/v1"
+    before = llm.where(saved_for)  # https://2001:db8::1:443, without brackets: as an address, a port that can't be read
+    assert llm.where(before) == "" and llm.own_key_name(before) == llm.own_key_name(saved_for)  # one name for both
+    fake_keychain.store[(SERVICE, llm.own_key_name(saved_for))] = FAKE_KEY
+    asked, get = [], fake_keychain.get_password
+    fake_keychain.get_password = lambda service, name: asked.append(name) or get(service, name)
+    role = AIRole(service="openai-compatible", model="my-model", address=before, key_name=llm.own_key_name(before))
+    transport, requests = fake()
+    with pytest.raises(llm.StopScoring, match="^The model's address in the settings can't be used: check it there.$"):
+        llm.ask(role, "rules", "texts", SHAPE, transport=transport)
+    assert asked == [] and requests == []  # refused before the keychain is read, not only by httpx
 
 
 def test_the_scoring_pages_key_name_is_one_per_scheme_host_and_port_apart_from_the_writers():
@@ -274,7 +362,8 @@ def test_ollama_lists_its_downloaded_models(reply, names):
     assert str(requests[0].url) == "http://127.0.0.1:11434/api/tags"  # only Ollama on this computer is asked
 
 
-OPENAI = AIRole(service="openai-compatible", model="gpt-6.1-sol", address="https://api.openai.com/v1", key_name="groq")
+OPENAI = AIRole(service="openai-compatible", model="gpt-6.1-sol", address="https://api.openai.com/v1",
+                key_name="openai")  # fmt: skip
 OWN = AIRole(service="openai-compatible", model="my-model", address="http://192.168.1.5:8000/v1")  # no key
 OPENROUTER = AIRole(service="openai-compatible", model="meta-llama/llama-3.3-70b-instruct",
                     address="https://openrouter.ai/api/v1",

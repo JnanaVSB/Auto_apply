@@ -142,6 +142,8 @@
 <ul class="sources">
   {% for source in job.sources %}
   <li>{{ source.label }}: {{ source.state }}{% if source.via %} · <a href="{{ source.via }}" target="_blank" rel="noopener noreferrer">via {{ source.label }}</a>{% endif %}{% if source.board %} <span class="muted">({{ source.board }})</span>{% endif %}
+    {%- if source.also_at %} · also listed at {% if source.also_at_opens %}<a href="{{ source.also_at }}" target="_blank" rel="noopener noreferrer">{{ source.also_at }}</a>{% else %}<code class="address">{{ source.also_at }}</code>{% endif %}{% endif %}
+    {%- if source.also_as %} · also listed as: {{ source.also_as }}{% endif %}
     {%- if source.stoppable %}
     <form method="post" action="/boards/stop" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">

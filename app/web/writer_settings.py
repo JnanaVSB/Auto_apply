@@ -88,8 +88,8 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             delete_secret(name) if remove else set_secret(name, form["key"])
         except KeychainError as error:  # your own address's key is named by its host, never by its coded name
             return await _view(request, page, problem=str(error).replace(f"'{name}'", shown))
-        if where and not remove:  # your own address's key: its place goes on Settings → Saved keys
-            key_list.remember("writer", where)
+        if where:  # your own address's key: its place is on Settings → Saved keys while the key is saved
+            (key_list.forget if remove else key_list.remember)("writer", where)
         request.app.state.preparer.resume()  # a service paused for its key is tried again
         return RedirectResponse(f"{PAGE}?{back}saved={'removed' if remove else 'key'}", 303)
 
@@ -152,15 +152,17 @@ def _role(form: dict[str, str], current: AIRole | None, installed: list[str]) ->
     if kind != "own":
         return {}, "Choose one of the four kinds of model."
     address = form.get("address", "").strip().rstrip("/")
+    try:
+        host = urlsplit(address).hostname or "this address"
+    except ValueError:  # a broken address such as https://[x
+        host = "this address"
+    if host == OPENAI_HOST:  # OpenAI's model, with OpenAI's key: never one of your own addresses
+        return {}, "Not saved: this is OpenAI's own address. For OpenAI, choose a model under OpenAI above."
     role = {"service": "openai-compatible", "model": model, "address": address, "thinking": thinking}
     role |= {"key_name": own_key_name(address)} if form.get("needs_key") else {}
     role |= {name: number(form[name]) for name in ("price_input", "price_output") if form.get(name, "").strip()}
     confirmed = current is not None and current.own and current.address == address
     if not confirmed and not form.get("confirm"):
-        try:
-            host = urlsplit(address).hostname or "this address"
-        except ValueError:  # a broken address such as https://[x
-            host = "this address"
         return role, f"Tick the box to confirm that your entries (contact details hidden) and job ads go to {host}."
     return role, None
 
@@ -189,19 +191,20 @@ def saved_keys(*names: str | None) -> dict[str, bool | None]:
 
 
 def move_shared_key() -> None:
-    """Run once as the dashboard starts: every role still on the key all own addresses used to share is given its own
-    address's key name. When those roles all use one address, the shared key moves there and its old entry goes (a
-    different key already saved there is never overwritten: the old entry then stays, unused); with several, none is
-    guessed: each says "not saved" and the old entry stays, unused. Safe to stop at any point and to run again; a
-    missing or broken settings file, or a keychain that can't be read, leaves it for the next start (meanwhile the
-    shared key is refused when sending, in app/llm)."""
+    """Run once as the dashboard starts: the Writer and every council member on your own address still on the key all
+    own addresses used to share are given their address's key name (any other role, the scoring model too, is left
+    alone: still refused when sending, it is chosen again on its page). When those roles all use one address, the
+    shared key moves there and its old entry goes (a different key already saved there is never overwritten: the old
+    entry then stays, unused); with several, none is guessed: each says "not saved" and the old entry stays, unused.
+    Safe to stop at any point and to run again; a missing or broken settings file, or a keychain that can't be read,
+    leaves it for the next start (meanwhile the shared key is refused when sending, in app/llm)."""
     try:
         ai = load_config().ai
     except (ConfigError, OSError, ValueError):  # ValueError: a settings file that isn't text
         return
-    roles = {"writer": ai.writer, "evaluator": ai.evaluator, **ai.members}
+    roles = {"writer": ai.writer, **ai.members}
     names = {member: own_key_name(role.address) for member, role in roles.items()
-             if role and role.key_name == llm.SHARED_KEY}  # fmt: skip
+             if role and role.own and role.key_name == llm.SHARED_KEY}  # fmt: skip
     if not names:
         return  # nothing uses it: an old entry, if any, is left alone
     target, *others = set(names.values())  # others: several addresses, so none gets the shared key

@@ -111,6 +111,13 @@ def test_anthropic_and_openai_use_their_own_keys(client, settings_file):
     assert load_config(settings_file).ai.evaluator.model == "qwen3:14b"  # the scorer's settings are kept
 
 
+def test_openais_address_is_never_saved_as_your_own(client, settings_file):
+    text = post(client, "/settings/writer", **OWN | {"address": "https://API.openai.com/v1"}, needs_key="on",
+                confirm="on").text  # fmt: skip
+    assert "Not saved: this is OpenAI&#39;s own address. For OpenAI, choose a model under OpenAI above." in text
+    assert writer(settings_file) is None and not re.search(r"own-[0-9a-f]{16}", text)
+
+
 def test_a_broken_own_address_is_asked_about_not_a_crash(client, settings_file):
     text = post(client, "/settings/writer", **OWN | {"address": "https://[x"}).text  # the tick is missing
     assert "Tick the box to confirm that your entries (contact details hidden) and job ads go to this address." in text
@@ -244,8 +251,10 @@ def test_the_key_form_saves_only_for_the_address_its_page_showed(client, setting
     post(client, "/settings/keys/own", key=FAKE_KEY, origin=HERE)
     first, second = map(writer_settings.own_key_name, (OWN["address"], OTHER["address"]))
     assert (fake_keychain.store[(SERVICE, first)], fake_keychain.store[(SERVICE, second)]) == (FAKE_KEY, "fake-key-456")
+    assert load_config(settings_file).saved_keys.writer == [THERE, HERE]
     assert "Key removed." in post(client, "/settings/keys/own", remove="1", origin=HERE).text
     assert (SERVICE, first) not in fake_keychain.store and fake_keychain.store[(SERVICE, second)] == "fake-key-456"
+    assert load_config(settings_file).saved_keys.writer == [THERE]  # a removed key's place leaves Saved keys
     assert post(client, "/settings/keys/own-address", key=FAKE_KEY).status_code == 404  # the old shared name
     post(client, "/settings/writer", kind="anthropic", model="claude-opus-5-5", thinking="high")
     assert STALE in post(client, "/settings/keys/own", key=FAKE_KEY, origin=HERE).text  # no own address any more
@@ -308,6 +317,25 @@ def test_a_key_already_saved_for_the_address_is_never_overwritten(settings_file,
     shared(writer="https://a.example/v1")
     writer_settings.move_shared_key()
     assert fake_keychain.store[(SERVICE, name)] == FAKE_KEY and (SERVICE, SHARED) not in fake_keychain.store
+
+
+def test_the_move_leaves_the_scoring_model_and_anthropics_or_openais_models_alone(settings_file, fake_keychain):
+    shared(writer="https://a.example/v1", evaluator="https://a.example/v1")
+    claude = {"service": "anthropic", "model": "claude-opus-5-5", "key_name": SHARED}
+    gpt = {"service": "openai-compatible", "model": "gpt-6.1-sol", "address": writer_settings.OPENAI_ADDRESS,
+           "key_name": SHARED}  # fmt: skip
+    assert actions.update_settings(lambda old: old | {"ai": old["ai"] | {"truth": claude, "hiring": gpt}}) is None
+    fake_keychain.store[(SERVICE, SHARED)] = FAKE_KEY
+    writer_settings.move_shared_key()
+    ai, name = load_config(settings_file).ai, writer_settings.own_key_name("https://a.example/v1")
+    assert (ai.writer.key_name, ai.evaluator.key_name, ai.truth.key_name, ai.hiring.key_name) == (name, *[SHARED] * 3)
+    assert [entry for entry, key in fake_keychain.store.items() if key == FAKE_KEY] == [(SERVICE, name)]
+    sent, fake = [], httpx.MockTransport(lambda request: sent.append(request))
+    for role, refused in ((ai.evaluator, "shared by every own address"), (ai.truth, "this Anthropic model another"),
+                          (ai.hiring, "this OpenAI model another")):  # fmt: skip
+        with pytest.raises(llm.StopScoring, match=refused):
+            llm.call(role, "rules", "texts", {}, transport=fake)
+    assert sent == []
 
 
 def test_without_a_role_on_the_shared_key_nothing_is_touched(settings_file, fake_keychain):

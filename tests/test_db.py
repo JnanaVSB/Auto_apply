@@ -774,6 +774,39 @@ def test_version_28_adds_the_pasted_text_mark_to_jobs_and_changes_nothing_else(t
         assert sorted(path.glob(f"{db.DB_FILE}.bak-v27")), "a backup is made before the upgrade"
 
 
+def test_version_29_gives_each_source_entry_a_link_and_a_title_and_changes_nothing_else(tmp_path, monkeypatch):
+    path = tmp_path / "upgraded"
+    with monkeypatch.context() as version_28:
+        version_28.setattr(db, "UPGRADES", db.UPGRADES[:28])
+        version_28.setattr(db, "SCHEMA_VERSION", 28)
+        db.setup(path, MASTER_PASSWORD)
+        with closing(db.connect(path)) as conn:
+            with conn:
+                _scored_job(conn)
+                conn.execute("INSERT INTO job_sources (source, source_job_id, job_id, listed) VALUES ('x', 'y', 1, 1)")
+            before = _everything(conn)
+            old = conn.execute("PRAGMA table_info(job_sources)").fetchall()
+    with monkeypatch.context() as version_29:
+        version_29.setattr(db, "UPGRADES", db.UPGRADES[:29])
+        version_29.setattr(db, "SCHEMA_VERSION", 29)
+        with closing(db.connect(path)) as conn:
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == 29
+            upgraded = found, rows = _everything(conn)
+            assert [row for row in found if row[1] != "job_sources"] == [
+                row for row in before[0] if row[1] != "job_sources"
+            ]  # no index or trigger added
+            assert {name: rows[name] for name in rows if name != "job_sources"} == {
+                name: before[1][name] for name in before[1] if name != "job_sources"
+            }
+            columns = conn.execute("PRAGMA table_info(job_sources)").fetchall()
+            assert columns == [*old, (len(old), "url", "TEXT", 0, None, 0), (len(old) + 1, "title", "TEXT", 0, None, 0)]
+            assert rows["job_sources"] == [(*before[1]["job_sources"][0], None, None)]  # known on the next read
+        assert sorted(path.glob(f"{db.DB_FILE}.bak-v28")), "a backup is made before the upgrade"
+        with closing(db.connect(path)) as conn:  # connecting again: nothing to do
+            assert _everything(conn) == upgraded
+        assert not sorted(path.glob(f"{db.DB_FILE}.bak-v29"))
+
+
 def _scored_job(conn) -> None:
     """One job with a quick check and an AI score, both up to date."""
     conn.execute(

@@ -137,12 +137,12 @@ def shown(
     round's update and your words. Raises PrivacyStop as the Writer's data does."""
     parts = [
         data(*job, entries, shield, hints=False),
-        f"<draft>\n{shield.hide(_draft(draft, entries, letter))}\n</draft>",
+        f"<draft>\n{shield.not_yours(_draft(draft, entries, letter))}\n</draft>",
     ]
     if flags:
         parts.append("<flags>\n" + "\n".join(f"- {flag}" for flag in flags) + "\n</flags>")
     if debate:
-        parts.append(f"<debate>\n{shield.hide(harmless(debate))}\n</debate>")
+        parts.append(f"<debate>\n{shield.not_yours(harmless(debate))}\n</debate>")
     if asked:
         try:
             parts.append(f"<asked>\n{shield.outgoing(harmless(asked))}\n</asked>")
@@ -169,12 +169,12 @@ def request(
     others = [f"{names[other]}: " + ("no valid answer" if answer is None else answer["verdict"]) + "\n"
               + _lines(answer, names, previous) for other, answer in previous.items() if other != member]  # fmt: skip
     discussion = f"Your objections:\n{own or '(none)'}\n\nThe other members:\n" + "\n\n".join(others)
-    return system, f"{seen}\n\n<discussion>\n{shield.hide(harmless(discussion))}\n</discussion>"
+    return system, f"{seen}\n\n<discussion>\n{shield.not_yours(harmless(discussion))}\n</discussion>"
 
 
 def places(entries: list[Entry], shield: Shield, draft: dict, letter: bool) -> Places:
     """What objections may point at in this draft, and your entries' original text (details hidden, as seen)."""
-    originals = {entry.label: shield.hide(original(entry)) for entry in entries}
+    originals = {entry.label: shield.as_seen(original(entry)) for entry in entries}
     if letter:
         return Places(originals, {}, len(draft["paragraphs"]))
     labels = {(entry.source, entry.tile.tile_id): entry.label for entry in entries}

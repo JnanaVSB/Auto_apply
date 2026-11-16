@@ -2,6 +2,7 @@
 
 import asyncio
 import email.parser
+import hashlib
 import logging
 import mimetypes
 import re
@@ -330,9 +331,17 @@ def create_app(
     @app.post("/add/job")
     async def add_job(request: Request) -> Response:
         form = request.state.form
+        link, company, title = form.get("link", ""), form.get("company", ""), form.get("title", "")
+        # "None of these" sends back this mark of the link, company and title the list was shown for: an edited one is
+        # checked again. Not a secret (you are logged in, and the anti-forgery check stays): only "what you saw"
+        seen = hashlib.sha256(repr((link, company, title)).encode()).hexdigest()
+        if form.get("seen") != seen:
+            alikes, more = actions.look_alikes(request.app.state.conn, link, company, title)
+            if alikes:  # shown first, and nothing is saved: opening one of them is "it's this one"
+                return _page(request, "add.html", form=form, alikes=alikes, more=more, seen=seen)
         message, job_id = await run_in_threadpool(  # beside the dashboard: sites can take a while to answer
-            actions.add_job, data_dir, request.app.state.collector.fetcher, form.get("link", ""),
-            form.get("company", ""), form.get("title", ""), form.get("job_text", ""),
+            actions.add_job, data_dir, request.app.state.collector.fetcher, link, company, title,
+            form.get("job_text", ""),
         )  # fmt: skip
         return _page(request, "add.html", form=form, job_message=message, job_id=job_id)
 

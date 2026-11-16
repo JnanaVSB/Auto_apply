@@ -121,6 +121,19 @@ def test_add_a_board_job_ignores_filters_and_remembers_the_board(conn):
     assert one(conn, "SELECT name FROM sources") == ("greenhouse:acme",)
 
 
+def test_a_lists_link_kept_on_its_entry_is_already_saved_once_the_board_gave_the_job_its_own(conn, data_dir):
+    careers = "https://careers.acme.example/ml-intern"
+    pages = {LIST: [entry(url=careers, locations=["San Francisco, CA"])], ACME: {"jobs": [board_job()]}}
+    run(conn, data_dir, pages, extra_boards=["greenhouse:acme"])
+    assert one(conn, "SELECT id, apply_url FROM jobs") == (1, ACME_JOB)  # the board's posting gave its link
+    before = conn.execute("SELECT * FROM job_sources").fetchall()
+    assert collect.add(conn, None, careers, ask=lambda prompt: pytest.fail("asked")) == "Already saved: Acme, ML Intern"
+    assert one(conn, "SELECT count(*) FROM jobs") == (1,)
+    assert conn.execute("SELECT * FROM job_sources").fetchall() == before  # nothing added
+    assert collect.saved_job(conn, f"{careers}?utm_source=x") == 1
+    assert collect.saved_job(conn, "https://careers.acme.example/other") is None  # a link no entry gave
+
+
 def test_add_another_site_asks_for_company_and_title_once(conn):
     answers = iter(["Initech", "ML Engineer"])
     link = "https://initech.example/careers/42?utm_source=x"

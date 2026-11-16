@@ -492,6 +492,21 @@ def test_a_pass_that_needs_no_gmail_call_after_disconnect_cannot_write_its_old_p
     assert one(conn, "SELECT history_id, last_sync_on FROM gmail_sync") == (None, NOW.isoformat())  # the old time stays
 
 
+@pytest.mark.parametrize("began", [None, "2026-10-01T09:00:00+00:00"])  # disconnected, or another account's sign-in
+def test_a_pass_whose_sign_in_was_read_for_another_connection_asks_gmail_nothing(conn, acme, began):
+    signed_in(conn)
+    gmail = three_mails()
+    for call in (
+        lambda: sync.run(conn, gmail, 60, NOW, connected_on=began),
+        lambda: sync.period(conn, gmail, date(2026, 11, 1), date(2026, 11, 4), connected_on=began),
+    ):
+        with pytest.raises(GmailError, match="Gmail was disconnected, so this check stopped."):
+            call()
+    assert gmail.queries == [] and one(conn, "SELECT count(*) FROM emails")[0] == 0  # Gmail was asked nothing
+    assert one(conn, "SELECT history_id, last_sync_on FROM gmail_sync") == (None, None)
+    assert sync.run(conn, three_mails(), 60, NOW, connected_on=sync.connected(conn)).startswith("Read 3 new e-mails")
+
+
 def test_a_chosen_period_stops_the_same_way(conn, data_dir, acme):
     signed_in(conn)
     gmail = three_mails()

@@ -17,7 +17,8 @@ MAX_SHOWN = 100  # characters of what only a page says
 GONE, ADDED, UNCHECKED = "the plugin didn't see this on the form", "new on the form", "wasn't checked"
 FILE_UNCHECKED = "the app only checked that it's a file box"
 CHOICES_UNCHECKED = "its choices weren't checked"
-REWORDED = "the question's wording changed"
+REWORDED = "question changed: answer it yourself"
+QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})  # curly quote marks, as straight ones
 SENT_NOTES = {FILE_UNCHECKED, CHOICES_UNCHECKED}
 ALIKE = "two choices look the same, so pick yours on the form"
 UNSENT = {  # why an answer of yours that passed still couldn't go, by the saved kind
@@ -25,9 +26,9 @@ UNSENT = {  # why an answer of yours that passed still couldn't go, by the saved
     "consent": "your answer isn't a tick, so nothing was set",
 }
 # Each check of a saved field against the drawn one with the same key, and what is said if it fails. The key is the
-# site's own name for the question, so the guessed words and required mark aren't checked (but see _same_words), nor
-# are help, file types, the form's part and choices' values: they aren't reliably drawn, and a value is the site's own
-# code
+# site's own name for the question, so the guessed words and required mark aren't checked (but see _same_words, and
+# _words for your answers and ticks), nor are help, file types, the form's part and choices' values: they aren't
+# reliably drawn, and a value is the site's own code
 CHECKS = {
     "kind": (lambda saved, drawn: _same_kind(saved, drawn), "the kind of box changed"),
     "choices": (lambda saved, drawn: _choices(saved) == _choices(drawn), "its choices changed"),
@@ -68,6 +69,10 @@ def compare(
         as_seen = replace(found, choices=saved.choices) if unseen else found
         names = ("kind",) if saved.kind in ("file", "consent") else CHECKS
         wrong = [CHECKS[name][1] for name in names if not CHECKS[name][0](saved, found if name == "kind" else as_seen)]
+        # your answer, a remembered consent or any tick answers the question as worded (a file box: its button's words)
+        answered = saved.kind == "consent" or (line.source in (match.MINE, match.REMEMBERED) and saved.kind != "file")
+        if answered and REWORDED not in wrong and _words(saved.label) != _words(found.label):
+            wrong.append(REWORDED)
         changes += [_change(saved, what) for what in wrong]
         if wrong:
             continue
@@ -155,6 +160,14 @@ def _same_words(saved: Field, drawn: Field) -> bool:
         return True
     said, shown = (loosely(found.label).rstrip(" *✱") for found in (saved, drawn))
     return said == shown
+
+
+def _words(label: str) -> str:
+    """A question's words as your answer or tick must find them again: capitals, runs of spaces, accent and quote-mark
+    spelling and a required mark at the end aside. Any other character counts, as one can flip what an answer says:
+    "not able" isn't "notable", "café" isn't "cafe", nor "18" "< 18"."""
+    words = " ".join(unicodedata.normalize("NFC", label).translate(QUOTES).casefold().split())
+    return words[:-1].rstrip() if words.endswith(("*", "✱")) else words
 
 
 def _choices(found: Field) -> Counter[str]:

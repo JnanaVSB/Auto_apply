@@ -5,6 +5,7 @@ the lock and builds the client."""
 import json
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from types import EllipsisType
 
 import sqlcipher3
 
@@ -45,18 +46,20 @@ SORTED = f"UPDATE emails SET label = ?, labelled_by = 'local model' WHERE messag
 WAITING = f"SELECT 1 FROM emails WHERE message_id = ? AND {STILL}"  # noqa: S608
 
 
-def _watch(conn: sqlcipher3.Connection) -> tuple[Callable[[], None], str | None]:
-    """The sign-in this pass began with, and a check that raises once Disconnect (or a new connect) has changed it:
-    read afresh each time, so another connection's change is seen."""
+def connected(conn: sqlcipher3.Connection) -> str | None:
+    """When Gmail was connected (None: it isn't). Whoever takes the sign-in from the keychain reads this first and
+    hands it to `run` or `period`, so a Disconnect (or a new connect) between the two stops the pass."""
+    row = conn.execute(CONNECTED).fetchone()  # a period may be read before any pass made the row
+    return row[0] if row else None
 
-    def now() -> str | None:
-        row = conn.execute(CONNECTED).fetchone()  # a period may be read before any pass made the row
-        return row[0] if row else None
 
-    first = now()
+def _watch(conn: sqlcipher3.Connection, first: str | None | EllipsisType) -> tuple[Callable[[], None], str | None]:
+    """The sign-in this pass began with (`first`, else as it is now), and a check that raises once Disconnect (or a
+    new connect) has changed it: read afresh each time, so another connection's change is seen."""
+    first = connected(conn) if first is ... else first
 
     def check() -> None:
-        if now() != first:
+        if connected(conn) != first:
             raise GmailError(DISCONNECTED)
 
     return check, first
@@ -70,8 +73,11 @@ def run(
     role: AIRole | None = None,
     scoring: Callable[[], bool] = lambda: False,
     read_all: bool = False,
+    connected_on: str | None | EllipsisType = ...,
 ) -> str:
-    """One pass; returns its result in plain words (also saved; `failed` tells a failure's words apart). `read_all`
+    """One pass; returns its result in plain words (also saved; `failed` tells a failure's words apart). `connected_on`
+    is `connected` as read before the sign-in was taken from the keychain: a pass whose sign-in is no longer the one
+    there reads nothing. `read_all`
     ("Read all my e-mails") sorts every e-mail, not only those with a job sign. Then the local model (`role`, Ollama
     only) sorts the unclear e-mails, each only while no scoring run is using the graphics card. A GmailError is saved
     as the result and raised again; the e-mails done before it stay done, and the next pass starts from the last good
@@ -79,8 +85,9 @@ def run(
     with conn:
         conn.execute("INSERT OR IGNORE INTO gmail_sync (id) VALUES (1)")
     history_id, last_sync = conn.execute("SELECT history_id, last_sync_on FROM gmail_sync WHERE id = 1").fetchone()
-    watch, first = _watch(conn)
+    watch, first = _watch(conn, connected_on)
     try:
+        watch()  # before any call to Gmail
         ids, newest = _new_ids(gmail, history_id, last_sync, lookback_days, now, read_all)
         result = _said(*_read(conn, gmail, ids, role, scoring, read_all, watch))
         with conn:
@@ -101,12 +108,14 @@ def period(
     role: AIRole | None = None,
     scoring: Callable[[], bool] = lambda: False,
     read_all: bool = False,
+    connected_on: str | None | EllipsisType = ...,
 ) -> str:
     """The e-mails of a chosen period (both days included, in the account's time zone), sorted like a pass; its result
     in plain words. Nothing of the regular sync's is saved (its position, time and result); a GmailError is raised as
     it is. Gmail lists the newest first, so past the search limit the oldest wait for a period that ends earlier."""
     since = f"after:{start:%Y/%m/%d} before:{end + timedelta(days=1):%Y/%m/%d}"
-    watch, _ = _watch(conn)
+    watch, _ = _watch(conn, connected_on)
+    watch()  # before any call to Gmail
     ids = gmail.search(QUERY.format(since=since) + ("" if read_all else JOB_SIGNS))
     result = _said(*_read(conn, gmail, ids, role, scoring, read_all, watch), f" from {start} to {end}")
     if len(ids) >= SEARCH_LIMIT:

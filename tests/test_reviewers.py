@@ -73,6 +73,15 @@ def test_a_later_round_adds_the_debate_and_your_words_through_the_privacy_gate(s
         reviewers.shown(JOB, ENTRIES, shield, DRAFT, False, [], "", "Call 555-010-0123.")
 
 
+def test_a_debate_and_a_discussion_that_repeat_the_ads_addresses_still_reach_the_reviewers(shield):
+    theirs = "see jobs.fake-corp.com, write hr@fake-corp.com or call 1-800-555-0100, 100 Main Street"  # an ad's own
+    seen = reviewers.shown(JOB, ENTRIES, shield, DRAFT, False, [], f"HM-1 | must | Alex Example should {theirs}")
+    assert f"<debate>\nHM-1 | must | [my name] should {theirs}\n</debate>" in seen  # no PrivacyStop: it isn't yours
+    before = {"truth": checked(review({"problem": f"Alex Example should {theirs}."}), shield=shield)}
+    _, user = reviewers.request("truth", "Check.", False, seen, before, NAMES, shield)
+    assert f"problem: [my name] should {theirs}." in user.partition("<discussion>")[2]
+
+
 def test_a_letter_is_shown_by_paragraph(shield):
     seen = reviewers.shown(JOB, ENTRIES, shield, LETTER, True, [])
     assert (

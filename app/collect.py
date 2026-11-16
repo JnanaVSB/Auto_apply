@@ -60,7 +60,8 @@ LINK_BOARD = """INSERT INTO sources (name, found_by) VALUES (?, 'simplify') ON C
     DO UPDATE SET misses = 0, retired_on = NULL WHERE retired_on IS NOT NULL AND ? > retired_on"""
 NO_ROLES = jobs.Roles.from_settings(RoleSettings())  # no target roles: the same empty set for every job you add
 LISTED_BY = "SELECT count(*) FROM job_sources WHERE source = ? AND listed = 1"
-SAVED_BY_LINK = "SELECT id, company, title, description FROM jobs WHERE apply_url = ?"
+SAVED_BY_LINK = """SELECT id, company, title, description FROM jobs WHERE id = coalesce(
+    (SELECT id FROM jobs WHERE apply_url = ?1), (SELECT min(job_id) FROM job_sources WHERE url = ?1))"""
 JOINED = """SELECT company, title, description FROM jobs WHERE id = (SELECT job_id FROM job_sources
     WHERE source = 'manual' AND source_job_id = ?)"""  # the saved job your entry joined
 # Simplify's lists never give a job's text, so only a board or a feed can have written it
@@ -496,9 +497,10 @@ def collect(conn: sqlcipher3.Connection, config: Config, fetcher: Fetcher, out: 
 
 
 # The job a link was saved as: its board posting (or the typed link, for another site), else a job saved earlier with
-# that link. The saved address can differ from the typed one (the board's own link, or a job matched by its details).
+# that link, else the oldest job one of whose sources gave it (a list's link, kept when the board's took its place).
+# The saved address can differ from the typed one (the board's own link, or a job matched by its details).
 SAVED_JOB = """SELECT coalesce((SELECT job_id FROM job_sources WHERE source = ? AND source_job_id = ?),
-    (SELECT id FROM jobs WHERE apply_url = ?))"""
+    (SELECT id FROM jobs WHERE apply_url = ?3), (SELECT min(job_id) FROM job_sources WHERE url = ?3))"""
 
 
 def saved_job(conn: sqlcipher3.Connection, link: str) -> int | None:

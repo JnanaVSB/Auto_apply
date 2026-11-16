@@ -27,7 +27,7 @@
 {% elif kind == "own" %}
 <p>In use: <strong>{{ writer.model }}</strong> at your own address <code>{{ writer.address }}</code>{% if writer.key_name %} with its own key{% endif %}, thinking {{ writer.thinking }}.</p>
 {% else %}
-<p>In use: <strong>{{ models[kind][writer.model][0] if writer.model in models[kind] else writer.model }}</strong> from {{ "Anthropic" if kind == "anthropic" else "OpenAI" }} with the key "{{ writer.key_name }}", thinking {{ writer.thinking }}.</p>
+<p>In use: <strong>{{ models[kind][writer.model][0] if writer.model in models[kind] else writer.model }}</strong> from {{ "Anthropic" if kind == "anthropic" else "OpenAI" }} with the key "{{ kind }}", thinking {{ writer.thinking }}.</p>
 {% endif %}
 <form method="post" action="/settings/writer/test" class="inline">{{ csrf_field() }}{{ member_field() }}
   <button type="submit"{% if writer is none %} disabled{% endif %}>Test</button></form>

@@ -104,7 +104,13 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
             return _part(request, job, failed=str(error))
         finally:
             state.forms_reading.discard(job_id)
-        submit.save(state.conn, job_id, form, read_from, unread=unread)
+        saved = submit.load(state.conn, job_id)
+        had = {field.key: field for field in saved[0].fields if field.kind != "hidden"} if saved else {}
+        still = [field for field in form.fields if field.key in had]
+        with state.conn:  # one transaction, ended either way: a busy database leaves none open
+            if bool(form.fields) and 2 * len(still) >= len(had):  # fills.read_form's rule: a half read blanks nothing
+                preview.asked_something_else(state.conn, job_id, had, form.fields)
+            submit.save(state.conn, job_id, form, read_from, unread=unread)
         return _part(request, job, note=remember(state.conn, data_dir, job))
 
     @app.post("/jobs/{job_id:int}/form/answer")

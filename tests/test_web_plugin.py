@@ -2226,6 +2226,28 @@ def late_job(conn):
     return job
 
 
+def test_a_question_reworded_on_the_page_is_left_empty_and_the_panel_says_so(door, conn, data_dir, paired):
+    ticket = running(door, conn, data_dir, late_job(conn))
+    said = [{"question": "Tell us about your visa", "what": "question changed: answer it yourself"}]
+    answer = send(door, ticket, [NAME_BOX, LATE_BOX | {"label": "Tell us about your record"}]).json()
+    assert answer == {"go": True, "pack": [NAME_PACK], "unsent": {"count": 1, "shown": said}}
+    assert changes(conn) == said  # the job's box says it too
+    assert one(conn, "SELECT answer, given_by FROM form_answers WHERE field = 'late_question'") == (
+        "A made-up answer",
+        "you",
+    )
+
+
+def test_an_answer_kept_without_its_wording_is_not_filled_and_is_asked_again(door, conn, data_dir, paired):
+    job = late_job(conn)
+    with conn:  # as a row from before version 19
+        conn.execute("UPDATE form_answers SET wording = '' WHERE field = 'late_question'")
+    assert send(door, running(door, conn, data_dir, job), [NAME_BOX, LATE_BOX]).json()["pack"] == [NAME_PACK]
+    found = next(line for line in preview.preview(conn, data_dir, job).lines if line.field.key == "late_question")
+    assert found.source != match.MINE and found.note.startswith(match.CHANGED)
+    assert one(conn, "SELECT answer FROM form_answers WHERE field = 'late_question'") == ("A made-up answer",)
+
+
 def test_more_is_refused_before_the_first_answer_and_for_another_browser(door, conn, data_dir, paired):
     pair(conn, SECOND_KEY, "Second", plugin=OTHER_PLUGIN)
     ticket = running(door, conn, data_dir, late_job(conn))

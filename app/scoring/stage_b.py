@@ -81,7 +81,7 @@ def message(resume: str, title: str, description: str | None, shield: privacy.Sh
     ad = f"{title}\n{description or ''}".strip().translate(LOOK_ALIKES)
     sent = ad
     if shield is not None:  # an ad holds web addresses, so it skips the last check
-        resume, sent = _outgoing(resume, shield), shield.hide(ad)
+        resume, sent = _outgoing(resume, shield), shield.not_yours(ad)
     return f"Candidate's resume:\n{resume}\n\n<job>\n{sent}\n</job>", ad
 
 

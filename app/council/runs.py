@@ -192,7 +192,7 @@ def put_back(
     today = shield_for(conn, config, entries, contact)
     changed = [DETAIL_KINDS.get(re.sub(r"[- ][0-9]+$", "", placeholder[1:-1].lower()), "a link")
                for placeholder, value in draft["details"].items()
-               if not privacy.PLACEHOLDER.fullmatch(today.hide(value))]  # fmt: skip
+               if not today.knows(value)]  # fmt: skip
     note = DETAIL_CHANGED.format(" and ".join(dict.fromkeys(changed))) if changed else None
     return partial(privacy.restore, details=draft["details"]), note
 

@@ -1184,6 +1184,16 @@ def test_add_job_after_a_share_goes_through_the_usual_rules(phone, conn):
     assert re.search(r'class="result" role="status">[^<]*simplify', response.text)
 
 
+def test_add_job_on_the_phone_shows_the_look_alikes_and_adds_nothing(phone, conn):
+    cookie, session = phone_login(phone)
+    with conn:
+        job_id = add_job(conn, "ML Engineer", company="Initech", match_key="initech|mlengineer|")
+    before = jobs_saved(conn)
+    data = {"link": "https://www.indeed.com/viewjob?jk=1", "company": "Initech", "title": "ML Engineer"}
+    response = phone.post("/add/job", data=data | {"csrf_token": session.csrf}, headers=cookie | ORIGIN)
+    assert f'<a href="/jobs/{job_id}">Initech, ML Engineer</a>' in response.text and jobs_saved(conn) == before
+
+
 def test_the_laptop_ignores_a_shared_link_with_the_setting_on_or_empty(either):
     log_in(either)
     assert job_box(either.get("/add", params={"link": SHARED, "text": SHARED})) == ""
