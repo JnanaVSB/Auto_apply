@@ -1009,6 +1009,22 @@ def connect(data_dir: Path) -> sqlcipher3.Connection:
         ) from None
 
 
+def new_empty(path: Path) -> None:
+    """A new, empty database at `path`, locked with the key already in the keychain, so recovery.key opens it too.
+
+    Reads the key only: the keychain, recovery.key and the master password are left as they are. Never replaces a file.
+    """
+    if path.exists():
+        raise DatabaseError(f"{path.name} is already in the data folder; it was left as it is.")
+    key_hex = get_secret(KEY_NAME)
+    if key_hex is None:
+        raise DatabaseError("Database key not found in the keychain. Run: python -m app.db recover")
+    with closing(_connect(path, _raw_key(key_hex), create=True)) as conn:
+        _upgrade(conn, 0)
+        _use_wal(conn)
+    path.chmod(0o600)
+
+
 def recover(data_dir: Path, master_password: str) -> None:
     conn, key_hex = _open_recovery(data_dir, master_password)
     conn.close()
