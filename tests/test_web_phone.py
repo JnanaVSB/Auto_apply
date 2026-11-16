@@ -657,10 +657,11 @@ def test_the_writer_keys_are_refused_on_the_phone_but_the_page_is_shown(phone, d
         page.status_code == 200 and writer_settings.ON_THE_LAPTOP in text and "<strong>OpenAI</strong>: saved" in text
     )
     assert 'name="key"' not in page.text and "Remove key" not in page.text  # no key form on the phone
-    for form in ({"key": "fake-key-5678"}, {"remove": "1"}):
-        response = phone.post("/settings/keys/openai", data=form | {"csrf_token": session.csrf},
-                              headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
-        assert (response.status_code, writer_settings.ON_THE_LAPTOP in words(response)) == (403, True)
+    for name in ("openai", "own"):  # your own address's key form too: refused before anything is read
+        for form in ({"key": "fake-key-5678"}, {"remove": "1"}):
+            response = phone.post(f"/settings/keys/{name}", data=form | {"csrf_token": session.csrf},
+                                  headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
+            assert (response.status_code, writer_settings.ON_THE_LAPTOP in words(response)) == (403, True)
     assert get_secret("openai") == "fake-key-1234"  # neither changed nor removed
 
 
@@ -669,7 +670,8 @@ SAVED_OWN = "      service: openai-compatible\n      model: my-model\n      addr
 
 def writer_config(tmp_path, data_dir, monkeypatch, key=True, member="writer", address="https://a.example/v1"):
     """A settings file whose Writer (or other member) uses your own address (a.example), with or without a key."""
-    role = SAVED_OWN.replace("https://a.example/v1", address) + ("      key_name: own-address\n" if key else "")
+    key_line = f"      key_name: {writer_settings.own_key_name(address)}\n" if key else ""
+    role = SAVED_OWN.replace("https://a.example/v1", address) + key_line
     (tmp_path / "config.yaml").write_text(f"data_dir: {data_dir}\nai:\n  {member}:\n{role}", encoding="utf-8")
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.yaml")
     monkeypatch.setattr(writer_settings.ollama, "installed", lambda *args: [])
@@ -741,7 +743,8 @@ def test_the_phone_may_untick_a_key_on_the_same_host_but_not_change_the_host_wit
     path = writer_config(tmp_path, data_dir, monkeypatch, key=True)
     cookie, session = phone_login(phone)
     moved = phone.post(writer_settings.PAGE, data=own_form(session, "https://b.example/v1"), headers=cookie | ORIGIN)
-    assert writer_settings.ADDRESS_ON_THE_LAPTOP in words(moved) and saved_writer(path).key_name == "own-address"
+    assert writer_settings.ADDRESS_ON_THE_LAPTOP in words(moved)
+    assert saved_writer(path).key_name == writer_settings.own_key_name("https://a.example/v1")
     unticked = phone.post(writer_settings.PAGE, data=own_form(session, "https://a.example/v1"),
                           headers=cookie | ORIGIN, follow_redirects=False)  # fmt: skip
     assert unticked.status_code == 303 and saved_writer(path).key_name is None
@@ -764,7 +767,8 @@ def test_the_phone_may_still_change_the_model_and_test_an_address_that_keeps_its
             phone.post(writer_settings.PAGE, data=form, headers=cookie | ORIGIN, follow_redirects=False).status_code
             == 303
         )
-        assert saved_writer(path).address == same_place and saved_writer(path).key_name == "own-address"
+        assert saved_writer(path).address == same_place  # the same place: still its key, under the same name
+        assert saved_writer(path).key_name == writer_settings.own_key_name("https://a.example/v1")
 
 
 @pytest.mark.parametrize("address", ["http://192.168.1.5/v1", "http://192.168.1.5:443/v1"])
@@ -775,7 +779,8 @@ def test_the_phone_cannot_move_a_saved_key_from_https_to_plain_http(phone, tmp_p
         writer_settings.PAGE, data=own_form(session, address, needs_key="on"), headers=cookie | ORIGIN
     )
     assert response.status_code == 200 and writer_settings.ADDRESS_ON_THE_LAPTOP in words(response)
-    assert (saved_writer(path).address, saved_writer(path).key_name) == ("https://192.168.1.5/v1", "own-address")
+    saved = saved_writer(path)
+    assert (saved.address, saved.key_name) == ("https://192.168.1.5/v1", writer_settings.own_key_name(saved.address))
 
 
 def test_the_laptop_still_moves_a_key_to_another_host(laptop, tmp_path, data_dir, monkeypatch):

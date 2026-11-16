@@ -20,6 +20,7 @@ from app.keychain import get_secret
 TIMEOUT_SECONDS = 120  # per answer; the first answer of the day also loads the model (about 20 s)
 CHECK_SECONDS = 10
 MAX_WAIT_DIGITS = 6  # a Retry-After longer than this (over 11 days) is not a number of seconds we believe
+SHARED_KEY = "own-address"  # the key all own addresses once shared: never sent now, as each address has its own
 
 
 class Usage(NamedTuple):
@@ -190,6 +191,11 @@ def answer_data(reply: httpx.Response) -> dict:
 
 
 def _key(role: AIRole) -> str:
+    if role.key_name == SHARED_KEY:  # refused before the keychain is read: even while still saved, it goes nowhere
+        raise StopScoring(
+            "The key saved before was shared by every own address, so it is no longer sent. Open Settings, Writer, "
+            f"and save the key for {urlsplit(role.address).hostname} again."
+        )
     key = get_secret(role.key_name)
     if not key:
         raise StopScoring(f"No key is saved in the keychain under the name '{role.key_name}'.")

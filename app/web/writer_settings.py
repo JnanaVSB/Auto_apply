@@ -2,8 +2,10 @@
 test, the spending limits and the one-page switch. With ?member=, the same picker chooses a council member's model
 (app/web/council_settings.py). Keys go only into the keychain: never shown back, never in a file."""
 
+import hashlib
 import re
 from collections.abc import Callable
+from contextlib import suppress
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -21,7 +23,7 @@ from app.web import actions, security
 PAGE = "/settings/writer"
 ON_THE_LAPTOP = "Change your keys on the laptop."
 ADDRESS_ON_THE_LAPTOP = "Change the address of a service that uses a key on the laptop."
-KEYS = {"anthropic": "Anthropic", "openai": "OpenAI", "own-address": "Your own address"}  # keychain name: shown name
+KEYS = {"anthropic": "Anthropic", "openai": "OpenAI"}  # keychain name: shown name (your own address's: own_key_name)
 KEY = re.compile(r"[\x21-\x7e]{1,500}")  # a key as services give them: visible characters, no spaces
 NUMBER = re.compile(r"[0-9]{1,5}(\.[0-9]{1,6})?")  # a price or a limit; anything else is kept, so the check names it
 WHOLE = re.compile(r"[0-9]{1,9}")
@@ -70,17 +72,30 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
     @app.post("/settings/keys/{name}")
     async def save_key(request: Request, name: str) -> Response:
         security.laptop_only(request, ON_THE_LAPTOP)  # before the form's key is read or the keychain touched
-        if name not in KEYS:
+        if name not in (*KEYS, "own"):
             raise HTTPException(404)
-        form, remove = request.state.form, bool(request.state.form.get("remove"))
+        form, back, shown = request.state.form, "", f"'{name}'"
+        remove = bool(form.get("remove"))
+        if name == "own":  # the key of the member's saved own address, under that address's name only
+            try:
+                config = load_config()
+            except ConfigError as error:
+                return page(request, "writer_settings.html", file_problem=str(error))
+            member = _member(request, config)
+            role = _role_of(config, member)
+            where = _where(role.address) if _own_key(role) else ""
+            if not where or form.get("origin") != where:  # a page opened for another address, or before a change
+                problem = "Not saved: the address changed since this page was opened; reload it, then save the key."
+                return await _view(request, page, problem=problem)
+            name, back, shown = role.key_name, f"member={member}&", f"the {key_label(role)}"
         if not remove and not KEY.fullmatch(form.get("key", "")):
             return await _view(request, page, problem="Not saved: paste the whole key, without spaces.")
         try:
             delete_secret(name) if remove else set_secret(name, form["key"])
-        except KeychainError as error:
-            return await _view(request, page, problem=str(error))
+        except KeychainError as error:  # your own address's key is named by its host, never by its coded name
+            return await _view(request, page, problem=str(error).replace(f"'{name}'", shown))
         request.app.state.preparer.resume()  # a service paused for its key is tried again
-        return RedirectResponse(f"{PAGE}?saved={'removed' if remove else 'key'}", 303)
+        return RedirectResponse(f"{PAGE}?{back}saved={'removed' if remove else 'key'}", 303)
 
     @app.post("/settings/limits")
     async def save_limits(request: Request) -> Response:
@@ -127,6 +142,28 @@ def _origin(address: str) -> tuple[str, str, int | None] | None:
     return (parts.scheme, parts.hostname, port) if parts.hostname else None
 
 
+def _where(address: str) -> str:
+    """Where an address sends its requests, as one text such as https://example.org:443; empty when it can't be read."""
+    origin = _origin(address)
+    return "{}://{}:{}".format(*origin) if origin else ""
+
+
+def own_key_name(address: str) -> str:
+    """The keychain name of your own address's key: one per scheme, host and port, so a key is only ever sent where it
+    was saved. An address that can't be read (a port out of range, say) is named by its whole text instead."""
+    return "own-" + hashlib.sha256((_where(address) or address).encode()).hexdigest()[:16]
+
+
+def _own_key(role: AIRole | None) -> bool:
+    """Whether the role is your own address using the key saved for that address."""
+    return bool(role and role.own and role.key_name == own_key_name(role.address))
+
+
+def key_label(role: AIRole) -> str:
+    """A role's key as messages name it: by its name, or by host for your own address's key (whose name is a code)."""
+    return f"key for {urlsplit(role.address).hostname}" if _own_key(role) else f"key '{role.key_name}'"
+
+
 def _role_of(config: Config, member: str) -> AIRole | None:
     return config.ai.writer if member == "writer" else config.ai.members[member]
 
@@ -161,7 +198,7 @@ def _role(form: dict[str, str], current: AIRole | None, installed: list[str]) ->
         return {}, "Choose one of the four kinds of model."
     address = form.get("address", "").strip().rstrip("/")
     role = {"service": "openai-compatible", "model": model, "address": address, "thinking": thinking}
-    role |= {"key_name": "own-address"} if form.get("needs_key") else {}
+    role |= {"key_name": own_key_name(address)} if form.get("needs_key") else {}
     role |= {name: number(form[name]) for name in ("price_input", "price_output") if form.get(name, "").strip()}
     confirmed = current is not None and current.own and current.address == address
     if not confirmed and not form.get("confirm"):
@@ -187,12 +224,50 @@ def _kind(role: AIRole) -> str:
     return {"ollama": "local", "anthropic": "anthropic"}.get(role.service) or ("own" if role.own else "openai")
 
 
-def saved_keys() -> dict[str, bool | None]:
-    """Whether each key is saved; None when the keychain can't be read."""
+def saved_keys(*names: str | None) -> dict[str, bool | None]:
+    """Whether Anthropic's and OpenAI's keys, and the keys named, are saved; None when the keychain can't be read."""
+    every = dict.fromkeys([*KEYS, *filter(None, names)])
     try:
-        return {name: get_secret(name) is not None for name in KEYS}
+        return {name: get_secret(name) is not None for name in every}
     except KeychainError:
-        return dict.fromkeys(KEYS)
+        return dict.fromkeys(every)
+
+
+def move_shared_key() -> None:
+    """Run once as the dashboard starts: every role still on the key all own addresses used to share is given its own
+    address's key name. When those roles all use one address, the shared key moves there and its old entry goes (a
+    different key already saved there is never overwritten: the old entry then stays, unused); with several, none is
+    guessed: each says "not saved" and the old entry stays, unused. Safe to stop at any point and to run again; a
+    missing or broken settings file, or a keychain that can't be read, leaves it for the next start (meanwhile the
+    shared key is refused when sending, in app/llm)."""
+    try:
+        ai = load_config().ai
+    except (ConfigError, OSError, ValueError):  # ValueError: a settings file that isn't text
+        return
+    roles = {"writer": ai.writer, "evaluator": ai.evaluator, **ai.members}
+    names = {member: own_key_name(role.address) for member, role in roles.items()
+             if role and role.key_name == llm.SHARED_KEY}  # fmt: skip
+    if not names:
+        return  # nothing uses it: an old entry, if any, is left alone
+    target, *others = set(names.values())  # others: several addresses, so none gets the shared key
+    moved = False  # whether the shared key now sits under its one address's name: only then may its old entry go
+    try:
+        if not others and (key := get_secret(llm.SHARED_KEY)):
+            if get_secret(target) is None:
+                set_secret(target, key)
+            moved = get_secret(target) == key
+    except KeychainError:
+        return
+
+    def change(old: dict) -> dict:
+        section = old["ai"]
+        for member, name in names.items():
+            section = _with(section, member, roles[member].model_dump(exclude_none=True) | {"key_name": name})
+        return old | {"ai": section}
+
+    if actions.update_settings(change) is None and moved:
+        with suppress(KeychainError):  # if it stays, no role names it any more
+            delete_secret(llm.SHARED_KEY)
 
 
 def _values(writer: AIRole | None, evaluator: AIRole, typed: dict[str, str] | None) -> dict[str, dict[str, str]]:
@@ -221,19 +296,23 @@ async def _view(
     except ConfigError as error:
         return page(request, "writer_settings.html", file_problem=str(error))
     member = _member(request, config)
-    writer, evaluator, keys = _role_of(config, member), config.ai.evaluator, saved_keys()
+    writer, evaluator = _role_of(config, member), config.ai.evaluator
+    keys = saved_keys(writer and writer.key_name)
+    own_origin = _where(writer.address) if _own_key(writer) else ""
+    key_rows = [(name, label, keys[name]) for name, label in KEYS.items()]  # each key form: name, label, saved
+    key_rows += [("own", f"Key for {own_origin}", keys.get(writer.key_name))] if own_origin else []
     name = reviewers.name(member, config.ai.names) if member != "writer" else ""
     local_scorer = evaluator.service == "ollama"
     warnings = [
         SWAP if writer and writer.service == "ollama" and local_scorer
         and (writer.model, writer.context) != (evaluator.model, evaluator.context) else "",
         NOT_COUNTED if writer and writer.own and writer.price_input is None else "",
-        f"No key is saved under '{writer.key_name}': add it in Keys below."
-        if writer and writer.key_name and keys[writer.key_name] is False else "",
+        f"No {key_label(writer)} is saved: add it in Keys below."
+        if writer and writer.key_name and keys.get(writer.key_name) is False else "",
     ]  # fmt: skip
     return page(
-        request, "writer_settings.html", writer=writer, kind=writer and _kind(writer), keys=keys, names=KEYS,
-        member=member, member_name=name, on_the_laptop=ON_THE_LAPTOP,
+        request, "writer_settings.html", writer=writer, kind=writer and _kind(writer), key_rows=key_rows,
+        own_origin=own_origin, member=member, member_name=name, on_the_laptop=ON_THE_LAPTOP,
         values=_values(writer, evaluator, typed), installed=await run_in_threadpool(ollama.installed, OLLAMA),
         models={kind: prices.models(kind) for kind in ("anthropic", "openai")}, checked=prices.checked(),
         spending=config.spending, one_page=config.documents.one_page, warnings=[line for line in warnings if line],

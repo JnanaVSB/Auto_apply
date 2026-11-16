@@ -146,6 +146,7 @@ def create_app(
     app.state.scorer = Scorer(data_dir, app.state.collector.fetcher)
     app.state.preparer = Preparer(data_dir)  # the council's runner
     app.state.mailer = Mailer(data_dir)  # the Gmail sync
+    writer_settings.move_shared_key()  # once, before anything can send a key; it never stops the dashboard starting
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
     @app.exception_handler(HTTPException)

@@ -15,7 +15,7 @@ from app.config import OPENAI_HOST, REVIEWERS, AIRole, Config, ConfigError, load
 from app.council import automatic, estimate, reviewers
 from app.resume import CONTROL
 from app.web import actions
-from app.web.writer_settings import OPENAI_ADDRESS, SWAP, saved_keys
+from app.web.writer_settings import OPENAI_ADDRESS, SWAP, key_label, saved_keys
 
 PAGE = "/settings/council"
 GEMMA, QWEN = "gemma4:26b-a4b-it-q8_0", "qwen3.6:35b-a3b"
@@ -88,8 +88,9 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             except ConfigError:
                 missing = None
             if missing:
-                return _view(request, page, problem=f"Not saved: automatic preparation needs the key '{missing}' "
-                                                    "saved first (Writer settings, Keys).", typed=form)  # fmt: skip
+                label = next(key_label(role) for role in roles if role.key_name == missing)
+                return _view(request, page, problem=f"Not saved: automatic preparation needs the {label} saved "
+                                                    "first (Writer settings, Keys).", typed=form)  # fmt: skip
         return _saved(request, page, "council", lambda old: old | {"council": council}, form)
 
     @app.post(f"{PAGE}/members")
@@ -176,8 +177,8 @@ def _view(request: Request, page, problem: str | None = None, typed: dict | None
         config = load_config()
     except ConfigError as error:
         return page(request, "council_settings.html", file_problem=str(error))
-    keys, council = saved_keys(), config.council
-    names, roles = config.ai.names, {"writer": config.ai.writer} | config.ai.members
+    names, roles, council = config.ai.names, {"writer": config.ai.writer} | config.ai.members, config.council
+    keys = saved_keys(*(role.key_name for role in roles.values() if role))
     conn = request.app.state.conn
     rows = [{
         "member": member, "name": "Writer" if member == "writer" else reviewers.name(member, names), "role": role,
@@ -186,7 +187,7 @@ def _view(request: Request, page, problem: str | None = None, typed: dict | None
     } for member, role in roles.items()]  # fmt: skip
     writer, truth, evaluator = config.ai.writer, config.ai.truth, config.ai.evaluator
     missing = sorted(
-        {role.key_name for role in roles.values() if role and role.key_name and keys.get(role.key_name) is False}
+        {key_label(role) for role in roles.values() if role and role.key_name and keys.get(role.key_name) is False}
     )
     switching = evaluator.service == "ollama" and any(
         role and role.service == "ollama" and (role.model, role.context) != (evaluator.model, evaluator.context)
@@ -194,7 +195,7 @@ def _view(request: Request, page, problem: str | None = None, typed: dict | None
     )
     warnings = [
         SAME.format(_company(truth)) if writer and truth and _company(writer) == _company(truth) else "",
-        *(f"No key is saved under '{name}': add it on the Writer settings page." for name in missing),
+        *(f"No {label} is saved: add it on the Writer settings page." for label in missing),
         SWAP if switching else "",
     ]
     costs = [row["cost"] for row in rows]

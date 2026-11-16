@@ -16,7 +16,7 @@ from app.config import AISettings, load_config
 from app.keychain import SERVICE
 from app.llm import prices
 from app.scoring import stage_b
-from app.web import scoring_settings
+from app.web import scoring_settings, writer_settings
 
 FAKE_KEY = "fake-key-123"  # tests only
 PAGE = scoring_settings.PAGE
@@ -137,7 +137,7 @@ def test_the_key_is_saved_only_in_the_keychain_for_its_host_and_never_shown(clie
     assert scoring(settings_file)[0].key_name == name
     text = post(client, PAGE + "/key", key=FAKE_KEY, host="scoring.example.net").text
     assert fake_keychain.store[(SERVICE, name)] == FAKE_KEY
-    assert (SERVICE, "own-address") not in fake_keychain.store  # the Writer's own-address key is a different one
+    assert (SERVICE, writer_settings.own_key_name(OWN["address"])) not in fake_keychain.store  # the Writer's: another
     assert "Key saved." in text and FAKE_KEY not in text and FAKE_KEY not in settings_file.read_text(encoding="utf-8")
     assert "saved for scoring.example.net" in text and "Remove key" in text
     assert 'name="host" value="scoring.example.net"' in text  # the host this key form was shown for

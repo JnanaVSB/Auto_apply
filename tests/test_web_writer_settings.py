@@ -1,19 +1,27 @@
 """The Writer settings page, on a temporary settings file and the fake keychain (never the real ones)."""
 
+import re
+
+import httpx
 import pytest
 from helpers import csrf, log_in
 from keyring.errors import KeyringLocked
 from markupsafe import escape
 from test_web_settings import ORIGINAL
 
-from app import config
+from app import config, llm
 from app.config import load_config
+from app.fetch import Fetcher
 from app.keychain import SERVICE
-from app.web import writer_settings
+from app.web import actions, main, writer_settings
 
 FAKE_KEY = "fake-key-123"  # tests only
 DOWNLOADED = ["gemma4:26b-a4b-it-q8_0", "qwen3:14b"]
 OWN = {"kind": "own", "address": "https://models.example.org/v1", "model": "my-model", "thinking": "off"}
+OTHER = OWN | {"address": "https://other.example.org/v1"}
+HERE, THERE = "https://models.example.org:443", "https://other.example.org:443"  # as their key forms name them
+STALE = "Not saved: the address changed since this page was opened; reload it, then save the key."
+SHARED = "own-address"  # the one key every own address used to share
 
 
 @pytest.fixture
@@ -95,7 +103,8 @@ def test_anthropic_and_openai_use_their_own_keys(client, settings_file):
     role = writer(settings_file)
     assert (role.service, role.model, role.key_name, role.thinking) == ("anthropic", "claude-sonnet-5-5", "anthropic",
                                                                         "high")  # fmt: skip
-    assert "No key is saved under &#39;anthropic&#39;" in text and "In use: <strong>Claude Sonnet 5.5</strong>" in text
+    assert "No key &#39;anthropic&#39; is saved: add it in Keys below." in text
+    assert "In use: <strong>Claude Sonnet 5.5</strong>" in text
     post(client, "/settings/writer", kind="openai", model="gpt-6.1-terra", thinking="off")
     role = writer(settings_file)
     assert (role.address, role.key_name, role.own) == ("https://api.openai.com/v1", "openai", False)
@@ -114,7 +123,8 @@ def test_your_own_address_is_confirmed_once_and_may_have_a_key_and_prices(client
     assert escape(writer_settings.NOT_COUNTED) in text
     text = post(client, "/settings/writer", **OWN, needs_key="on", price_input="0.2", price_output="0.6").text
     role = writer(settings_file)  # the same address: no new confirmation needed
-    assert (role.key_name, role.price_input, role.price_output) == ("own-address", 0.2, 0.6)
+    assert (role.price_input, role.price_output) == (0.2, 0.6)
+    assert role.key_name == writer_settings.own_key_name(OWN["address"])
     assert escape(writer_settings.NOT_COUNTED) not in text and 'name="needs_key" value="on" checked' in text
     changed = OWN | {"address": "http://192.168.1.5:8000/v1"}
     assert "Tick the box" in post(client, "/settings/writer", **changed).text
@@ -144,7 +154,7 @@ def test_keychain_trouble_is_named_never_the_key(client, fake_keychain, monkeypa
     assert "Could not save &#39;openai&#39; in the OS keychain (KeyringLocked)" in text and FAKE_KEY not in text
     monkeypatch.setattr(fake_keychain, "get_password", locked)
     assert text.count("the keychain can&#39;t be read") == 0
-    assert client.get("/settings/writer").text.count("the keychain can&#39;t be read") == 3
+    assert client.get("/settings/writer").text.count("the keychain can&#39;t be read") == 2  # Anthropic's, OpenAI's
 
 
 def test_the_test_button_checks_the_chosen_writer(client, monkeypatch):
@@ -164,3 +174,184 @@ def test_the_limits_and_the_one_page_switch_are_saved_and_checked(client, settin
     before = settings_file.read_text(encoding="utf-8")
     text = post(client, "/settings/limits", daily="900", monthly="80", one_page="on").text
     assert "spending.daily" in text and 'value="900"' in text and settings_file.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize(
+    "other",
+    ["https://other.example.org/v1", "https://models.example.org:8443/v1", "http://models.example.org/v1",
+     "http://models.example.org:443/v1"],
+)  # fmt: skip
+def test_each_address_gets_a_key_name_of_its_own(other):
+    assert writer_settings.own_key_name(other) != writer_settings.own_key_name(OWN["address"])
+
+
+def test_the_same_address_gets_the_same_key_name_however_it_is_written():
+    written = (OWN["address"], "https://models.example.org:443/v2", "HTTPS://Models.Example.org/v1/")
+    names = {writer_settings.own_key_name(address) for address in written}
+    assert len(names) == 1 and re.fullmatch(r"own-[0-9a-f]{16}", names.pop())  # as the settings' rule allows
+    for broken in ("https://[x", "https://models.example.org:99999/v1", ""):  # refused when saved; never a crash
+        assert re.fullmatch(r"own-[0-9a-f]{16}", writer_settings.own_key_name(broken))
+
+
+def test_a_key_stays_with_its_address_and_a_new_address_starts_without_one(client, settings_file, fake_keychain):
+    post(client, "/settings/writer", **OWN, needs_key="on", confirm="on")
+    first = writer(settings_file).key_name
+    text = client.get("/settings/writer").text
+    assert "No key for models.example.org is saved: add it in Keys below." in text and "with its own key" in text
+    assert f"Key for {HERE}" in text and f'name="origin" value="{HERE}"' in text and first not in text
+    text = post(client, "/settings/keys/own", key=FAKE_KEY, origin=HERE).text
+    assert fake_keychain.store[(SERVICE, first)] == FAKE_KEY and "Key saved." in text and "No key for" not in text
+    assert FAKE_KEY not in text
+    text = post(client, "/settings/writer", **OTHER, needs_key="on", confirm="on").text
+    second = writer(settings_file).key_name
+    assert second not in (first, None) and (SERVICE, second) not in fake_keychain.store
+    assert "No key for other.example.org is saved" in text and fake_keychain.store[(SERVICE, first)] == FAKE_KEY
+    sent = []
+    with pytest.raises(llm.StopScoring, match="No key is saved in the keychain"):
+        llm.call(writer(settings_file), "rules", "texts", {}, transport=httpx.MockTransport(sent.append))
+    assert sent == []  # nothing went to the new address, least of all the first address's key
+    post(client, "/settings/writer", **OWN, needs_key="on", confirm="on")  # back to the first address: its key again
+    assert writer(settings_file).key_name == first and "No key for" not in client.get("/settings/writer").text
+
+
+def test_a_reviewer_at_another_address_never_gets_the_writers_key(client, settings_file):
+    post(client, "/settings/writer", **OWN, needs_key="on", confirm="on")
+    post(client, "/settings/writer", member="truth", **OTHER, needs_key="on", confirm="on")
+    post(client, "/settings/keys/own", key=FAKE_KEY, origin=HERE)  # the Writer's
+    sent = []
+
+    def service(request):
+        sent.append((request.url.host, request.headers.get("authorization")))
+        return httpx.Response(200, json={"data": [{"id": "my-model"}]})
+
+    ai, fake = load_config(settings_file).ai, httpx.MockTransport(service)
+    llm.check(ai.writer, fake)
+    with pytest.raises(llm.StopScoring, match="No key is saved in the keychain"):
+        llm.call(ai.truth, "rules", "texts", {}, transport=fake)
+    assert sent == [("models.example.org", f"Bearer {FAKE_KEY}")]  # the Writer's key went to the Writer's address only
+
+
+def test_the_key_form_saves_only_for_the_address_its_page_showed(client, settings_file, fake_keychain):
+    assert STALE in post(client, "/settings/keys/own", key=FAKE_KEY, origin=HERE).text  # no own address yet
+    post(client, "/settings/writer", **OWN, needs_key="on", confirm="on")
+    post(client, "/settings/writer", member="truth", **OTHER, needs_key="on", confirm="on")
+    before = dict(fake_keychain.store)
+    for origin in (THERE, "https://models.example.org", ""):  # not what the Writer's page showed
+        assert STALE in post(client, "/settings/keys/own", key=FAKE_KEY, origin=origin).text
+    assert fake_keychain.store == before
+    response = post(client, "/settings/keys/own", member="truth", key="fake-key-456", origin=THERE)
+    assert "?member=truth&saved=key" in str(response.url) and "Model for the Truth checker" in response.text
+    post(client, "/settings/keys/own", key=FAKE_KEY, origin=HERE)
+    first, second = map(writer_settings.own_key_name, (OWN["address"], OTHER["address"]))
+    assert (fake_keychain.store[(SERVICE, first)], fake_keychain.store[(SERVICE, second)]) == (FAKE_KEY, "fake-key-456")
+    assert "Key removed." in post(client, "/settings/keys/own", remove="1", origin=HERE).text
+    assert (SERVICE, first) not in fake_keychain.store and fake_keychain.store[(SERVICE, second)] == "fake-key-456"
+    assert post(client, "/settings/keys/own-address", key=FAKE_KEY).status_code == 404  # the old shared name
+    post(client, "/settings/writer", kind="anthropic", model="claude-opus-5-5", thinking="high")
+    assert STALE in post(client, "/settings/keys/own", key=FAKE_KEY, origin=HERE).text  # no own address any more
+    assert (SERVICE, first) not in fake_keychain.store
+
+
+def test_keychain_trouble_names_your_own_address_by_its_host_never_its_coded_name(client, fake_keychain, monkeypatch):
+    post(client, "/settings/writer", **OWN, needs_key="on", confirm="on")
+
+    def locked(*args):
+        raise KeyringLocked("locked")
+
+    monkeypatch.setattr(fake_keychain, "set_password", locked)
+    text = post(client, "/settings/keys/own", key=FAKE_KEY, origin=HERE).text
+    assert "Could not save the key for models.example.org in the OS keychain (KeyringLocked)" in text
+    assert writer_settings.own_key_name(OWN["address"]) not in text and FAKE_KEY not in text
+
+
+def shared(**addresses):
+    """Members on your own addresses (x1: one you added), all still on the key every own address used to share."""
+    role = {"service": "openai-compatible", "model": "my-model", "key_name": SHARED}
+    ai = {member: role | {"address": address} for member, address in addresses.items() if member != "x1"}
+    if "x1" in addresses:
+        ai["extra"] = [{"id": "x1", "name": "Recruiter", "role": role | {"address": addresses["x1"]}}]
+    assert actions.update_settings(lambda old: old | {"ai": ai}) is None
+
+
+def test_the_shared_key_moves_to_its_one_address_and_its_old_entry_goes(settings_file, fake_keychain):
+    shared(writer="https://a.example/v1", truth="https://a.example:443/v2", x1="https://A.example/v3")
+    fake_keychain.store[(SERVICE, SHARED)] = FAKE_KEY
+    writer_settings.move_shared_key()
+    ai, name = load_config(settings_file).ai, writer_settings.own_key_name("https://a.example/v1")
+    assert ai.writer.key_name == ai.truth.key_name == ai.extra[0].role.key_name == name
+    assert (ai.truth.address, ai.extra[0].name) == ("https://a.example:443/v2", "Recruiter")  # the rest is kept
+    assert fake_keychain.store[(SERVICE, name)] == FAKE_KEY and (SERVICE, SHARED) not in fake_keychain.store
+    before = settings_file.read_bytes(), dict(fake_keychain.store)
+    writer_settings.move_shared_key()
+    assert (settings_file.read_bytes(), fake_keychain.store) == before  # running again changes nothing
+
+
+def test_with_several_addresses_the_shared_key_goes_to_none_of_them(settings_file, fake_keychain):
+    shared(writer="https://a.example/v1", truth="https://a.example:8443/v1")
+    fake_keychain.store[(SERVICE, SHARED)] = FAKE_KEY
+    writer_settings.move_shared_key()
+    ai = load_config(settings_file).ai
+    assert (ai.writer.key_name, ai.truth.key_name) == tuple(
+        map(writer_settings.own_key_name, ("https://a.example/v1", "https://a.example:8443/v1"))
+    )
+    assert [name for (_, name), key in fake_keychain.store.items() if key == FAKE_KEY] == [SHARED]  # kept, unused
+
+
+def test_a_key_already_saved_for_the_address_is_never_overwritten(settings_file, fake_keychain):
+    shared(writer="https://a.example/v1")
+    name = writer_settings.own_key_name("https://a.example/v1")
+    fake_keychain.store |= {(SERVICE, SHARED): FAKE_KEY, (SERVICE, name): "fake-key-saved-later"}
+    writer_settings.move_shared_key()
+    assert writer(settings_file).key_name == name and fake_keychain.store[(SERVICE, name)] == "fake-key-saved-later"
+    assert fake_keychain.store[(SERVICE, SHARED)] == FAKE_KEY  # not moved, so not deleted: kept, unused
+    fake_keychain.store[(SERVICE, name)] = FAKE_KEY  # the same key already there (a move stopped before the rewrite)
+    shared(writer="https://a.example/v1")
+    writer_settings.move_shared_key()
+    assert fake_keychain.store[(SERVICE, name)] == FAKE_KEY and (SERVICE, SHARED) not in fake_keychain.store
+
+
+def test_without_a_role_on_the_shared_key_nothing_is_touched(settings_file, fake_keychain):
+    fake_keychain.store[(SERVICE, SHARED)] = FAKE_KEY
+    before = settings_file.read_bytes()
+    writer_settings.move_shared_key()
+    assert settings_file.read_bytes() == before and fake_keychain.store[(SERVICE, SHARED)] == FAKE_KEY
+    settings_file.write_text("ai: [", encoding="utf-8")  # a broken settings file: no crash, nothing changed
+    writer_settings.move_shared_key()
+    assert settings_file.read_text(encoding="utf-8") == "ai: [" and fake_keychain.store[(SERVICE, SHARED)] == FAKE_KEY
+
+
+def test_an_unreadable_keychain_changes_nothing_until_the_next_start(settings_file, fake_keychain, monkeypatch):
+    shared(writer="https://a.example/v1")
+    fake_keychain.store[(SERVICE, SHARED)] = FAKE_KEY
+    before = settings_file.read_bytes(), dict(fake_keychain.store)
+
+    def locked(*args):
+        raise KeyringLocked("locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fake_keychain, "get_password", locked)
+        writer_settings.move_shared_key()
+    assert (settings_file.read_bytes(), fake_keychain.store) == before
+    writer_settings.move_shared_key()
+    assert writer(settings_file).key_name == writer_settings.own_key_name("https://a.example/v1")
+
+
+def test_a_move_stopped_after_the_copy_finishes_at_the_next_start(settings_file, fake_keychain, monkeypatch):
+    shared(writer="https://a.example/v1")
+    fake_keychain.store[(SERVICE, SHARED)] = FAKE_KEY
+    before, name = settings_file.read_bytes(), writer_settings.own_key_name("https://a.example/v1")
+    with monkeypatch.context() as patch:
+        patch.setattr(writer_settings.actions, "update_settings", lambda change: "The settings could not be saved.")
+        writer_settings.move_shared_key()
+    assert settings_file.read_bytes() == before and fake_keychain.store[(SERVICE, SHARED)] == FAKE_KEY
+    writer_settings.move_shared_key()
+    assert writer(settings_file).key_name == name and fake_keychain.store[(SERVICE, name)] == FAKE_KEY
+    assert (SERVICE, SHARED) not in fake_keychain.store
+
+
+def test_the_dashboard_moves_the_shared_key_as_it_starts(settings_file, data_dir, fake_keychain):
+    shared(writer="https://a.example/v1")
+    fake_keychain.store[(SERVICE, SHARED)] = FAKE_KEY
+    main.create_app(data_dir, new_fetcher=lambda: Fetcher(httpx.MockTransport(lambda request: httpx.Response(404))))
+    name = writer_settings.own_key_name("https://a.example/v1")
+    assert writer(settings_file).key_name == name and fake_keychain.store[(SERVICE, name)] == FAKE_KEY

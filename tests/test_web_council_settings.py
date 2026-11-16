@@ -65,13 +65,13 @@ def test_paid_presets_estimate_each_member_and_name_missing_keys(client, setting
     )  # fmt: skip
     text = council_page(client)
     assert "Line-up: Recommended" in text and text.count("up to $") == 6 and "A whole job at most: $" in text
-    assert "No key is saved under &#39;anthropic&#39;" in text and "No key is saved under &#39;openai&#39;" in text
+    assert "No key &#39;anthropic&#39; is saved" in text and "No key &#39;openai&#39; is saved" in text
     assert "same company" not in text  # Opus writes, Sol checks the truth
     post(client, "/settings/council/preset", preset="high")
     assert load_config(settings_file).ai.writer.thinking == "xhigh"
     assert client.get("/settings/writer?member=writer").text.count("<option selected>xhigh</option>") == 1
     fake_keychain.store[(SERVICE, "anthropic")] = "fake-key"
-    assert "under &#39;anthropic&#39;" not in council_page(client)
+    assert "No key &#39;anthropic&#39; is saved" not in council_page(client)
 
 
 def test_the_whole_job_total_counts_the_members_you_added(client, settings_file):
@@ -125,6 +125,18 @@ def test_automatic_preparation_needs_the_keys_of_the_members_you_added_too(clien
     fake_keychain.store[(SERVICE, "anthropic")] = "fake-key"
     post(client, "/settings/council", **form)
     assert load_config(settings_file).council.automatic
+
+
+def test_a_missing_key_of_your_own_address_is_named_by_its_host_never_its_coded_name(client, settings_file):
+    post(client, "/settings/council/preset", preset="laptop")
+    own = {"kind": "own", "address": "https://models.example.org/v1", "model": "my-model", "thinking": "off"}
+    post(client, "/settings/writer", member="truth", **own, needs_key="on", confirm="on")
+    name = load_config(settings_file).ai.truth.key_name
+    text = council_page(client)
+    assert "No key for models.example.org is saved: add it on the Writer settings page." in text and name not in text
+    form = {"rounds": "3", "turns": "1", "start": "22:00", "end": "08:00", "daily_jobs": "20", "automatic": "on"}
+    text = post(client, "/settings/council", **form).text
+    assert "needs the key for models.example.org saved first" in text and name not in text
 
 
 def test_a_member_you_add_keeps_its_instructions_in_your_data_folder_only(client, settings_file, data_dir):

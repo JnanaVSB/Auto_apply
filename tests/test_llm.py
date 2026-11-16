@@ -178,6 +178,16 @@ def test_missing_key_is_named_and_nothing_is_sent():
     assert requests == []
 
 
+def test_the_key_all_own_addresses_used_to_share_is_never_sent_even_while_saved(fake_keychain):
+    fake_keychain.store[(SERVICE, "own-address")] = FAKE_KEY
+    role, (transport, requests) = GROQ.model_copy(update={"key_name": "own-address"}), fake()
+    with pytest.raises(llm.StopScoring, match="no longer sent") as raised:
+        llm.ask(role, "rules", "texts", SHAPE, transport=transport)
+    assert "Open Settings, Writer, and save the key for api.groq.com again." in str(raised.value)
+    works, line = llm.check(role, transport)  # the Test button too
+    assert not works and "no longer sent" in line and FAKE_KEY not in line and requests == []
+
+
 DOWNLOADED = httpx.Response(200, json={"models": [{"name": "gemma4:26b-a4b-it-q8_0"}]})
 
 

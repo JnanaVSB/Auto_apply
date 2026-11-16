@@ -25,7 +25,7 @@
 {% elif kind == "local" %}
 <p>In use: <strong>{{ writer.model }}</strong> on this laptop (free), thinking {{ writer.thinking }}, working size {{ "{:,}".format(writer.context) }}.</p>
 {% elif kind == "own" %}
-<p>In use: <strong>{{ writer.model }}</strong> at your own address <code>{{ writer.address }}</code>{% if writer.key_name %} with the key "{{ writer.key_name }}"{% endif %}, thinking {{ writer.thinking }}.</p>
+<p>In use: <strong>{{ writer.model }}</strong> at your own address <code>{{ writer.address }}</code>{% if writer.key_name %} with its own key{% endif %}, thinking {{ writer.thinking }}.</p>
 {% else %}
 <p>In use: <strong>{{ models[kind][writer.model][0] if writer.model in models[kind] else writer.model }}</strong> from {{ "Anthropic" if kind == "anthropic" else "OpenAI" }} with the key "{{ writer.key_name }}", thinking {{ writer.thinking }}.</p>
 {% endif %}
@@ -77,7 +77,7 @@
   <label>Address <input name="address" type="url" maxlength="300" value="{{ values.own.address }}"></label>
   <label>Model name, as your server knows it <input name="model" maxlength="100" value="{{ values.own.model }}"></label>
   {{ thinking(values.own.thinking) }}
-  <label class="tick"><input type="checkbox" name="needs_key" value="on"{% if values.own.needs_key %} checked{% endif %}> This address needs a key (saved under "own-address" in Keys below)</label>
+  <label class="tick"><input type="checkbox" name="needs_key" value="on"{% if values.own.needs_key %} checked{% endif %}> This address needs a key (saved for this address only, in Keys below)</label>
   <p class="hint">Prices per 1M tokens, if you know them (both, or leave both empty: costs are then not counted).</p>
   <label>Price for text read, $ <input name="price_input" inputmode="decimal" maxlength="12" value="{{ values.own.price_input }}"></label>
   <label>Price for text written, $ <input name="price_output" inputmode="decimal" maxlength="12" value="{{ values.own.price_output }}"></label>
@@ -89,14 +89,15 @@
 <p class="hint">Kept only in your computer's keychain: never shown again, never written to a file.</p>
 {% if remote %}
 <p>{{ on_the_laptop }}</p>
-{% for name, label in names.items() %}<p><strong>{{ label }}</strong>: {{ "saved" if keys[name] else ("not saved" if keys[name] is false else "the keychain can't be read") }}</p>{% endfor %}
-{% else %}{% for name, label in names.items() %}
+{% for name, label, saved in key_rows %}<p><strong>{{ label }}</strong>: {{ "saved" if saved else ("not saved" if saved is false else "the keychain can't be read") }}</p>{% endfor %}
+{% else %}{% for name, label, saved in key_rows %}
 <form method="post" action="/settings/keys/{{ name }}" class="actions">{{ csrf_field() }}
+  {% if name == "own" %}{{ member_field() }}<input type="hidden" name="origin" value="{{ own_origin }}">{% endif %}
   <strong>{{ label }}</strong>
-  <span>{{ "saved" if keys[name] else ("not saved" if keys[name] is false else "the keychain can't be read") }}</span>
+  <span>{{ "saved" if saved else ("not saved" if saved is false else "the keychain can't be read") }}</span>
   <label>Key <input name="key" type="password" autocomplete="off" maxlength="500"></label>
   <button type="submit">Save key</button>
-  {% if keys[name] %}<button type="submit" name="remove" value="1">Remove key</button>{% endif %}
+  {% if saved %}<button type="submit" name="remove" value="1">Remove key</button>{% endif %}
 </form>
 {% endfor %}
 {% endif %}
