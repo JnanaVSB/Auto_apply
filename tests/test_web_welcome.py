@@ -51,6 +51,24 @@ def test_the_screens_need_a_login_and_the_pages_token(client, data_dir):
         assert client.get(address, follow_redirects=False).headers["location"] == "/login"
 
 
+def test_the_login_leads_to_welcome_until_the_done_answers_are_saved(client, data_dir):
+    client.post("/logout", data={"csrf_token": csrf(client)})
+    assert log_in(client).headers["location"] == "/welcome"
+    store(data_dir, **DONE)
+    client.post("/logout", data={"csrf_token": csrf(client)})
+    assert log_in(client).headers["location"] == "/summary"
+
+
+def test_the_summary_names_what_is_missing_until_it_is_saved(client, data_dir):
+    text = client.get("/summary").text
+    assert "Still missing from your welcome questions: full name, email, phone, city, country" in text
+    assert 'href="/welcome">Continue the welcome questions' in text
+    store(data_dir, **{key: value for key, value in DONE.items() if key != "contact.phone"})
+    assert "Still missing from your welcome questions: phone." in client.get("/summary").text
+    store(data_dir, **DONE)
+    assert "Still missing" not in client.get("/summary").text
+
+
 def test_welcome_opens_the_first_screen_with_a_missing_answer(client, data_dir):
     assert client.get("/welcome", follow_redirects=False).headers["location"] == "/welcome/1"
     store(data_dir, **DONE)

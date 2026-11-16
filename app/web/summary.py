@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from app.scoring.ready import STATUS
 from app.tracker import STAGES
-from app.web import queries
+from app.web import queries, welcome
 
 DAYS = 91  # the longest chart: 13 columns of 7 days ending today
 PERIODS = {7: (7, 1), 30: (30, 1), 90: (DAYS, 7)}  # the chart's switch: days shown, and days per column
@@ -78,7 +78,9 @@ MOVED = f"""SELECT j.id, j.title, j.company, t.stage FROM tracker t JOIN jobs j 
 def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], scoring: Callable[[], queries.Scoring]) -> None:
     @app.get("/summary")
     async def summary_page(request: Request) -> Response:
-        return page(request, "summary.html", **gather(request.app.state.conn, scoring(), date.today()))
+        conn = request.app.state.conn
+        found = gather(conn, scoring(), date.today())
+        return page(request, "summary.html", **found, missing=welcome.still_missing(conn))
 
 
 def gather(conn: sqlcipher3.Connection, scoring: queries.Scoring, today: date) -> dict:

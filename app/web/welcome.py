@@ -6,16 +6,18 @@ keeps its saved answer (clear one on the Questionnaire page); drop-down choices 
 import copy
 from collections.abc import Callable
 
+import sqlcipher3
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app import questionnaire
 from app.web import prepare
 
-DONE = (  # the answers nearly every form asks for: /welcome opens the first screen still missing one
-    "contact.full_name", "contact.email", "contact.phone", "contact.city", "contact.country", "work.authorized_us",
-    "work.sponsorship_now", "work.sponsorship_future",
-)  # fmt: skip
+DONE = {  # the answers nearly every form asks, in the Summary's words: /welcome opens the first screen missing one
+    "contact.full_name": "full name", "contact.email": "email", "contact.phone": "phone", "contact.city": "city",
+    "contact.country": "country", "work.authorized_us": "whether you may work in the US",
+    "work.sponsorship_now": "sponsorship now", "work.sponsorship_future": "sponsorship later",
+}  # fmt: skip
 SCREENS = (  # (title, the Questionnaire fields it shows); welcome.html draws each screen's fields
     ("You", ("contact.full_name", "contact.preferred_name", "contact.email", "contact.phone")),
     ("Where you are", (
@@ -50,6 +52,11 @@ CHOICES = {
 def missing(values: dict) -> list[str]:
     """The answers in DONE not saved yet."""
     return [key for key in DONE for section, name in [key.split(".")] if not (values.get(section) or {}).get(name)]
+
+
+def still_missing(conn: sqlcipher3.Connection) -> list[str]:
+    """The DONE answers not saved yet, in plain words: for the login's first page and the Summary's line."""
+    return [DONE[key] for key in missing(questionnaire.load(conn)[0])]
 
 
 def first_open(values: dict) -> int:

@@ -17,6 +17,8 @@
   <p>{% if ready %}{{ plural(ready, "application is", "applications are") }} ready for your review{% if replies_week %}, and {{ plural(replies_week, "reply", "replies") }} came in this week{% endif %}.
     {%- elif replies_week %}{{ plural(replies_week, "reply", "replies") }} came in this week.
     {%- else %}Nothing needs your attention right now.{% endif %}</p>
+  {% if missing %}<p class="hint">Still missing from your welcome questions: {{ missing | join(", ") }}.
+    <a href="/welcome">Continue the welcome questions</a></p>{% endif %}
 </div>
 
 <ul class="stats" aria-label="At a glance">

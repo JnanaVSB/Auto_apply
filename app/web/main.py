@@ -200,6 +200,8 @@ def create_app(
             # the slow password check runs beside the server's own thread, so other pages keep answering
             token = await run_in_threadpool(logins.log_in, request.state.form.get("password", ""), row[0])
             if token:
+                if after == "/summary" and welcome.still_missing(request.app.state.conn):
+                    after = "/welcome"  # the welcome screens first, until the answers every form asks are saved
                 response, remote = RedirectResponse(after, 303), request.state.remote
                 name = security.cookie_name(remote)
                 response.set_cookie(name, token, httponly=True, samesite="strict", path="/", secure=remote)
