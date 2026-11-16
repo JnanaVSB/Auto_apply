@@ -174,10 +174,10 @@
 :root[data-field="hillside"] { --field: url("pines-hillside.webp"); --field-floor: #202620; }
 :root[data-field="mist"] { --field: url("pines-mist.webp"); --field-floor: #212624; }
 :root[data-field="lake"] { --field: url("peaks-lake.webp"); --field-floor: #2a383b; }
-:root[data-field="river"] { --field: url("peaks-river.webp"); --field-floor: #2b2e2d; }
-:root[data-field="ice"] { --field: url("peaks-ice.webp"); --field-floor: #2c3335; }
+:root[data-field="river"] { --field: url("peaks-river.webp"); --field-floor: #2b2e2d; --scrim: light-dark(transparent, rgb(0 0 0 / 56%)); }
+:root[data-field="ice"] { --field: url("peaks-ice.webp"); --field-floor: #2c3335; --scrim: light-dark(transparent, rgb(0 0 0 / 43%)); }
 :root[data-field="storm"] { --field: url("peaks-storm.webp"); --field-floor: #323535; }
-:root[data-field="clouds"] { --field: url("peaks-clouds.webp"); --field-floor: #33373f; }
+:root[data-field="clouds"] { --field: url("peaks-clouds.webp"); --field-floor: #33373f; --scrim: light-dark(transparent, rgb(0 0 0 / 24%)); }
 :root[data-field="haze"] { --field: url("peaks-haze.webp"); --field-floor: #2e322b; }
 :root[data-field="forest"] { --field: url("peaks-forest.webp"); --field-floor: #222c32; }
 @media (width < 48rem) {
