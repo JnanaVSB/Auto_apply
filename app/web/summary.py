@@ -92,7 +92,10 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], scoring: Callabl
         automatic = config is None or config.scoring.automatic
         first = _first_collection(request.app.state.collector, conn, automatic)
         lacks = _scoring_lacks(config) if config else []
-        return page(request, "summary.html", **found, missing=welcome.still_missing(conn), first=first, lacks=lacks)
+        return page(
+            request, "summary.html", **found, missing=welcome.still_missing(conn), setup=welcome.resume_step(conn),
+            steps=len(welcome.SCREENS), first=first, lacks=lacks,
+        )  # fmt: skip
 
 
 def _first_collection(collector: Collector, conn: sqlcipher3.Connection, automatic: bool) -> str:

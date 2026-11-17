@@ -1194,6 +1194,24 @@ def test_add_job_on_the_phone_shows_the_look_alikes_and_adds_nothing(phone, conn
     assert f'<a href="/jobs/{job_id}">Initech, ML Engineer</a>' in response.text and jobs_saved(conn) == before
 
 
+def test_check_on_the_phone_shows_the_look_alikes_and_adds_nothing(phone, conn):
+    cookie, session = phone_login(phone)
+    with conn:
+        job_id = add_job(conn, "ML Engineer", company="Initech", match_key="initech|mlengineer|")
+    before = jobs_saved(conn)
+    data = {"link": "https://www.indeed.com/viewjob?jk=1", "company": "Initech", "title": "ML Engineer"}
+    response = phone.post("/add/check", data=data | {"csrf_token": session.csrf}, headers=cookie | ORIGIN)
+    assert f'<a href="/jobs/{job_id}">Initech, ML Engineer</a>' in response.text and jobs_saved(conn) == before
+
+
+def test_finishing_the_welcome_screens_on_the_phone_ends_the_welcome_after_login(phone):
+    cookie, session = phone_login(phone)
+    sent = {"go": "next", "csrf_token": session.csrf}
+    finished = phone.post("/welcome/7", data=sent, headers=cookie | ORIGIN, follow_redirects=False)
+    assert finished.headers["location"] == "/summary"
+    assert log_in_with(phone, PASSWORD, ORIGIN).headers["location"] == "/summary"
+
+
 def test_the_laptop_ignores_a_shared_link_with_the_setting_on_or_empty(either):
     log_in(either)
     assert job_box(either.get("/add", params={"link": SHARED, "text": SHARED})) == ""

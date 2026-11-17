@@ -796,6 +796,14 @@ UPGRADES = (
     ALTER TABLE job_sources ADD COLUMN url TEXT;  -- its link, cleaned as saving cleans it
     ALTER TABLE job_sources ADD COLUMN title TEXT;
     """,
+    """
+    -- How far the welcome screens went. No row until Next is first pressed on one of them.
+    CREATE TABLE welcome (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        reached INTEGER NOT NULL CHECK (reached >= 1),  -- the furthest screen you pressed Next on
+        finished_on TEXT  -- when you pressed Next on the last screen; NULL while unfinished
+    );
+    """,
 )
 SCHEMA_VERSION = len(UPGRADES)
 

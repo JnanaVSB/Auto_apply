@@ -224,6 +224,7 @@ def test_add_company_needs_a_name(client, name):
         ("/jobs/1/not-interested", {"value": "1"}),
         ("/jobs/1/location", {"choice": "no"}),
         ("/add/job", {"link": ACME_JOB}),
+        ("/add/check", {"link": ACME_JOB}),
         ("/add/company", {"name": "Acme"}),
         ("/add/board", {"board": "greenhouse:acme"}),
         ("/boards/stop", {"board": "greenhouse:acme", "value": "1"}),
@@ -321,6 +322,41 @@ def test_add_job_first_shows_the_saved_jobs_that_look_like_it_and_adds_nothing(c
     assert re.findall(SHOWN, text) == [str(same), str(longer)]  # the same title first
     assert "Initech, ML Engineer</a> · Austin, TX · open</li>" in text and "Added: " not in text
     assert everything(conn) == before
+
+
+def every_table(conn):
+    names = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    return {name: conn.execute(f'SELECT * FROM "{name}"').fetchall() for (name,) in names}  # noqa: S608 (test helper)
+
+
+def test_check_never_adds_and_shows_the_look_alikes_or_says_there_are_none(client, conn):
+    sent = {"link": INDEED, "company": "Initech", "title": "ML Engineer"}
+    assert "Check if I already have it</button>" in client.get("/add").text
+    before = every_table(conn)
+    text = post(client, "/add/check", **sent).text
+    assert "No saved job looks like this one." in text and '<button type="submit">Add job</button>' in text
+    assert every_table(conn) == before
+    same = saved(conn, "ML Engineer")
+    before = every_table(conn)
+    text = post(client, "/add/check", **sent).text
+    assert re.findall(SHOWN, text) == [str(same)] and "Initech, ML Engineer</a> · Austin, TX · open</li>" in text
+    assert "These saved jobs look like this one. If it is one of these" in text and "nothing was added" not in text
+    assert "None of these: add it as new" in text and re.search(SEEN, text)
+    assert every_table(conn) == before
+
+
+def test_check_says_when_the_link_is_already_saved(client, conn):
+    job_id = saved(conn, "ML Engineer", apply_url=INDEED)
+    before = every_table(conn)
+    text = post(client, "/add/check", link=INDEED).text
+    said = f'You already have this job: Initech, ML Engineer. It is open. <a href="/jobs/{job_id}">Open it</a>'
+    assert said in text and every_table(conn) == before
+
+
+def test_check_escapes_what_was_typed(client):
+    text = post(client, "/add/check", link=INDEED, company="<b>Initech</b>", title='"><script>x</script>').text
+    assert "<script>x" not in text and "<b>Initech" not in text
+    assert "&lt;b&gt;Initech&lt;/b&gt;" in text and "&lt;script&gt;x&lt;/script&gt;" in text
 
 
 @pytest.mark.parametrize(

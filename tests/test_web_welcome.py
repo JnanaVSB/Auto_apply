@@ -1,5 +1,6 @@
 """The welcome screens: login, the anti-forgery check, where /welcome opens, saving one screen at a time without
-touching the others, a refused screen, and merge, missing and first_open on their own."""
+touching the others, a refused screen, how far you went until the last screen is finished, and merge, missing and
+first_open on their own."""
 
 import re
 from contextlib import closing
@@ -51,28 +52,65 @@ def test_the_screens_need_a_login_and_the_pages_token(client, data_dir):
         assert client.get(address, follow_redirects=False).headers["location"] == "/login"
 
 
-def test_the_login_leads_to_welcome_until_the_done_answers_are_saved(client, data_dir):
+def log_in_again(client):
     client.post("/logout", data={"csrf_token": csrf(client)})
-    assert log_in(client).headers["location"] == "/welcome"
+    return log_in(client).headers["location"]
+
+
+def opens(client):
+    return client.get("/welcome", follow_redirects=False).headers["location"]
+
+
+def test_the_login_leads_to_welcome_until_the_last_screen_is_finished(client, data_dir):
+    assert log_in_again(client) == "/welcome"
     store(data_dir, **DONE)
-    client.post("/logout", data={"csrf_token": csrf(client)})
-    assert log_in(client).headers["location"] == "/summary"
+    assert log_in_again(client) == "/welcome" and opens(client) == "/welcome/1"  # a database from before the mark
+    assert screen(client, 7).headers["location"] == "/summary"
+    assert log_in_again(client) == "/summary"
+    assert "first-time setup" not in client.get("/summary").text
+
+
+def test_a_login_opens_the_screen_after_the_last_next_and_finish_later_keeps_it(client, data_dir):
+    for step in (1, 2, 3):
+        screen(client, step)
+    assert log_in_again(client) == "/welcome" and opens(client) == "/welcome/4"  # the browser was closed at screen 4
+    assert screen(client, 4, "later").headers["location"] == "/summary"
+    assert log_in_again(client) == "/welcome" and opens(client) == "/welcome/4"
+    screen(client, 4, "back")
+    assert opens(client) == "/welcome/4"
+    text = client.get("/summary").text
+    assert 'Your first-time setup is not finished:\n    <a href="/welcome/4">continue at step 4 of 7</a>' in text
+
+
+def test_an_older_tab_never_moves_the_mark_back_nor_unfinishes(client, data_dir):
+    screen(client, 5)
+    screen(client, 2)  # an older tab
+    assert opens(client) == "/welcome/6"
+    screen(client, 7)
+    screen(client, 3)  # an older tab, after the finish
+    assert log_in_again(client) == "/summary"
 
 
 def test_the_summary_names_what_is_missing_until_it_is_saved(client, data_dir):
     text = client.get("/summary").text
+    assert '<a href="/welcome/1">continue at step 1 of 7</a>' in text and "Still missing" not in text  # one line
+    screen(client, 7)
+    text = client.get("/summary").text
     assert "Still missing from your welcome questions: full name, email, phone, city, country" in text
-    assert 'href="/welcome">Continue the welcome questions' in text
+    assert 'href="/welcome">Continue the welcome questions' in text and "first-time setup" not in text
     store(data_dir, **{key: value for key, value in DONE.items() if key != "contact.phone"})
     assert "Still missing from your welcome questions: phone." in client.get("/summary").text
     store(data_dir, **DONE)
     assert "Still missing" not in client.get("/summary").text
 
 
-def test_welcome_opens_the_first_screen_with_a_missing_answer(client, data_dir):
-    assert client.get("/welcome", follow_redirects=False).headers["location"] == "/welcome/1"
+def test_once_finished_welcome_opens_the_first_screen_with_a_missing_answer(client, data_dir):
+    screen(client, 7)
+    assert opens(client) == "/welcome/1"
+    store(data_dir, **{key: value for key, value in DONE.items() if not key.startswith("work.")})
+    assert opens(client) == "/welcome/3"
     store(data_dir, **DONE)
-    assert client.get("/welcome", follow_redirects=False).headers["location"] == "/welcome/7"
+    assert opens(client) == "/welcome/7"
 
 
 @pytest.mark.parametrize("step", ["0", "8", "07", "x", "-1"])
@@ -140,10 +178,11 @@ def test_finishing_twice_is_safe(client, data_dir):
     store(data_dir, **DONE)
     for _ in range(2):
         assert screen(client, 6, **{"eeo.gender": questionnaire.NO_ANSWER}).headers["location"] == "/welcome/7"
-        assert screen(client, 7).headers["location"] == "/welcome/7"
+        assert screen(client, 7).headers["location"] == "/summary"
     assert saved(data_dir)["contact"]["full_name"] == "Alex Example"
     text = client.get("/welcome/7").text
-    for link in ("/settings#roles", "/settings/scoring-model", "/summary", "/welcome/6"):
+    assert 'name="go" value="next" class="primary">Finish and go to the Summary</button>' in text
+    for link in ("/settings#roles", "/settings/scoring-model", "/welcome/6"):
         assert f'href="{link}"' in text
 
 

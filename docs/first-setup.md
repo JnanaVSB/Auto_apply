@@ -22,8 +22,9 @@ itself, and how to start again from an empty database without losing anything.
 
    Each screen is saved when you leave it. A box you leave empty keeps the answer you saved before; to clear an
    answer, use the **Questionnaire** page, which shows the same answers. Every answer is optional.
-4. If you press **Finish later**, the Summary shows one line naming what is still missing, with a link back to the
-   welcome screens. Every login takes you back there until those answers are saved.
+4. If you press **Finish later** or close the browser half way, the Summary says at which step to continue, with a
+   link, and every login takes you back to that step. This ends when you press **Finish and go to the Summary** on
+   the last screen.
 
 ## 2. The first collection, and what it needs
 The app starts your **first collection by itself, once**, while the dashboard is open, when all of these are true:

@@ -20,7 +20,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from app import db
+from app import collect, db
 from app.collect import MAX_PASTED
 from app.config import AISettings, ConfigError, ScoringSettings, load_config
 from app.fetch import Fetcher
@@ -69,12 +69,13 @@ UPLOAD = "/resume-profile/upload"
 MAX_UPLOAD_BYTES = 16 * 1024 * 1024
 MAX_FIELDS = 500
 # The Questionnaire sends up to 300 More answers, two fields each, with up to 3,000 characters a row
-# /add/job: a job's pasted text, at most 12 bytes a character once a form has encoded it
+# /add/job and /add/check (the same form): a job's pasted text, at most 12 bytes a character once a form has encoded it
 FORM_LIMITS = {
     UPLOAD: (MAX_UPLOAD_BYTES, MAX_FIELDS),
     background.UPLOAD: (background.MAX_BYTES + 64 * 1024, 20),  # one picture file, as sent, with its few fields
     "/questionnaire": (8 * 1024 * 1024, 1000),
     "/add/job": (256 * 1024, MAX_FIELDS),
+    "/add/check": (256 * 1024, MAX_FIELDS),
 }
 DIGITS = re.compile(r"[0-9]+")  # plain digits only: Python's isdigit() also accepts "²"
 SERVE_MARKS = ("tailscale-user-login", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto")  # Serve adds these
@@ -200,8 +201,8 @@ def create_app(
             # the slow password check runs beside the server's own thread, so other pages keep answering
             token = await run_in_threadpool(logins.log_in, request.state.form.get("password", ""), row[0])
             if token:
-                if after == "/summary" and welcome.still_missing(request.app.state.conn):
-                    after = "/welcome"  # the welcome screens first, until the answers every form asks are saved
+                if after == "/summary" and welcome.resume_step(request.app.state.conn):
+                    after = "/welcome"  # the welcome screens first, where you stopped, until the last one is finished
                 response, remote = RedirectResponse(after, 303), request.state.remote
                 name = security.cookie_name(remote)
                 response.set_cookie(name, token, httponly=True, samesite="strict", path="/", secure=remote)
@@ -331,13 +332,17 @@ def create_app(
     async def add_page(request: Request) -> Response:
         return _page(request, "add.html", form={"link": _shared_link(request)})
 
+    def shown(link: str, company: str, title: str) -> str:
+        """The mark of the link, company and title a look-alike list was shown for: "None of these" sends it back, and
+        an edited one is checked again. Not a secret (you are logged in, and the anti-forgery check stays): only "what
+        you saw"."""
+        return hashlib.sha256(repr((link, company, title)).encode()).hexdigest()
+
     @app.post("/add/job")
     async def add_job(request: Request) -> Response:
         form = request.state.form
         link, company, title = form.get("link", ""), form.get("company", ""), form.get("title", "")
-        # "None of these" sends back this mark of the link, company and title the list was shown for: an edited one is
-        # checked again. Not a secret (you are logged in, and the anti-forgery check stays): only "what you saw"
-        seen = hashlib.sha256(repr((link, company, title)).encode()).hexdigest()
+        seen = shown(link, company, title)
         if form.get("seen") != seen:
             alikes, more = actions.look_alikes(request.app.state.conn, link, company, title)
             if alikes:  # shown first, and nothing is saved: opening one of them is "it's this one"
@@ -347,6 +352,21 @@ def create_app(
             form.get("job_text", ""),
         )  # fmt: skip
         return _page(request, "add.html", form=form, job_message=message, job_id=job_id)
+
+    @app.post("/add/check")
+    async def check_job(request: Request) -> Response:
+        form, conn = request.state.form, request.app.state.conn  # reads only: nothing is ever added or changed here
+        link, company, title = form.get("link", ""), form.get("company", ""), form.get("title", "")
+        alikes, more = actions.look_alikes(conn, link, company, title)  # none for a link already saved
+        known = collect.saved_job(conn, link)
+        message = "" if alikes else "No saved job looks like this one."
+        if known:  # and where that job is now, as "Already saved" says
+            job = actions.shown_as(conn, known)
+            message = f"You already have this job: {job['company']}, {job['title']}. It is {job['status']}."
+        return _page(
+            request, "add.html", form=form, checked=True, alikes=alikes, more=more, seen=shown(link, company, title),
+            job_message=message, job_id=known,
+        )  # fmt: skip
 
     @app.post("/add/company")
     async def find_company(request: Request) -> Response:

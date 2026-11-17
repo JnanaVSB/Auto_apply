@@ -102,6 +102,10 @@
     downloaded once with this command in a terminal: <code>python -m app.score setup</code></li>
 </ul>
 <p>You can change any answer later on the <a href="/questionnaire">Questionnaire</a> page.</p>
-<p class="actions"><a href="/welcome/{{ step - 1 }}">Back</a> <a class="button primary" href="/summary">Go to the Summary</a></p>
+<form method="post" action="/welcome/{{ step }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <p class="actions"><button type="submit" name="go" value="next" class="primary">Finish and go to the Summary</button>
+    <a href="/welcome/{{ step - 1 }}">Back</a></p>
+</form>
 {% endif %}
 {% endblock %}

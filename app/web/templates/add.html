@@ -5,12 +5,13 @@
 
 <section>
   <h2>Add a job by its link</h2>
+  <p class="hint">Add job also checks first whether you already have the job, and adds nothing if one looks like it.</p>
   {% if job_message %}
   <p class="result" role="status">{{ job_message }}{% if job_id %} <a href="/jobs/{{ job_id }}">Open it</a>{% endif %}</p>
   {% endif %}
   {% if alikes %}
   <div class="result" role="status">
-    <p>You may have this job already, so nothing was added. If it is one of these, open it:</p>
+    <p>{{ "These saved jobs look like this one" if checked else "You may have this job already, so nothing was added" }}. If it is one of these, open it:</p>
     <ul>{% for job in alikes %}
       <li><a href="/jobs/{{ job.id }}">{{ job.company }}, {{ job.title }}</a>{% if job.places %} · {{ job.places }}{% endif %} · {{ job.status }}</li>
     {% endfor %}</ul>
@@ -32,7 +33,8 @@
     <p class="hint">Copy the ad's text from your browser (up to {{ "{:,}".format(MAX_PASTED) }} characters). Needed for
       scoring and preparing a job from a site the app can't read.</p>
     {% if alikes %}<input type="hidden" name="seen" value="{{ seen }}">{% endif %}
-    <button type="submit">{{ "None of these: add it as new" if alikes else "Add job" }}</button>
+    <p class="actions"><button type="submit">{{ "None of these: add it as new" if alikes else "Add job" }}</button>
+      <button type="submit" formaction="/add/check">Check if I already have it</button></p>
   </form>
 </section>
 
