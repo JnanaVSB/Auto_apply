@@ -72,6 +72,7 @@ def test_a_written_job_is_ready_to_review(conn):
     "exclude",
     [
         "UPDATE jobs SET not_interested = 1",
+        "UPDATE jobs SET personal = 1",
         "UPDATE jobs SET status = 'closed'",
         "INSERT INTO tracker (job_id, stage, applied_on, changed_on) SELECT id, 'applied', '2026-11-10', 'x' FROM jobs",
         "INSERT INTO submissions (job_id, submitted_on, saved_on, how, address, fields, files) "
@@ -79,7 +80,7 @@ def test_a_written_job_is_ready_to_review(conn):
         "UPDATE ai_scores SET resume = 'resume-before'",
         "UPDATE preparations SET status = 'stopped'",
     ],
-    ids=["skipped", "closed", "past Ready", "submitted", "stale score", "no finished resume"],
+    ids=["skipped", "personal", "closed", "past Ready", "submitted", "stale score", "no finished resume"],
 )
 def test_ready_to_review_leaves_out(conn, exclude):
     with conn:

@@ -640,6 +640,17 @@ def test_continue_anyway_carries_on_a_version_stopped_for_a_closed_job(client, c
     assert client.post(f"/jobs/{job}/continue", data={"csrf_token": csrf(client)}).status_code == 404  # writing now
 
 
+def test_continue_anyway_carries_on_a_version_stopped_for_a_personal_job(client, conn, job):
+    from app.council import flow
+
+    found = council_version(conn, job, status="stopped", problem=flow.PERSONAL)
+    assert ">Continue anyway</button>" in client.get(f"/jobs/{job}/preparation").text
+    client.post(f"/jobs/{job}/continue", data={"csrf_token": csrf(client)})
+    assert one(conn, "SELECT status, waived, problem FROM preparations WHERE id = ?", found) == (
+        "writing", '["personal"]', None,
+    )  # fmt: skip
+
+
 def test_request_changes_for_a_cover_letter(client, conn, job):
     letter_version(conn, job)
     text = client.get(f"/jobs/{job}/preparation").text

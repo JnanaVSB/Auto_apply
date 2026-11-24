@@ -52,6 +52,7 @@
   <p class="error">Choose the Writer's model on the <a href="/settings/writer">Writer settings</a> page first.</p>
   {% else %}
   {% if "skipped" in doubts %}<p class="muted">Skipped ("Not interested"): kept out of the queue{% if queued %}. Your Prepare press of {{ queued[:10] }} counts again when you undo it{% endif %}.</p>{% endif %}
+  {% if "personal" in doubts %}<p class="muted">Marked "Apply personally": kept out of the queue{% if queued %}. Your Prepare press of {{ queued[:10] }} counts again when you undo it{% endif %}.</p>{% endif %}
   {% if "closed" in doubts %}<p class="muted">No longer open.</p>{% endif %}
   {% if "not-ready" in doubts %}<p class="muted">Not ready: it needs a score at or above your threshold with your current resume, or "Prepare anyway".</p>{% endif %}
   {% if failed %}<p class="error" role="alert">Version {{ latest.version }}: {{ latest.problem }}</p>{% endif %}

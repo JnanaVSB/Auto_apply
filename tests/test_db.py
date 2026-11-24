@@ -807,6 +807,45 @@ def test_version_29_gives_each_source_entry_a_link_and_a_title_and_changes_nothi
         assert not sorted(path.glob(f"{db.DB_FILE}.bak-v29"))
 
 
+def test_version_31_adds_the_apply_personally_mark_to_jobs_and_changes_nothing_else(tmp_path, monkeypatch):
+    path = tmp_path / "upgraded"
+    with monkeypatch.context() as version_30:
+        version_30.setattr(db, "UPGRADES", db.UPGRADES[:30])
+        version_30.setattr(db, "SCHEMA_VERSION", 30)
+        db.setup(path, MASTER_PASSWORD)
+        with closing(db.connect(path)) as conn:
+            with conn:
+                _scored_job(conn)
+                conn.execute("UPDATE jobs SET not_interested = 1, prepare_anyway = 1")
+            before = _everything(conn)
+            old = [row[1] for row in conn.execute("PRAGMA table_info(jobs)")]
+    with monkeypatch.context() as version_31:
+        version_31.setattr(db, "UPGRADES", db.UPGRADES[:31])
+        version_31.setattr(db, "SCHEMA_VERSION", 31)
+        with closing(db.connect(path)) as conn:
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == 31
+            upgraded = found, rows = _everything(conn)
+            assert [row for row in found if row[1] not in ("jobs", "jobs_personal")] == [
+                row for row in before[0] if row[1] != "jobs"
+            ]
+            index = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'jobs_personal'").fetchone()
+            assert index == ("CREATE INDEX jobs_personal ON jobs (personal) WHERE personal = 1",)
+            assert {name: rows[name] for name in rows if name != "jobs"} == {
+                name: before[1][name] for name in before[1] if name != "jobs"
+            }
+            assert [row[1] for row in conn.execute("PRAGMA table_info(jobs)")] == [*old, "personal"]
+            assert conn.execute("SELECT not_interested, prepare_anyway FROM jobs").fetchall() == [(1, 1)]
+            assert rows["jobs"] == [(*before[1]["jobs"][0], 0)]  # the old job keeps every mark and is not personal
+            with pytest.raises(sqlcipher3.IntegrityError), conn:
+                conn.execute("UPDATE jobs SET personal = 2")
+        backups = sorted(path.glob(f"{db.DB_FILE}.bak-v*"))
+        assert [backup.name for backup in backups] == [f"{db.DB_FILE}.bak-v30"], "a backup is made before the upgrade"
+        with closing(db.connect(path)) as conn:  # connecting again: nothing to do
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == 31
+            assert _everything(conn) == upgraded
+        assert sorted(path.glob(f"{db.DB_FILE}.bak-v*")) == backups
+
+
 def _scored_job(conn) -> None:
     """One job with a quick check and an AI score, both up to date."""
     conn.execute(

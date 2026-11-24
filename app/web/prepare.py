@@ -35,6 +35,7 @@ TILES_FIRST = "Confirm the entries of every source this job uses first, on the R
 PROFILE = "/resume-profile"  # the tiles page's address
 DOUBTS = {  # the job page's pop-up asks before the Writer works on such a job: you can proceed anyway
     "skipped": 'This job is skipped ("Not interested").',
+    "personal": 'This job is marked "Apply personally".',
     "closed": "This job is no longer open.",
     "not-ready": "This job is not ready (no score at or above your threshold with your current resume).",
 }
@@ -348,7 +349,7 @@ def cannot(
 def _doubts(conn: sqlcipher3.Connection, current: queries.Scoring, job: dict) -> list[str]:
     """The DOUBTS that hold for this job now."""
     found = {
-        "skipped": job["not_interested"], "closed": job["status"] != "open",
+        "skipped": job["not_interested"], "personal": job["personal"], "closed": job["status"] != "open",
         "not-ready": queries.job_scoring(conn, job["id"], current)["status"] != "ready",
     }  # fmt: skip
     return [doubt for doubt, holds in found.items() if holds]

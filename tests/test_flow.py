@@ -268,10 +268,12 @@ def test_the_writer_failing_twice_needs_checking_by_hand(conn, data_dir, job):
     [
         ("UPDATE jobs SET status = 'closed'", (), flow.CLOSED),
         ("UPDATE jobs SET not_interested = 1", (), flow.SKIPPED),
+        ("UPDATE jobs SET personal = 1", (), flow.PERSONAL),
+        ("UPDATE jobs SET personal = 1", ("personal",), None),  # you proceeded anyway
         ("UPDATE jobs SET status = 'closed'", ("closed",), None),  # you proceeded anyway
     ],
 )
-def test_a_closed_or_skipped_job_stops_before_its_next_step(conn, data_dir, job, change, waived, problem):
+def test_a_closed_skipped_or_personal_job_stops_before_its_next_step(conn, data_dir, job, change, waived, problem):
     config = settings(data_dir)
     version = flow.start(conn, config, job, waived=frozenset(waived))
     with conn:

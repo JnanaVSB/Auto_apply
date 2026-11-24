@@ -10,8 +10,9 @@ READY = "jobs.prepare_anyway OR (s.score >= chosen.threshold AND s.resume = chos
 STATUS = f"""CASE WHEN {READY} THEN 'ready' WHEN s.score >= chosen.threshold THEN 'waiting'
     WHEN s.score IS NOT NULL THEN 'low' WHEN s.failed IS NOT NULL THEN 'failed' WHEN a.passed = 0 THEN 'quick'
     ELSE 'waiting' END"""
-# A job that can be prepared: still open and not skipped. Skip keeps the Prepare date, so Undo puts it back as it was.
-PREPARABLE = "status = 'open' AND not_interested = 0"
+# A job that can be prepared: still open, not skipped and not marked "Apply personally". Skip and that mark keep the
+# Prepare date, so Undo puts the job back as it was.
+PREPARABLE = "status = 'open' AND not_interested = 0 AND personal = 0"
 # Still at Ready on the Tracker, or not on it: not applied elsewhere, rejected, or moved on by hand or by Gmail.
 AT_READY = "jobs.id NOT IN (SELECT job_id FROM tracker WHERE stage != 'ready')"
 QUEUE = (

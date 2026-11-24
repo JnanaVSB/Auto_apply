@@ -27,6 +27,15 @@
     <input type="hidden" name="value" value="1"><button type="submit">Not interested</button>
     {% endif %}
   </form>
+  <form method="post" action="/jobs/{{ job.id }}/personal">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="back" value="{{ back }}">
+    {% if job.personal %}
+    <input type="hidden" name="value" value="0"><button type="submit">Undo "apply personally"</button>
+    {% else %}
+    <input type="hidden" name="value" value="1"><button type="submit">Apply personally</button>
+    {% endif %}
+  </form>
   <form method="post" action="/jobs/{{ job.id }}/location">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <input type="hidden" name="back" value="{{ back }}">
@@ -115,10 +124,11 @@
   <dt>Posted</dt><dd>{{ job.date_posted or "not given" }}</dd>
   <dt>First found</dt><dd>{{ job.first_seen[:10] }}</dd>
   <dt>Last seen</dt><dd>{{ job.last_seen[:10] }}</dd>
-  {% if job.added_by_you or job.not_interested %}
+  {% if job.added_by_you or job.not_interested or job.personal %}
   <dt>Marks</dt>
   <dd>{% if job.added_by_you %}<span class="mark">added by you</span>{% endif %}
-    {% if job.not_interested %}<span class="mark">not interested</span>{% endif %}</dd>
+    {% if job.not_interested %}<span class="mark">not interested</span>{% endif %}
+    {% if job.personal %}<span class="mark">personal</span>{% endif %}</dd>
   {% endif %}
 </dl>
 

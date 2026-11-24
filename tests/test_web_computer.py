@@ -79,8 +79,8 @@ def test_a_card_moved_on_from_ready_on_the_tracker_leaves_the_list_and_the_butto
 @pytest.mark.parametrize("marked", [0, 1], ids=["not marked", "marked"])
 @pytest.mark.parametrize(
     "change",
-    [{"status": "closed"}, {"status": "no longer available"}, {"not_interested": 1}],
-    ids=["closed", "gone", "skipped"],
+    [{"status": "closed"}, {"status": "no longer available"}, {"not_interested": 1}, {"personal": 1}],
+    ids=["closed", "gone", "skipped", "personal"],
 )
 def test_the_phone_offers_no_mark_on_a_job_the_list_leaves_out(both, conn, change, marked):
     _, phone = both
@@ -105,6 +105,7 @@ def test_ready_lists_the_marked_jobs_still_to_do_on_both_addresses(both, conn):
     with conn:
         job = add_job(conn, "ML Intern", company="Initech", for_computer=1)
         add_job(conn, "Skipped Intern", for_computer=1, not_interested=1)
+        add_job(conn, "Personal Intern", for_computer=1, personal=1)
         add_job(conn, "Closed Intern", for_computer=1, status="closed")
         add_job(conn, "Gone Intern", for_computer=1, status="no longer available")
         add_job(conn, "Unmarked Intern")
@@ -115,7 +116,7 @@ def test_ready_lists_the_marked_jobs_still_to_do_on_both_addresses(both, conn):
         assert f'action="/jobs/{job}/form/computer"' in listed and TAKE_OFF in listed
         assert f'<a href="/jobs/{newer}">Robotics Intern</a>' in listed
         assert listed.index("Robotics Intern") < listed.index("ML Intern")  # newest first
-        assert listed.count("<li>") == 2  # skipped, closed, gone and unmarked jobs left out
+        assert listed.count("<li>") == 2  # skipped, personal, closed, gone and unmarked jobs left out
 
 
 def test_take_it_off_on_ready_works_from_both_addresses(both, conn):

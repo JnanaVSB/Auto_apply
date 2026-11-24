@@ -115,7 +115,8 @@
     <tr{% if job.not_interested %} class="hidden-job"{% endif %}>
       <td class="role"><a href="/jobs/{{ job.id }}?back={{ view.address(page=page.number) | urlencode }}">{{ job.title }}</a>
         {% if job.added_by_you %}<span class="mark">added by you</span>{% endif %}
-        {% if job.not_interested %}<span class="mark">not interested</span>{% endif %}</td>
+        {% if job.not_interested %}<span class="mark">not interested</span>{% endif %}
+        {% if job.personal %}<span class="mark">personal</span>{% endif %}</td>
       <td class="company">{{ job.company }}</td>
       <td class="where">{{ job.locations[:2] | join("; ") }}{% if job.locations | length > 2 %} <span class="muted">+{{ job.locations | length - 2 }} more</span>{% endif %}</td>
       <td class="meta" data-label="Level">{{ job.level }}</td>

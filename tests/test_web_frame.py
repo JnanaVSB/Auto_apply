@@ -29,6 +29,7 @@ def marked(text):
         ("/collect", "/collect"),
         ("/boards", "/boards"),
         ("/ready", "/ready"),
+        ("/personal", "/personal"),
         ("/resume-profile", "/resume-profile"),
         ("/questionnaire", "/questionnaire"),
         ("/usage", "/usage"),

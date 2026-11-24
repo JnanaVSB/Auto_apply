@@ -19,7 +19,8 @@ from app.documents import pdf, privacy
 from app.resume import ResumeError
 from app.web import queries
 
-DOUBT = {flow.CLOSED: "closed", flow.SKIPPED: "skipped"}  # a version stopped for this can continue anyway
+# A version stopped for one of these can continue anyway
+DOUBT = {flow.CLOSED: "closed", flow.SKIPPED: "skipped", flow.PERSONAL: "personal"}
 SHOWN = {"day": 60, "week": 26, "month": 24, "year": None}  # how many of each the Usage page lists; None: all
 
 

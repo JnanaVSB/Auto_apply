@@ -74,11 +74,11 @@ SCORED = """WITH chosen (model, threshold, resume) AS (SELECT ?, ?, ?)
 ODD = "(s.odd IS NOT NULL OR a.trick IS NOT NULL)"
 SCORE_COLUMNS = f""", s.score, s.reasons, {ODD} AS odd, a.title_only, s.resume, s.changed AS ad_changed,
     f.failed AS new_try_failed, f.resume AS new_try_resume, {STATUS} AS scoring,
-    jobs.prepare_anyway, (SELECT o.model || ': ' || o.score FROM ai_scores o WHERE o.job_id = jobs.id
+    jobs.prepare_anyway, jobs.personal, (SELECT o.model || ': ' || o.score FROM ai_scores o WHERE o.job_id = jobs.id
         AND o.model != chosen.model AND o.score IS NOT NULL ORDER BY o.scored_on DESC LIMIT 1) AS other"""  # noqa: S608 (fixed text)
 JOB_COLUMNS = """id, apply_url, company, title, locations, us_location, remote, level, role_category, sponsorship,
     terms, description, salary, date_posted, first_seen, last_seen, status, status_reason, open_manually_only,
-    added_by_you, check_location, location_by_you, not_interested, for_computer"""
+    added_by_you, check_location, location_by_you, not_interested, for_computer, personal"""
 JOB_SCORING = f"""{STATUS} AS status, s.score, s.reasons, s.failed, s.odd, s.scored_on, s.resume,
     s.changed AS ad_changed, f.failed AS new_try_failed, f.resume AS new_try_resume, f.tried_on AS new_try_on,
     a.keywords, a.job_skills, a.shared_skills, a.meaning, a.title_only, a.trick, a.passed, a.checked_on,
@@ -88,11 +88,15 @@ OTHER_SCORES = """SELECT model, score, failed, scored_on FROM ai_scores WHERE jo
 SOURCES_OF = """SELECT s.source, s.listed, s.unlisted_on, s.unlisted_reason, r.retired_on, r.last_ok, r.stopped_on,
         r.name IS NOT NULL AND s.source NOT LIKE 'simplify:%', s.source_job_id, s.url, s.title
     FROM job_sources s LEFT JOIN sources r ON r.name = s.source WHERE s.job_id = ? ORDER BY s.rowid"""
-# A job the "To do on a computer" list can show: open and not skipped, still at Ready on the Tracker (or not on it),
-# and no application recorded
+# A job the "To do on a computer" list can show: preparable (open, not skipped, not marked "Apply personally"), still
+# at Ready on the Tracker (or not on it), and no application recorded
 LISTABLE = f"{PREPARABLE} AND {AT_READY} AND jobs.id NOT IN (SELECT job_id FROM submissions)"  # noqa: S608
 FOR_COMPUTER = f"SELECT id, title, company FROM jobs WHERE for_computer = 1 AND {LISTABLE} ORDER BY id DESC"  # noqa: S608
 LISTABLE_JOB = f"SELECT 1 FROM jobs WHERE id = ? AND {LISTABLE}"  # noqa: S608 (fixed text)
+# The Personal page: every job you marked "Apply personally", open or not, newest first, read by its own index
+PERSONAL_COLUMNS = f"""id, title, company, apply_url, open_manually_only, status, status_reason, s.score,
+    {STATUS} AS scoring"""
+PERSONAL = SCORED.format(columns=PERSONAL_COLUMNS) + " WHERE personal = 1 ORDER BY id DESC"
 
 
 @dataclass(frozen=True)
@@ -131,7 +135,7 @@ class Filters:
     hidden: str = "hide"
     scoring: tuple[str, ...] = ()
     odd: bool = False  # only scores that look odd
-    at_ready: bool = False  # set only by the Ready page, never read from the address: not moved on at the Tracker
+    at_ready: bool = False  # set only by the Ready page, never by the address: PREPARABLE and AT_READY
     score_from: str = ""  # whole numbers 0 to 100, kept as typed
     score_to: str = ""
     sort: str = "posted"
@@ -291,6 +295,7 @@ def _where(view: Filters, *, status: bool = True) -> tuple[str, list]:
         add(f"{STATUS} IN ({', '.join('?' * len(view.scoring))})", *view.scoring)
     if view.at_ready:
         add(AT_READY)
+        add(PREPARABLE)  # as automatic preparation: never a job marked "Apply personally"
     if view.odd:
         add(ODD)
     if view.score_from:
@@ -583,6 +588,15 @@ def for_computer(conn: sqlcipher3.Connection) -> list[dict]:
     """Jobs marked "Do this on a computer" that the list can show (LISTABLE); newest first."""
     rows = conn.execute(FOR_COMPUTER)
     return [{"id": job_id, "title": title, "company": company} for job_id, title, company in rows]
+
+
+def personal(conn: sqlcipher3.Connection, scoring: Scoring) -> list[dict]:
+    """Jobs marked "Apply personally", open or not, newest first, each with the chosen model's score."""
+    rows = conn.execute(PERSONAL, scoring.values())
+    found = [db.as_dict(rows, row) for row in rows]
+    for job in found:  # checked here too, as in job(): the app must never open simplify.jobs
+        job["open_manually_only"] = bool(job["open_manually_only"]) or is_simplify_site(job["apply_url"])
+    return found
 
 
 def listable(conn: sqlcipher3.Connection, job_id: int) -> bool:

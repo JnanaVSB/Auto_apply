@@ -93,6 +93,13 @@ def set_for_computer(conn: sqlcipher3.Connection, job_id: int, value: bool) -> b
     return changed.rowcount == 1
 
 
+def set_personal(conn: sqlcipher3.Connection, job_id: int, value: bool) -> bool:
+    """Mark a job "Apply personally", or take the mark off; False if there is no such job."""
+    with conn:
+        changed = conn.execute("UPDATE jobs SET personal = ? WHERE id = ?", (value, job_id))
+    return changed.rowcount == 1
+
+
 def set_answer(conn: sqlcipher3.Connection, job_id: int, label: str) -> bool:
     """Mark a job yes, maybe or no for the answer key, or clear the mark; False if there is no such job."""
     with conn:

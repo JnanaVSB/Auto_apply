@@ -104,6 +104,22 @@ def test_a_skipped_job_is_never_queued(client, conn, jobs):
     )
 
 
+def test_a_personal_job_asks_first_and_can_proceed_anyway(client, conn, jobs):
+    job = jobs["Fresh"]
+    with conn:
+        conn.execute("UPDATE jobs SET personal = 1 WHERE id = ?", (job,))
+    confirm_tiles(conn)
+    text = client.get(f"/jobs/{job}/preparation").text
+    assert 'hx-confirm="This job is marked &#34;Apply personally&#34;. Press OK to proceed anyway."' in text
+    assert """hx-vals='{"anyway": "personal"}'""" in text and 'Marked "Apply personally": kept out of' in text
+    assert press(client, job).headers["location"] == "/ready?problem=personal"  # a page that didn't ask
+    refused = client.get("/ready?problem=personal").text
+    assert "marked &#34;Apply personally&#34;. To proceed anyway" in refused and client.started == []
+    press(client, job, back="job", anyway="personal")  # the pop-up's OK
+    assert client.started == [job] and client.waived == [{"personal"}]
+    assert one(conn, "SELECT prepare_requested_on FROM jobs WHERE id = ?", job) == (None,)  # as when skipped
+
+
 def test_skipping_a_queued_job_takes_it_out_of_the_queue_and_undo_puts_it_back(client, conn, jobs):
     confirm_tiles(conn)
     press(client, jobs["Fresh"])

@@ -6,7 +6,8 @@ A round: the Writer writes (round 1) or revises from the council's update; every
 then up to `turns` discussion turns, stopping early once nobody changes anything. All approve with a valid answer:
 agreed. Otherwise another round, up to the round limit (one more when your words came too late for the last Writer);
 then no agreement, where entries the Truth checker still objects to keep your original wording (a switch on the job
-changes that). Before every new step the job is checked: skipped, closed or made from older entries stops it."""
+changes that). Before every new step the job is checked: skipped, closed, marked "Apply personally" or made from older
+entries stops it."""
 
 import json
 from collections.abc import Callable
@@ -30,8 +31,8 @@ START = """INSERT INTO preparations (job_id, kind, version, based_on, feedback, 
     automatic, pilot_id, lineup, status, created_on) VALUES (?, ?, (SELECT coalesce(max(version), 0) + 1 FROM
     preparations WHERE job_id = ? AND kind = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'writing', ?)"""
 VERSION = """SELECT p.id, p.job_id, p.kind, p.version, p.based_on, p.feedback, p.asked, p.sources, p.writer, p.council,
-    p.waived, p.round, p.status, p.draft, j.status AS job_status,
-    j.not_interested, b.draft AS base, b.version AS base_version, t.rounds AS pilot_rounds, t.turns AS pilot_turns,
+    p.waived, p.round, p.status, p.draft, j.status AS job_status, j.not_interested, j.personal,
+    b.draft AS base, b.version AS base_version, t.rounds AS pilot_rounds, t.turns AS pilot_turns,
     t.planted AS claims, p.planted FROM preparations p JOIN jobs j ON j.id = p.job_id
     LEFT JOIN preparations b ON b.id = p.based_on LEFT JOIN pilots t ON t.id = p.pilot_id WHERE p.id = ?"""
 STEPS = "SELECT round, member, turn, status, answer, sent_on FROM steps WHERE preparation_id = ?"
@@ -41,6 +42,7 @@ ENDED = """UPDATE preparations SET status = ?, problem = ?, agreed = ?, wording 
     finished_on = ? WHERE id = ?"""
 CLOSED = "Job closed: preparation stopped. Steps already sent were finished and saved."
 SKIPPED = "You skipped this job: preparation stopped. Steps already sent were finished and saved."
+PERSONAL = 'You marked this job "Apply personally": preparation stopped. Steps already sent were finished and saved.'
 CHANGED = "Your entries changed: preparation stopped. It starts again once you confirm them."
 NO_WRITER = "The Writer gave no valid answer twice in round {}: check by hand, then try again."
 ONE_PAGE = "The resume's PDF is {} pages: it must fit on one page."
@@ -417,13 +419,15 @@ def _asked(version: dict) -> str:
 
 
 def _stopped(conn: sqlcipher3.Connection, config: Config, version: dict) -> str | None:
-    """Why the version must stop before its next step: the job skipped or closed (unless you proceeded anyway), or
-    your entries changed or are not confirmed for your current resume."""
+    """Why the version must stop before its next step: the job skipped, closed or marked "Apply personally" (unless you
+    proceeded anyway), or your entries changed or are not confirmed for your current resume."""
     waived = set(json.loads(version["waived"]))
     if version["job_status"] != "open" and "closed" not in waived:
         return CLOSED
     if version["not_interested"] and "skipped" not in waived:
         return SKIPPED
+    if version["personal"] and "personal" not in waived:
+        return PERSONAL
     resume = fingerprint_or_none(config.data_dir)
     sources = [found["source"] for found in json.loads(version["sources"])]
     current = runs.current(conn, version["job_id"])

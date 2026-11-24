@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Personal{% endblock %}
+{% block content %}
+<h1>Personal</h1>
+<p class="hint">Jobs you marked "Apply personally": you apply to them yourself, so the app prepares nothing for them by itself and leaves them off Ready to Apply. Newest job first.</p>
+{% if jobs %}
+<div class="list-{{ list_view }}">
+<table class="jobs">
+  <thead><tr><th>Job</th><th>Status</th><th>Score</th><th>Scoring</th><th>Posting</th><th></th></tr></thead>
+  <tbody>
+  {% for job in jobs %}
+  <tr>
+    <td class="role"><a href="/jobs/{{ job.id }}">{{ job.title }}</a><br><span class="muted">{{ job.company }}</span></td>
+    <td class="meta" data-label="Status">{{ job.status }}{% if job.status_reason %}: {{ job.status_reason }}{% endif %}</td>
+    <td class="num" data-label="Score">{{ job.score if job.score is not none else "–" }}</td>
+    <td class="labels" data-label="Scoring">{{ SCORING_LABELS[job.scoring] }}</td>
+    <td class="state" data-label="Posting">
+      {% if job.open_manually_only %}
+      <span class="mark warn">open manually only</span> <code class="address">{{ job.apply_url }}</code><br>
+      <span class="muted">simplify.jobs: copy this into your browser yourself; the app never opens this site.</span>
+      {% elif job.apply_url.startswith(("https://", "http://")) %}
+      <a href="{{ job.apply_url }}" target="_blank" rel="noopener noreferrer">Open the job posting</a>
+      <span class="muted">(new tab)</span>
+      {% else %}
+      <code class="address">{{ job.apply_url }}</code>
+      {% endif %}</td>
+    <td class="actions">
+      <form method="post" action="/jobs/{{ job.id }}/personal">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <input type="hidden" name="value" value="0"><input type="hidden" name="to" value="personal">
+        <button type="submit">Undo</button>
+      </form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p>No personal jobs yet. "Apply personally" on a job's page puts the job here: you apply to it yourself, and the app prepares nothing for it by itself.</p>
+{% endif %}
+{% endblock %}

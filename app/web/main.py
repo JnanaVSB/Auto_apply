@@ -41,6 +41,7 @@ from app.web import (
     gmail_settings,
     key_list,
     look,
+    personal,
     phone_settings,
     pilot,
     plugin,
@@ -470,6 +471,7 @@ def create_app(
     emails.add_routes(app, _page)
     council_view.add_routes(app, _page, lambda: _scoring())
     summary.add_routes(app, _page, lambda: _scoring())
+    personal.add_routes(app, _page, lambda: _scoring(), _to_job)
     pilot.add_routes(app, _page)
     drafts.add_routes(app, _page, data_dir)
     submit.add_routes(app, _page, data_dir)

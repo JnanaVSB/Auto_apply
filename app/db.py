@@ -804,6 +804,11 @@ UPGRADES = (
         finished_on TEXT  -- when you pressed Next on the last screen; NULL while unfinished
     );
     """,
+    """
+    -- 1: you marked the job "Apply personally"; the Personal page lists it
+    ALTER TABLE jobs ADD COLUMN personal INTEGER NOT NULL DEFAULT 0 CHECK (personal IN (0, 1));
+    CREATE INDEX jobs_personal ON jobs (personal) WHERE personal = 1;  -- the Personal page reads only the marked jobs
+    """,
 )
 SCHEMA_VERSION = len(UPGRADES)
 
