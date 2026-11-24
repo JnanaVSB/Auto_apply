@@ -218,7 +218,9 @@ def test_settings_links_the_checklist(client):
 def test_the_resume_screen_offers_a_file_or_a_paste_and_the_replace_tick(client, chosen):
     log_in(client)
     text = client.get("/setup/resume").text
-    assert f'action="{setup_flow.SAVE_RESUME}" data-upload' in text and '<input type="file" accept=".tex">' in text
+    assert f'action="{setup_flow.SAVE_RESUME}" class="stacked" data-upload' in text
+    assert '<input type="file" accept=".tex">' in text and '<button type="submit" class="primary">Save resume' in text
+    assert 'value="next">Next</button>' in text  # Save resume is this screen's one main button
     assert '<textarea name="latex"' in text and 'name="replace" value="yes"' in text
     assert "scores made with the old resume then become out of date" in text
     assert '<script src="/static/upload.js" defer></script>' in text

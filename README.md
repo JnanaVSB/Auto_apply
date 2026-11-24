@@ -25,7 +25,8 @@ git clone https://github.com/JnanaVSB/Auto_apply.git && cd Auto_apply && ./setup
 It checks the system, installs Miniforge if there is no conda 26.1 or newer (after asking), builds the `auto_apply`
 environment, then makes your settings file and the encrypted database, offers to download the scoring files and to
 start the dashboard; running it again is safe. Step by step, with every question and stop: [docs/friend-setup.md](docs/friend-setup.md).
-The welcome screens after the first login, the first collection and starting over: [docs/first-setup.md](docs/first-setup.md).
+Setup in the browser (dashboard password, your answers, resume, roles and scoring), the first collection and starting
+over: [docs/first-setup.md](docs/first-setup.md).
 
 **Or by hand** (still the way on Windows):
 1. Create and activate the environment.
@@ -162,8 +163,9 @@ the next refresh continues where it stopped. Nothing is ever deleted.
 python -m app.web
 ```
 Opens the jobs dashboard in your browser at http://127.0.0.1:8765. It works on this computer only, unless you set up your phone: see [docs/phone-setup.md](docs/phone-setup.md). The first time,
-it asks you to choose a dashboard password in the terminal (12+ characters; use a different one from your master
-password). Press Ctrl+C in the terminal to stop it.
+it opens a page where you choose a dashboard password (12+ characters; use a different one from your master
+password), using the setup code it prints in the terminal; then the Setup steps follow. To type the password in the
+terminal instead, run `python -m app.web --password-in-terminal`. Press Ctrl+C in the terminal to stop it.
 - **Jobs:** every saved job, 50 per page, with filters (source, level, US location, remote, date posted, role category,
   term, sponsorship, status and reason, added by you, not interested) and sorting. Filters stay in the page address, so
   you can bookmark a view. Search ignores capital letters only for English letters (A–Z): "société" does not find

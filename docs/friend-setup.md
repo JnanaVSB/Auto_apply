@@ -45,11 +45,14 @@ At the end, setup prints the exact command that opens the dashboard later. Keep 
 it works without any other step.
 
 ## 3. After setup
-1. **The dashboard password.** The first time the dashboard starts, it asks you in the terminal to choose a dashboard
-   password (12 or more characters, different from your master password).
-2. **Your roles.** Choose the kinds of jobs you want on the dashboard's **Settings** page. Nobody needs to edit the
-   settings file by hand.
-3. **Your resume.** Put it, as a LaTeX file, at `data/resume.tex`.
+1. **The dashboard password.** The first time the dashboard starts, your browser opens a page where you choose a
+   dashboard password (12 or more characters, different from your master password). It needs the setup code printed
+   in the terminal; the page the browser opens already has it. With no browser on this computer, or on a computer
+   shared with other user accounts, start with `python -m app.web --password-in-terminal` and type it there.
+2. **The Setup steps.** After you log in, the dashboard leads you through your answers, your resume, the jobs you
+   want, scoring and the optional extras. See [first-setup.md](first-setup.md).
+3. **Your roles and resume** are both Setup steps: roles on the dashboard's **Settings** page, the resume as a `.tex`
+   file or pasted LaTeX (saved as `data/resume.tex`). Nobody needs to edit the settings file by hand.
 4. **The AI score.** Either install Ollama and its model on this computer, as the README's
    [Scoring jobs](../README.md#scoring-jobs) section says, or choose a cloud service on **Settings → Scoring model**
    (see [docs/own-ai-address.md](own-ai-address.md)).

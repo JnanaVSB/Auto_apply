@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Welcome{% endblock %}
+{% block title %}Setup: About you{% endblock %}
 {# each field's id, and its error's id when the Questionnaire refused it (only the Questionnaire's own messages) #}
 {% macro aria(key) %}id="{{ key | replace('.', '-') }}"{% if errors.get(key) %} aria-invalid="true" aria-describedby="{{ key | replace('.', '-') }}-error"{% endif %}{% endmacro %}
-{% macro problem(key) %}{% if errors.get(key) %}<p class="error" id="{{ key | replace('.', '-') }}-error">{{ errors[key] }}</p>{% endif %}{% endmacro %}
+{% macro field_error(key) %}{% if errors.get(key) %}<p class="error" id="{{ key | replace('.', '-') }}-error">{{ errors[key] }}</p>{% endif %}{% endmacro %}
 {% macro text(section, name, label, length=100, type="text") %}
 <label>{{ label }} <input name="{{ section }}.{{ name }}" {{ aria(section ~ "." ~ name) }} type="{{ type }}" maxlength="{{ length }}" value="{{ values[section].get(name) or '' }}"></label>
-{{ problem(section ~ "." ~ name) }}
+{{ field_error(section ~ "." ~ name) }}
 {% endmacro %}
 {% macro choice(section, name, label, options, blank=true) %}
 <label>{{ label }}
@@ -16,14 +16,14 @@
     {% endfor %}
   </select>
 </label>
-{{ problem(section ~ "." ~ name) }}
+{{ field_error(section ~ "." ~ name) }}
 {% endmacro %}
 {% macro tick(section, name, label) %}
 <label class="tick"><input name="{{ section }}.{{ name }}" {{ aria(section ~ "." ~ name) }} type="checkbox" value="1"{% if values[section].get(name) %} checked{% endif %}> {{ label }}</label>
-{{ problem(section ~ "." ~ name) }}
+{{ field_error(section ~ "." ~ name) }}
 {% endmacro %}
 {% block content %}
-<h1>Welcome</h1>
+<h1>Setup</h1>
 <p class="hint" aria-live="polite">Step 2 of 7: About you, screen {{ step }} of {{ steps }}</p>
 <h2>{{ title }}</h2>
 {% if problem %}<p class="error" role="alert">Not saved: {{ problem }}</p>{% endif %}
@@ -51,7 +51,7 @@
   </fieldset>
   <label>Preferred locations, one per line
     <textarea name="availability.locations" {{ aria("availability.locations") }} rows="3" maxlength="2000">{{ values.availability.get("locations") or "" }}</textarea></label>
-  {{ problem("availability.locations") }}
+  {{ field_error("availability.locations") }}
   {% elif step == 3 %}
   {{ choice("work", "authorized_us", "Authorized to work in the USA", ["yes", "no"]) }}
   {{ choice("work", "status", "Status", STATUSES) }}

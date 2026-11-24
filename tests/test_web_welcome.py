@@ -152,6 +152,12 @@ def test_a_refused_screen_shows_the_message_at_its_field_and_saves_nothing(clien
     assert 'id="contact-phone" aria-invalid="true" aria-describedby="contact-phone-error"' in answer.text
     assert '<p class="error" id="contact-phone-error">Contact, phone: needs 7 to 15 digits' in answer.text
     assert 'value="Alex Example"' in answer.text and "screen 1 of 6" in answer.text
+    assert 'role="alert">Not saved: Contact, phone: needs 7 to 15 digits' in answer.text and "Macro" not in answer.text
+
+
+def test_a_screen_with_nothing_refused_says_nothing_about_saving(client):
+    text = client.get("/welcome/1").text
+    assert "Not saved" not in text and "Macro" not in text
 
 
 def test_finish_later_saves_the_screen_then_goes_to_the_summary(client, data_dir):

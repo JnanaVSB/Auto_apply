@@ -63,7 +63,7 @@ def _confirmed(final: Path, unfinished: bool) -> bool:
         "(the PDFs made for each job). A copy of recovery.key goes with them.\n"
         "Left as they are: the keychain, your master password, recovery.key, the settings file (data/config.yaml), "
         "resume.tex, and the background and skills folders.\n"
-        "Afterwards the dashboard asks for a new password, and the browser plugin must be linked again."
+        "Afterwards the dashboard opens the page for a new password, and the browser plugin must be linked again."
     )
     try:
         return input(f'To go ahead, type "{CONFIRM}" and press Enter: ').strip() == CONFIRM
@@ -121,7 +121,7 @@ def _done(data_dir: Path, final: Path) -> str:
         (
             f"Done. Your old data is in the folder {final.name} inside the data folder; nothing was deleted.",
             "The export folder chosen in Settings is left as it is and still holds the applications exported before.",
-            "Next, python -m app.web asks for a new dashboard password; then link the browser plugin again "
+            "Next, python -m app.web opens the page for a new dashboard password; then link the browser plugin again "
             "(Settings → Browser plugin).",
             "To bring the old data back later, first stop the dashboard (Ctrl+C in its window) and every other "
             "command of the app, then run these lines one at a time:",
