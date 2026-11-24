@@ -81,7 +81,9 @@ FORM_LIMITS = {
     setup_flow.SAVE_RESUME: (4 * 1024 * 1024, 20),  # one resume of up to 1 MB, up to three times longer once encoded
 }
 DIGITS = re.compile(r"[0-9]+")  # plain digits only: Python's isdigit() also accepts "²"
-SERVE_MARKS = ("tailscale-user-login", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto")  # Serve adds these
+# A request that came through a proxy: Serve adds the first four, other proxies the last three
+SERVE_MARKS = ("tailscale-user-login", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded",
+               "x-real-ip", "via")  # fmt: skip
 FUNNEL = "tailscale-funnel-request"
 NOT_ALLOWED = "This address is not allowed. Open the dashboard at the address shown in the terminal."
 UNKNOWN_PHONE = (

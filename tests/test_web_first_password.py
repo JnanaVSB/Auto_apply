@@ -1,6 +1,7 @@
 """The first dashboard password made in the browser: the setup code, this-computer-only checks and the one stored row,
 with a throwaway database, fake passwords and a fake setup code."""
 
+import html
 import logging
 from contextlib import ExitStack, closing
 
@@ -183,6 +184,18 @@ def test_the_page_is_for_this_computer_only(start, data_dir, phone_address, opti
     for response in (client.get(f"{PATH}?code={CODE}"), send(client)):
         assert (response.status_code, "Page not found." in response.text, CODE in response.text) == (404, True, False)
     assert stored(data_dir) == [] and client.app.state.setup_code == CODE
+
+
+@pytest.mark.parametrize(
+    "mark",
+    [{"Forwarded": "for=10.0.0.5"}, {"X-Real-IP": "10.0.0.5"}, {"Via": "1.1 proxy.example"}],
+    ids=["forwarded", "x-real-ip", "via"],
+)
+def test_a_request_through_a_proxy_never_reaches_the_page(laptop, data_dir, mark):
+    for response in (laptop.get(f"{PATH}?code={CODE}", headers=mark), send(laptop, headers=mark)):
+        text = html.unescape(response.text)
+        assert (response.status_code, main.NOT_TAILNET in text, CODE in text) == (403, True, False)
+    assert stored(data_dir) == [] and laptop.app.state.setup_code == CODE
 
 
 def test_without_a_setup_code_there_is_no_page(start, data_dir):

@@ -42,7 +42,8 @@ LOCAL = "127.0.0.1:8765"
 IDENTITY = {"Tailscale-User-Login": "person@example.com"}
 FUNNEL = {"Tailscale-Funnel-Request": "?1"}
 FORWARDED = {"X-Forwarded-For": "100.64.0.1", "X-Forwarded-Host": HOST, "X-Forwarded-Proto": "https"}
-MARKS = [{name: value} for name, value in (IDENTITY | FORWARDED).items()]  # each of Serve's marks alone
+PROXIED = {"Forwarded": "for=100.64.0.1", "X-Real-IP": "100.64.0.1", "Via": "1.1 proxy.example"}  # another proxy's
+MARKS = [{name: value} for name, value in (IDENTITY | FORWARDED | PROXIED).items()]  # each mark alone
 PATHS = ("/", "/login", "/static/app.css", "/static/manifest.webmanifest")
 # written out, so a change of words is a decision
 NOT_ALLOWED = "This address is not allowed. Open the dashboard at the address shown in the terminal."
@@ -139,6 +140,10 @@ def test_any_mark_of_serve_on_a_local_address_is_refused(either):
         for mark in MARKS:
             for response in tries(either, {"Host": host} | mark):
                 assert (response.status_code, NOT_TAILNET in words(response)) == (403, True)
+
+
+def test_another_proxys_marks_never_refuse_the_phone(phone):
+    assert phone.get("/login", headers=PROXIED).status_code == 200
 
 
 def test_the_phone_address_needs_an_identity(laptop):
