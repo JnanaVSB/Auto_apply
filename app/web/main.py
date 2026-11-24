@@ -49,6 +49,7 @@ from app.web import (
     queries,
     scoring_settings,
     security,
+    setup_flow,
     submit,
     summary,
     tracker,
@@ -209,8 +210,8 @@ def create_app(
             # the slow password check runs beside the server's own thread, so other pages keep answering
             token = await run_in_threadpool(logins.log_in, request.state.form.get("password", ""), row[0])
             if token:
-                if after == "/summary" and welcome.resume_step(request.app.state.conn):
-                    after = "/welcome"  # the welcome screens first, where you stopped, until the last one is finished
+                if after == "/summary" and (go := setup_flow.continue_at(request.app.state.conn)):
+                    after = go  # the setup first, where you stopped, until its Done step is finished
                 response, remote = RedirectResponse(after, 303), request.state.remote
                 name = security.cookie_name(remote)
                 response.set_cookie(name, token, httponly=True, samesite="strict", path="/", secure=remote)
@@ -471,6 +472,7 @@ def create_app(
     tracker.add_routes(app, _page, data_dir)
     welcome.add_routes(app, _page)
     first_password.add_routes(app, _page)
+    setup_flow.add_routes(app, _page)  # after first_password: its /setup/password is matched first
     return app
 
 

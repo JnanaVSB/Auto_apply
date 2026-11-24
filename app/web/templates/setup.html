@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Setup{% endblock %}
+{% macro state(step) %}<span class="mark{{ ' ok' if step.state == 'done' else ' warn' if step.state == 'to do' }}">{{ step.state }}</span>{% endmacro %}
+{% block content %}
+<h1>Setup</h1>
+<p class="hint">The first-time setup, as it stands now. Every step can be opened again; it changes nothing until you
+  save something there.</p>
+<ol>
+  {% for step in steps %}
+  <li><strong>{{ step.title }}</strong> {{ state(step) }}
+    {% for line in step.lines %}<br><span class="hint">{{ line }}</span>{% endfor %}
+    {% if step.name == "about" %}<br><a href="/welcome">Open About you</a>
+    {% elif step.name != "password" %}<br><a href="/setup/{{ step.name }}">Open {{ step.title }}</a>{% endif %}</li>
+  {% endfor %}
+</ol>
+{% endblock %}

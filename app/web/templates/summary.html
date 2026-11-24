@@ -17,8 +17,7 @@
   <p>{% if ready %}{{ plural(ready, "application is", "applications are") }} ready for your review{% if replies_week %}, and {{ plural(replies_week, "reply", "replies") }} came in this week{% endif %}.
     {%- elif replies_week %}{{ plural(replies_week, "reply", "replies") }} came in this week.
     {%- else %}Nothing needs your attention right now.{% endif %}</p>
-  {% if setup %}<p class="hint">Your first-time setup is not finished:
-    <a href="/welcome/{{ setup }}">continue at step {{ setup }} of {{ steps }}</a></p>
+  {% if setup %}<p class="hint">Your setup is not finished: <a href="{{ setup }}">continue</a></p>
   {% elif missing %}<p class="hint">Still missing from your welcome questions: {{ missing | join(", ") }}.
     <a href="/welcome">Continue the welcome questions</a></p>{% endif %}
   {% if first %}<p class="hint" role="status">{{ first }} <a href="/collect">Open the Collect page</a></p>{% endif %}

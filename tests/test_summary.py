@@ -231,7 +231,7 @@ def test_the_page_needs_a_login_and_has_no_form_of_its_own(client):
 
 
 def test_sign_in_lands_on_summary(client):
-    assert log_in(client).headers["location"] == "/welcome"  # a new database: the welcome screens first
+    assert log_in(client).headers["location"] == "/welcome/1"  # a new database: the setup first
 
 
 def test_the_page_says_what_needs_attention_and_without_gmail_how_replies_count(client, conn, monkeypatch):

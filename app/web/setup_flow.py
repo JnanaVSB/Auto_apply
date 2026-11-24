@@ -1,0 +1,141 @@
+"""The first-time setup after the welcome screens (Your resume, What jobs, Scoring, Optional extras, Done), and the
+Setup page: the seven steps, each with its state read from what is stored on this computer.
+
+One mark says how far you went: the welcome table's `reached`, never lowered, is 1 to 6 for Next on welcome screens 1
+to 6, then 7 to 11 for Next on these screens; Done also stores when setup was finished. Until then a login opens the
+screen after the furthest Next. These screens save nothing but the mark."""
+
+from collections.abc import Callable
+
+import sqlcipher3
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+
+from app import collect, db, llm
+from app.config import Config, ConfigError, load_config
+from app.llm import ollama
+from app.resume import ResumeError, read_resume
+from app.scoring import files, stage_b
+from app.web import welcome
+
+STEPS = {  # the progress line's steps, in order; the last five have a screen here, at /setup/<name>
+    "password": "Create your password", "about": "About you", "resume": "Your resume", "jobs": "What jobs",
+    "scoring": "Scoring", "extras": "Optional extras", "done": "Done",
+}  # fmt: skip
+SCREENS = tuple(STEPS)[2:]
+FINISH = "UPDATE welcome SET finished_on = coalesce(finished_on, ?)"  # the first finish is kept
+NO_JOBS = "No roles or no job sources are saved yet: which jobs to keep, and where to look for them."
+NOT_FINISHED = "Not finished yet: until you press Finish on the Done step, a login opens the setup where you stopped."
+
+
+def continue_at(conn: sqlcipher3.Connection) -> str | None:
+    """The address the setup continues at, or None once it was finished: the screen after the furthest one you pressed
+    Next on. No mark (never started, or a database from before marks were kept) starts at the first welcome screen;
+    a finish stored by the older seven welcome screens stays finished."""
+    row = conn.execute("SELECT reached, finished_on FROM welcome").fetchone()
+    if row is None:
+        return "/welcome/1"
+    reached, finished = row
+    if finished:
+        return None
+    if reached < len(welcome.SCREENS):
+        return f"/welcome/{reached + 1}"
+    return f"/setup/{SCREENS[min(reached - len(welcome.SCREENS), len(SCREENS) - 1)]}"
+
+
+def states(conn: sqlcipher3.Connection) -> list[dict]:
+    """Each step's name, title, state ("done", "to do" or "optional") and the lines saying what is still open. Read on
+    this computer only: nothing is sent, and Ollama is not asked."""
+    left = welcome.still_missing(conn)
+    lacks = {"about": [f"Still missing: {', '.join(left)}."] if left else []}
+    try:
+        config = load_config()
+    except ConfigError as error:  # the Settings page shows the same
+        lacks |= dict.fromkeys(("resume", "jobs", "scoring"), [str(error)])
+    else:
+        try:
+            read_resume(config.data_dir)
+        except ResumeError as error:
+            lacks["resume"] = [str(error)]
+        try:
+            collect.check_settings(config)
+        except collect.CollectError:  # its words name the settings file; the screen links the Settings parts
+            lacks["jobs"] = [NO_JOBS]
+        lacks["scoring"] = scoring_lacks(config)
+    if not (conn.execute("SELECT finished_on FROM welcome").fetchone() or (None,))[0]:
+        lacks["done"] = [NOT_FINISHED]
+    return [
+        {"name": name, "title": title, "lines": lacks.get(name, []),
+         "state": "optional" if name == "extras" else "to do" if lacks.get(name) else "done"}
+        for name, title in STEPS.items()
+    ]  # fmt: skip
+
+
+def scoring_lacks(config: Config) -> list[str]:
+    """What scoring still needs, each naming the page or command that fixes it. Read on this computer only: nothing
+    is sent, and a scoring file's size is enough here (scoring itself checks its fingerprint)."""
+    lacks = []
+    try:
+        read_resume(config.data_dir)
+    except ResumeError as error:
+        lacks.append(str(error))
+    folder = files.cache_dir()
+    try:
+        downloaded = all((folder / file.name).stat().st_size == file.size for file in files.FILES)
+    except OSError:  # missing, or the cache folder can't be read
+        downloaded = False
+    if not downloaded:
+        size = sum(file.size for file in files.FILES) / 1_000_000
+        lacks.append(
+            f"The scoring files (about {size:.0f} MB) are downloaded the first time scoring runs, or now with "
+            "python -m app.score setup in the project folder."
+        )
+    try:
+        stage_b.gate(config.ai.evaluator, config.scoring)
+    except llm.StopScoring as error:
+        lacks.append(str(error))
+    return lacks
+
+
+def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
+    @app.get("/setup")
+    async def setup_page(request: Request) -> Response:
+        return page(request, "setup.html", steps=states(request.app.state.conn))
+
+    @app.get("/setup/{name}")
+    async def setup_screen(request: Request, name: str) -> Response:
+        if name not in SCREENS:  # also "password": the first-password page's own routes, added first, answer that
+            raise HTTPException(404)
+        role, ollama_line = None, ""
+        if name == "scoring":
+            try:
+                role = load_config().ai.evaluator
+            except ConfigError:
+                pass  # the step's state line says what is wrong
+            if role and role.service == "ollama":  # a cloud service is never asked from here
+                _, ollama_line = await run_in_threadpool(ollama.status, role)  # waits up to 5 s for Ollama
+        return page(
+            request, "setup_step.html", screen=name, title=STEPS[name], number=tuple(STEPS).index(name) + 1,
+            steps=states(request.app.state.conn), role=role, ollama_line=ollama_line,
+        )  # fmt: skip
+
+    @app.post("/setup/{name}")
+    async def setup_next(request: Request, name: str) -> Response:
+        if name not in SCREENS:
+            raise HTTPException(404)
+        go, number = request.state.form.get("go"), SCREENS.index(name)
+        if go == "later":
+            return RedirectResponse("/summary", 303)
+        if go == "back":  # the first of these screens goes back to the last welcome screen
+            back = f"/setup/{SCREENS[number - 1]}" if number else f"/welcome/{len(welcome.SCREENS)}"
+            return RedirectResponse(back, 303)
+        if go != "next":
+            return RedirectResponse(f"/setup/{name}", 303)
+        conn, last = request.app.state.conn, number == len(SCREENS) - 1
+        with conn:  # only Next raises the mark, never lowered: an older tab is behind
+            conn.execute(welcome.REACHED, (len(welcome.SCREENS) + number + 1,))
+            if last:  # Done: after the mark, so the row exists even when no Next was pressed before
+                conn.execute(FINISH, (db.now(),))
+        return RedirectResponse("/summary" if last else f"/setup/{SCREENS[number + 1]}", 303)

@@ -2,7 +2,8 @@
 
 Each screen saves only its own fields into the same saved answers the Questionnaire page shows. A text box left empty
 keeps its saved answer (clear one on the Questionnaire page); drop-down choices and tick boxes are saved as sent.
-Next also marks how far you went: the screens are unfinished, and a login opens them there, until Next on the last."""
+Next also marks how far you went; the last screen's Next leads on into the rest of the setup (app/web/setup_flow.py),
+which carries the same mark on."""
 
 import copy
 from collections.abc import Callable
@@ -11,7 +12,7 @@ import sqlcipher3
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from app import db, questionnaire
+from app import questionnaire
 from app.web import prepare
 
 DONE = {  # the answers nearly every form asks, in the Summary's words: /welcome opens the first screen missing one
@@ -40,7 +41,6 @@ SCREENS = (  # (title, the Questionnaire fields it shows); welcome.html draws ea
     ("Voluntary questions (optional)", (
         "eeo.gender", "eeo.race", "eeo.veteran", "eeo.disability", "other.clearance", "other.heard_about",
     )),
-    ("Before collection starts", ()),
 )  # fmt: skip
 STEPS = tuple(str(number) for number in range(1, len(SCREENS) + 1))  # the only step an address may name
 TICKS = {"availability.remote", "availability.hybrid", "availability.on_site", "salary.prefer_to_discuss"}
@@ -50,7 +50,7 @@ CHOICES = {
 }  # fmt: skip
 REACHED = """INSERT INTO welcome (id, reached) VALUES (1, ?)
     ON CONFLICT (id) DO UPDATE SET reached = max(reached, excluded.reached)"""  # never lowered: an older tab is behind
-FINISH = "UPDATE welcome SET finished_on = coalesce(finished_on, ?)"  # the first finish is kept
+AFTER = "/setup/resume"  # where Next on the last screen leads: the setup's next step
 
 
 def missing(values: dict) -> list[str]:
@@ -63,20 +63,10 @@ def still_missing(conn: sqlcipher3.Connection) -> list[str]:
     return [DONE[key] for key in missing(questionnaire.load(conn)[0])]
 
 
-def resume_step(conn: sqlcipher3.Connection) -> int | None:
-    """The step (1 to 7) the welcome screens continue at, or None once Next was pressed on the last one: the screen
-    after the furthest one you pressed Next on. A database without a mark (from before marks were kept) starts at 1:
-    which screens were gone through cannot be told from the answers, as every answer is optional."""
-    row = conn.execute("SELECT reached, finished_on FROM welcome").fetchone()
-    if row is None:
-        return 1
-    return None if row[1] else min(row[0] + 1, len(SCREENS))
-
-
 def first_open(values: dict) -> int:
-    """The first screen holding a missing DONE answer, else the last screen."""
+    """The first screen holding a missing DONE answer, else the first screen."""
     left = set(missing(values))
-    return next((number for number, (_, fields) in enumerate(SCREENS) if left & set(fields)), len(SCREENS) - 1)
+    return next((number for number, (_, fields) in enumerate(SCREENS) if left & set(fields)), 0)
 
 
 def merge(saved: dict, form: dict[str, str], fields: tuple[str, ...]) -> dict:
@@ -102,10 +92,8 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
 
     @app.get("/welcome")
     async def welcome(request: Request) -> Response:
-        conn = request.app.state.conn
-        values, _, _ = questionnaire.load(conn)
-        step = resume_step(conn) or first_open(values) + 1  # once finished: the first screen missing a DONE answer
-        return RedirectResponse(f"/welcome/{step}", 303)
+        values, _, _ = questionnaire.load(request.app.state.conn)  # where you stopped: setup_flow.continue_at
+        return RedirectResponse(f"/welcome/{first_open(values) + 1}", 303)
 
     @app.get("/welcome/{step}")
     async def welcome_screen(request: Request, step: str) -> Response:
@@ -127,13 +115,13 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             return screen(request, number, values, error)
         if answers.model_dump(mode="json") != saved:  # the same answers sent again are not saved again
             questionnaire.save(conn, answers)
-        go, last = request.state.form.get("go"), number == len(SCREENS) - 1
+        go = request.state.form.get("go")
         if go == "next":  # only Next marks a screen gone through: Back and Finish later leave the mark where it was
             with conn:
                 conn.execute(REACHED, (number + 1,))
-                if last:
-                    conn.execute(FINISH, (db.now(),))
-        if go == "later" or (go == "next" and last):  # Finish later: the screen is saved, then the Summary
+            if number == len(SCREENS) - 1:
+                return RedirectResponse(AFTER, 303)
+        if go == "later":  # Finish later: the screen is saved, then the Summary
             return RedirectResponse("/summary", 303)
         to = number - 1 if go == "back" else number + 1
         return RedirectResponse(f"/welcome/{STEPS[min(max(to, 0), len(SCREENS) - 1)]}", 303)

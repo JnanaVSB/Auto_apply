@@ -30,7 +30,7 @@ def test_pages_need_a_login(client):
 
 def test_right_password_logs_in_with_a_safe_cookie(client):
     response = log_in(client)
-    assert (response.status_code, response.headers["location"]) == (303, "/welcome")  # a new database: welcome first
+    assert (response.status_code, response.headers["location"]) == (303, "/welcome/1")  # a new database: setup first
     cookie = response.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie
     assert "<h1>Jobs</h1>" in client.get("/").text
