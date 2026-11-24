@@ -1,6 +1,9 @@
+import os
+import stat
+
 import pytest
 
-from app.resume import MAX_BYTES, RESUME_FILE, ResumeError, plain_text, read_resume
+from app.resume import MAX_BYTES, RESUME_FILE, ResumeError, plain_text, read_resume, save_latex
 
 # A made-up resume: no real person, employer or address.
 FAKE_RESUME = r"""\documentclass[11pt]{article}
@@ -111,3 +114,35 @@ def test_empty_looking_resume_is_refused_without_showing_its_text(tmp_path):
     with pytest.raises(ResumeError, match="looks empty") as error:
         read_resume(tmp_path)
     assert "Secret" not in str(error.value)
+
+
+def test_save_latex_writes_resume_tex_for_you_only_with_plain_line_endings(tmp_path):
+    assert save_latex(tmp_path, FAKE_RESUME.replace("\n", "\r\n"), replace=False) == "saved"
+    path = tmp_path / RESUME_FILE
+    assert path.read_bytes() == FAKE_RESUME.encode() and stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert read_resume(tmp_path).text == plain_text(FAKE_RESUME) and os.listdir(tmp_path) == [RESUME_FILE]
+
+
+@pytest.mark.parametrize(
+    ("latex", "words"),
+    [
+        ("", "there is no text"),
+        (" \r\n\t", "there is no text"),
+        ("é" * (MAX_BYTES // 2 + 1), "over 1 MB"),  # counted in UTF-8 bytes, not characters
+        (FAKE_RESUME.replace("Docker", "Doc\x00ker"), "null characters"),
+        (FAKE_RESUME + "�" * (len(FAKE_RESUME) // 50), "doesn't look like a LaTeX text file"),
+        (r"\begin{document}\textbf{Secret Name}\end{document}", "looks empty"),
+    ],
+)
+def test_save_latex_refuses_what_is_not_a_resume_and_writes_nothing(tmp_path, latex, words):
+    with pytest.raises(ResumeError, match=words) as error:
+        save_latex(tmp_path, latex, replace=True)
+    assert "Secret" not in str(error.value) and os.listdir(tmp_path) == []
+
+
+def test_a_dangling_link_counts_as_a_saved_resume(tmp_path):
+    (tmp_path / RESUME_FILE).symlink_to(tmp_path / "gone.tex")
+    with pytest.raises(ResumeError, match="already saved"):
+        save_latex(tmp_path, FAKE_RESUME, replace=False)
+    assert save_latex(tmp_path, FAKE_RESUME, replace=True) == "saved"
+    assert not (tmp_path / RESUME_FILE).is_symlink() and not (tmp_path / "gone.tex").exists()

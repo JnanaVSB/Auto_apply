@@ -78,6 +78,7 @@ FORM_LIMITS = {
     "/questionnaire": (8 * 1024 * 1024, 1000),
     "/add/job": (256 * 1024, MAX_FIELDS),
     "/add/check": (256 * 1024, MAX_FIELDS),
+    setup_flow.SAVE_RESUME: (4 * 1024 * 1024, 20),  # one resume of up to 1 MB, up to three times longer once encoded
 }
 DIGITS = re.compile(r"[0-9]+")  # plain digits only: Python's isdigit() also accepts "²"
 SERVE_MARKS = ("tailscale-user-login", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto")  # Serve adds these

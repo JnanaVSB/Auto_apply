@@ -3,7 +3,8 @@ Setup page: the seven steps, each with its state read from what is stored on thi
 
 One mark says how far you went: the welcome table's `reached`, never lowered, is 1 to 6 for Next on welcome screens 1
 to 6, then 7 to 11 for Next on these screens; Done also stores when setup was finished. Until then a login opens the
-screen after the furthest Next. These screens save nothing but the mark."""
+screen after the furthest Next. These screens save nothing but the mark, except the resume screen's own form, which
+saves your resume.tex (resume.save_latex)."""
 
 from collections.abc import Callable
 
@@ -16,7 +17,7 @@ from starlette.exceptions import HTTPException
 from app import collect, db, llm
 from app.config import Config, ConfigError, load_config
 from app.llm import ollama
-from app.resume import ResumeError, read_resume
+from app.resume import ResumeError, read_resume, save_latex
 from app.scoring import files, stage_b
 from app.web import welcome
 
@@ -28,6 +29,8 @@ SCREENS = tuple(STEPS)[2:]
 FINISH = "UPDATE welcome SET finished_on = coalesce(finished_on, ?)"  # the first finish is kept
 NO_JOBS = "No roles or no job sources are saved yet: which jobs to keep, and where to look for them."
 NOT_FINISHED = "Not finished yet: until you press Finish on the Done step, a login opens the setup where you stopped."
+SAVE_RESUME = "/setup/resume/file"  # main.py lets this one address take a big form: one resume's LaTeX
+SAVED = {"saved": "Saved.", "same": "Already saved: resume.tex holds exactly this text, so nothing changed."}
 
 
 def continue_at(conn: sqlcipher3.Connection) -> str | None:
@@ -119,7 +122,29 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
         return page(
             request, "setup_step.html", screen=name, title=STEPS[name], number=tuple(STEPS).index(name) + 1,
             steps=states(request.app.state.conn), role=role, ollama_line=ollama_line,
+            notice=next((text for key, text in SAVED.items() if key in request.query_params), ""),
         )  # fmt: skip
+
+    @app.post(SAVE_RESUME)
+    async def save_resume(request: Request) -> Response:
+        """The chosen .tex file's text, as upload.js sends it, or the pasted LaTeX, saved as resume.tex. The file's name
+        is only checked, never used; a refusal never shows the text again."""
+        form = request.state.form
+        chosen, pasted = "file.0.name" in form, form.get("latex", "")
+        try:
+            if chosen and pasted.strip():
+                raise ResumeError("choose a file or paste the text, not both.")
+            if chosen and not form["file.0.name"].strip().lower().endswith(".tex"):
+                raise ResumeError("only a .tex file can be saved here.")
+            latex = form.get("file.0.latex", "") if chosen else pasted
+            done = await run_in_threadpool(save_latex, load_config().data_dir, latex, form.get("replace") == "yes")
+        except (ConfigError, ResumeError) as error:  # nothing written
+            return page(
+                request, "setup_step.html", screen="resume", title=STEPS["resume"],
+                number=tuple(STEPS).index("resume") + 1, steps=states(request.app.state.conn),
+                problem=f"Not saved: {error}",
+            )  # fmt: skip
+        return RedirectResponse(f"/setup/resume?{done}=1", 303)  # so reloading the page never saves again
 
     @app.post("/setup/{name}")
     async def setup_next(request: Request, name: str) -> Response:

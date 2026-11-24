@@ -1,7 +1,11 @@
-"""Your resume as plain text, read on this computer only: never logged, never put in a message, never sent anywhere."""
+"""Your resume as plain text, read on this computer only: never logged, never put in a message, never sent anywhere.
+The Setup step saves it (save_latex)."""
 
+import contextlib
 import hashlib
+import os
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,6 +13,8 @@ RESUME_FILE = "resume.tex"  # in the data folder
 MAX_BYTES = 1024 * 1024  # a one-page LaTeX resume is about 5-15 KB
 MIN_CHARACTERS = 300  # less plain text than this is not a usable resume
 WHERE = "resume.tex in your data folder (normally data/resume.tex)"
+# Opened only to compare with a new resume: a link is refused, never followed, and a pipe never waits
+READ_ONLY = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
 
 COMMENT = re.compile(r"(?<!\\)((?:\\\\)*)%.*")  # % to the end of the line; \% is a real percent sign
 GROUP = r"\{(?:[^{}]|\{[^{}]*\})*\}"  # one {...} argument, which may hold one more level of braces
@@ -76,6 +82,48 @@ def read_latex(data_dir: Path) -> str:
     if len(raw) > MAX_BYTES:
         raise ResumeError(f"{WHERE} is over {MAX_BYTES // 2**20} MB, which does not look like a resume.")
     return raw.decode("utf-8-sig", errors="replace")  # odd bytes become a placeholder, never a crash
+
+
+def save_latex(data_dir: Path, latex: str, replace: bool) -> str:
+    """Your resume's LaTeX saved as resume.tex, all or nothing and readable by you only: "saved", or "same" when
+    resume.tex already holds exactly this text (nothing is written). A resume.tex already there, also a link, is
+    replaced only when `replace` is set; a link is replaced itself, never read or written through. The LaTeX is never
+    run, and no message holds any of it."""
+    latex = latex.replace("\r\n", "\n")  # a browser sends every line ending as \r\n
+    data = latex.encode()
+    if not latex.strip():
+        raise ResumeError("there is no text: choose your resume's .tex file, or paste its LaTeX.")
+    if len(data) > MAX_BYTES:
+        raise ResumeError(f"it is over {MAX_BYTES // 2**20} MB, which does not look like a resume.")
+    if "\x00" in latex:  # refused, not removed: a text file never holds them
+        raise ResumeError("it holds null characters, which a LaTeX text file never has.")
+    if latex.count("�") > len(latex) // 100:  # what a browser makes of a PDF or Word file read as text
+        raise ResumeError("it doesn't look like a LaTeX text file (too many unreadable characters).")
+    if len(plain_text(latex)) < MIN_CHARACTERS:  # from_latex's rule; its words point at a file not written yet
+        raise ResumeError("it looks empty (almost no text after removing LaTeX).")
+    path = data_dir / RESUME_FILE
+    if os.path.lexists(path):  # a link counts too, even one to nothing
+        if not path.is_symlink():
+            with contextlib.suppress(OSError), open(os.open(path, READ_ONLY), "rb") as file:
+                if file.read(len(data) + 1) == data:
+                    return "same"
+        if not replace:
+            raise ResumeError("a resume is already saved: tick the box to replace it.")
+    try:
+        handle, temp = tempfile.mkstemp(dir=data_dir, prefix=".resume-", suffix=".partial")  # a new file, yours only
+        try:
+            with os.fdopen(handle, "wb") as file:
+                file.write(data)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temp, path)  # a link named resume.tex is replaced itself, never written through
+        except BaseException:
+            os.unlink(temp)
+            raise
+    except OSError as error:  # only the file's name: the full path holds your name
+        why = error.strerror or type(error).__name__
+        raise ResumeError(f"could not write {RESUME_FILE} in your data folder ({why}).") from None
+    return "saved"
 
 
 def plain_text(latex: str) -> str:

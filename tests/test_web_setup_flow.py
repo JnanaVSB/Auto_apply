@@ -1,8 +1,14 @@
 """The setup after the welcome screens: where a login continues, each step's buttons and the one mark they raise,
 finishing (also twice, and a finish stored by the older seven welcome screens), unknown steps, the anti-forgery check,
-the Setup checklist's states with made-up settings and resume, and Ollama asked on the Scoring screen only."""
+the Setup checklist's states with made-up settings and resume, Ollama asked on the Scoring screen only, and saving a
+made-up resume from the resume screen (refusals, the replace tick, a link, a failed write, login and token)."""
 
+import errno
+import hashlib
+import logging
+import os
 import re
+import stat
 
 import pytest
 from helpers import csrf, log_in, post, settings
@@ -11,10 +17,12 @@ from test_web_welcome import DONE, store
 from app import db
 from app.config import AIRole, AISettings, RoleSettings
 from app.llm import ollama
+from app.resume import MAX_BYTES, RESUME_FILE
 from app.scoring import files
 from app.web import setup_flow, welcome
 
 RESUME = "\\documentclass{article}\\begin{document}" + "Sam Sample, a made-up resume for the tests only. " * 10
+OTHER = RESUME + " Kim Example joined later."
 NEXT = {"resume": "/setup/jobs", "jobs": "/setup/scoring", "scoring": "/setup/extras", "extras": "/setup/done",
         "done": "/summary"}  # fmt: skip
 BACK = {"resume": "/welcome/6", "jobs": "/setup/resume", "scoring": "/setup/jobs", "extras": "/setup/scoring",
@@ -205,3 +213,113 @@ def test_only_the_scoring_screen_asks_ollama_and_never_for_a_cloud_service(clien
 def test_settings_links_the_checklist(client):
     log_in(client)
     assert '<a href="/setup">Setup checklist</a>' in client.get("/settings").text
+
+
+def test_the_resume_screen_offers_a_file_or_a_paste_and_the_replace_tick(client, chosen):
+    log_in(client)
+    text = client.get("/setup/resume").text
+    assert f'action="{setup_flow.SAVE_RESUME}" data-upload' in text and '<input type="file" accept=".tex">' in text
+    assert '<textarea name="latex"' in text and 'name="replace" value="yes"' in text
+    assert "scores made with the old resume then become out of date" in text
+    assert '<script src="/static/upload.js" defer></script>' in text
+
+
+def test_a_chosen_file_or_pasted_text_is_saved_and_the_same_again_changes_nothing(client, chosen, data_dir):
+    log_in(client)
+    path = data_dir / RESUME_FILE
+    answer = post(client, setup_flow.SAVE_RESUME, **{"file.0.name": "Resume.TEX", "file.0.latex": RESUME})
+    assert answer.headers["location"] == "/setup/resume?saved=1"
+    text = client.get(answer.headers["location"]).text
+    assert "Saved." in text and '<span class="mark ok">done</span>' in text
+    assert path.read_text(encoding="utf-8") == RESUME and stat.S_IMODE(path.stat().st_mode) == 0o600
+    before = (path.stat().st_ino, path.stat().st_mtime_ns)
+    assert post(client, setup_flow.SAVE_RESUME, latex=RESUME).headers["location"] == "/setup/resume?same=1"
+    assert setup_flow.SAVED["same"] in client.get("/setup/resume?same=1").text
+    assert (path.stat().st_ino, path.stat().st_mtime_ns) == before and not list(data_dir.glob(".resume-*"))
+
+
+@pytest.mark.parametrize(
+    ("form", "words"),
+    [
+        ({"file.0.name": "resume.tex", "file.0.latex": ""}, "there is no text"),  # a 0-byte file
+        ({"latex": "a" * (MAX_BYTES + 1)}, "over 1 MB"),  # also: this address takes a form this big
+        ({"file.0.name": "resume.tex", "file.0.latex": RESUME + "�" * 20}, "look like a LaTeX text file"),
+        ({"file.0.name": "resume.pdf", "file.0.latex": RESUME}, "only a .tex file"),
+        ({"latex": RESUME.replace("tests", "te\x00sts")}, "null characters"),
+        ({"file.0.name": "resume.tex", "file.0.latex": RESUME, "latex": RESUME}, "not both"),
+    ],
+)
+def test_a_refused_resume_writes_nothing_and_is_never_shown_or_logged(client, chosen, data_dir, caplog, form, words):
+    log_in(client)
+    with caplog.at_level(logging.DEBUG):
+        answer = post(client, setup_flow.SAVE_RESUME, **form)
+    assert answer.status_code == 200 and "Not saved: " in answer.text and words in answer.text
+    assert "Sam Sample" not in answer.text + caplog.text
+    assert not os.path.lexists(data_dir / RESUME_FILE) and not list(data_dir.glob(".resume-*"))
+
+
+def test_a_form_that_is_not_utf_8_is_not_read_and_writes_nothing(client, chosen, data_dir):
+    log_in(client)
+    body = f"csrf_token={csrf(client)}&latex=".encode() + b"\xff\xfe" + RESUME.encode()
+    kind = {"content-type": "application/x-www-form-urlencoded"}
+    answer = client.post(setup_flow.SAVE_RESUME, content=body, headers=kind)
+    assert answer.status_code == 400 and "The form could not be read." in answer.text
+    assert not os.path.lexists(data_dir / RESUME_FILE)
+
+
+def test_a_saved_resume_is_replaced_only_with_the_tick(client, chosen, data_dir):
+    log_in(client)
+    path = data_dir / RESUME_FILE
+    path.write_text(RESUME, encoding="utf-8")
+    before = hashlib.sha256(path.read_bytes()).hexdigest()
+    for tick in ({}, {"replace": "no"}):
+        answer = post(client, setup_flow.SAVE_RESUME, latex=OTHER, **tick)
+        assert "Not saved: a resume is already saved: tick the box to replace it." in answer.text
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == before
+    answer = post(client, setup_flow.SAVE_RESUME, latex=OTHER, replace="yes")
+    assert answer.headers["location"] == "/setup/resume?saved=1"
+    assert path.read_text(encoding="utf-8") == OTHER and stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_a_failed_write_keeps_the_old_resume_and_leaves_no_partial_file(client, chosen, data_dir, monkeypatch, caplog):
+    log_in(client)
+    path = data_dir / RESUME_FILE
+    path.write_text(RESUME, encoding="utf-8")
+
+    def full(source, target):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), source)
+
+    monkeypatch.setattr(os, "replace", full)
+    with caplog.at_level(logging.DEBUG):
+        answer = post(client, setup_flow.SAVE_RESUME, latex=OTHER, replace="yes")
+    assert f"Not saved: could not write resume.tex in your data folder ({os.strerror(errno.ENOSPC)})." in answer.text
+    assert str(data_dir) not in answer.text + caplog.text and "Kim Example" not in answer.text + caplog.text
+    assert path.read_text(encoding="utf-8") == RESUME and not list(data_dir.glob(".resume-*"))
+
+
+def test_a_linked_resume_tex_is_replaced_as_a_link_and_its_target_never_changes(client, chosen, data_dir, tmp_path):
+    log_in(client)
+    outside, path = tmp_path / "outside.tex", data_dir / RESUME_FILE
+    outside.write_text(RESUME, encoding="utf-8")  # the same text: a link is never read, so it still needs the tick
+    path.symlink_to(outside)
+    assert "tick the box to replace it" in post(client, setup_flow.SAVE_RESUME, latex=RESUME).text
+    answer = post(client, setup_flow.SAVE_RESUME, latex=OTHER, replace="yes")
+    assert answer.headers["location"] == "/setup/resume?saved=1"
+    assert not path.is_symlink() and path.read_text(encoding="utf-8") == OTHER
+    assert outside.read_text(encoding="utf-8") == RESUME
+
+
+def test_saving_a_resume_needs_a_login_and_the_pages_token(client, chosen, data_dir):
+    answer = client.post(setup_flow.SAVE_RESUME, data={"latex": RESUME}, follow_redirects=False)
+    assert answer.headers["location"] == "/login"
+    log_in(client)
+    for token in ({}, {"csrf_token": "wrong"}):
+        assert client.post(setup_flow.SAVE_RESUME, data={"latex": RESUME} | token).status_code == 403
+    assert not os.path.lexists(data_dir / RESUME_FILE)
+
+
+def test_without_settings_the_resume_is_not_saved_and_the_screen_says_why(client, data_dir):
+    log_in(client)
+    answer = post(client, setup_flow.SAVE_RESUME, latex=RESUME)
+    assert "Not saved: Settings file not found at data/config.yaml." in answer.text
+    assert not os.path.lexists(data_dir / RESUME_FILE)

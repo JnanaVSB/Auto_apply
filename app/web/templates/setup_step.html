@@ -11,6 +11,18 @@
 <p>Scoring compares each job with your resume, written in LaTeX. Save it as <code>resume.tex</code> in your data
   folder (normally <code>data/resume.tex</code> in the project folder); this step shows done once it can be read.</p>
 <p class="hint">No resume yet is fine: jobs are collected without it, and scoring waits for it.</p>
+{% if notice %}<p class="result" role="status">{{ notice }}</p>{% endif %}
+{% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
+<form method="post" action="/setup/resume/file" data-upload>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <p><label>Your resume's .tex file <input type="file" accept=".tex"></label></p>
+  <p><label>Or paste its LaTeX <textarea name="latex" rows="8" spellcheck="false"></textarea></label></p>
+  <p><label><input type="checkbox" name="replace" value="yes"> Replace the resume already saved, if there is one:
+    scores made with the old resume then become out of date</label></p>
+  <p class="actions"><button type="submit">Save resume</button>
+    <span class="muted">Its LaTeX is never run. Saved as resume.tex in your data folder, readable by you only.</span></p>
+</form>
+<script src="/static/upload.js" defer></script>
 {% elif screen == "jobs" %}
 <p>Which jobs are kept, and where they are looked for:</p>
 <ul>
