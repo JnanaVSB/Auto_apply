@@ -180,14 +180,31 @@ def test_start_serves_this_computer_only_without_a_request_log(command):
     assert "http://127.0.0.1:8765" in output.out
 
 
-def test_first_start_asks_for_a_password(command, data_dir):
+def test_first_start_asks_in_the_terminal_with_the_option(command, data_dir):
     with closing(db.connect(data_dir)) as conn, conn:
         conn.execute("DELETE FROM dashboard_login")
     new = "another fake passphrase"
-    code, output, served = command(answers=[new, new])
+    code, output, served = command(["--password-in-terminal"], [new, new])
     assert (code, "Dashboard password saved." in output.out, len(served)) == (0, True, 1)
+    assert "Setup code" not in output.out
     with closing(db.connect(data_dir)) as conn:
         assert security.password_matches(new, conn.execute("SELECT password_hash FROM dashboard_login").fetchone()[0])
+
+
+def test_first_start_opens_the_password_page_with_a_new_code(command, data_dir, monkeypatch):
+    with closing(db.connect(data_dir)) as conn, conn:
+        conn.execute("DELETE FROM dashboard_login")
+    apps, opened = [], []
+    monkeypatch.setattr(web_command.uvicorn, "run", lambda app, **options: apps.append(app))
+    timer = type("T", (), {"start": lambda self: None})()
+    monkeypatch.setattr(web_command.threading, "Timer", lambda delay, call, args: opened.extend(args) or timer)
+    exit_code, output, _ = command()  # no typed answers: a question in the terminal would fail the test
+    setup_code = apps[0].state.setup_code
+    assert (exit_code, len(apps), len(setup_code)) == (0, 1, 43)
+    assert opened == [f"http://127.0.0.1:8765/setup/password?code={setup_code}"]
+    assert output.out.count(setup_code) == 1 and "go to http://127.0.0.1:8765/setup/password and type" in output.out
+    with closing(db.connect(data_dir)) as conn:
+        assert conn.execute("SELECT 1 FROM dashboard_login").fetchone() is None
 
 
 @pytest.mark.parametrize(
@@ -244,7 +261,7 @@ def test_a_first_start_says_nothing_about_linked_browsers(command, data_dir):
     pair_browsers(data_dir, "Laptop Chrome")
     with closing(db.connect(data_dir)) as conn, conn:
         conn.execute("DELETE FROM dashboard_login")
-    code, output, served = command(answers=NEW_PASSWORD)
+    code, output, served = command(["--password-in-terminal"], NEW_PASSWORD)
     assert (code, len(served), "still linked" in output.out) == (0, 1, False)
 
 

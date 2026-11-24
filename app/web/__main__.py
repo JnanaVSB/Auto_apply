@@ -1,6 +1,10 @@
-"""Open the dashboard: `python -m app.web [--port N]`; `python -m app.web reset-password` sets a new password."""
+"""Open the dashboard: `python -m app.web [--port N] [--password-in-terminal]`; `reset-password` sets a new password.
+
+At the first start the password is made in the browser, with a setup code shown here; the option asks for it here.
+"""
 
 import argparse
+import secrets
 import socket
 import sqlite3
 import sys
@@ -15,7 +19,7 @@ from app import db
 from app.collect import CollectError, lock, now
 from app.config import ConfigError, load_config
 from app.keychain import KeychainError
-from app.web import security
+from app.web import first_password, security
 from app.web.main import create_app
 
 HOST, DEFAULT_PORT = "127.0.0.1", 8765
@@ -48,6 +52,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.web", description="Open the jobs dashboard on this computer.")
     parser.add_argument("command", nargs="?", choices=["reset-password"])
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"address number (default {DEFAULT_PORT})")
+    parser.add_argument(
+        "--password-in-terminal",
+        action="store_true",
+        help="at the first start, type the password here, not in the browser",
+    )
     args = parser.parse_args(argv)
     try:
         config = load_config()
@@ -58,7 +67,8 @@ def main(argv: list[str] | None = None) -> int:
                 closing(lock(data_dir, busy="A collection is running; start the dashboard when it finishes.")),
                 closing(db.connect(data_dir)) as conn,
             ):
-                if args.command or not conn.execute("SELECT 1 FROM dashboard_login").fetchone():
+                first = not conn.execute("SELECT 1 FROM dashboard_login").fetchone()
+                if args.command or (first and args.password_in_terminal):
                     _set_password(conn)
                     print("Dashboard password saved.")
                     if args.command and (linked := conn.execute(COUNT_LINKED).fetchone()[0]):
@@ -74,9 +84,14 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             url = f"http://{HOST}:{args.port}"
             print(f"Dashboard: {url}  (press Ctrl+C here to stop it)")
-            threading.Timer(1.0, webbrowser.open, [url]).start()  # once the server is listening
+            setup_code = secrets.token_urlsafe(32) if first and not args.password_in_terminal else None
+            if setup_code:  # shown here only: never logged, and dead once the password is saved or the dashboard stops
+                print(f"Create your dashboard password in the page that opens. Setup code: {setup_code}")
+                print(f"If no page opens, go to {url}{first_password.PATH} and type the code there.")
+            page = f"{url}{first_password.PATH}?code={setup_code}" if setup_code else url
+            threading.Timer(1.0, webbrowser.open, [page]).start()  # once the server is listening
             uvicorn.run(
-                create_app(data_dir, phone_address=config.phone_address),
+                create_app(data_dir, phone_address=config.phone_address, setup_code=setup_code),
                 host=HOST,
                 port=args.port,
                 access_log=False,  # addresses can hold search words; nothing about your jobs goes to the terminal

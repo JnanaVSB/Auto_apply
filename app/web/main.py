@@ -37,6 +37,7 @@ from app.web import (
     drafts,
     emails,
     export_settings,
+    first_password,
     gmail_settings,
     key_list,
     look,
@@ -126,6 +127,7 @@ def create_app(
     logins: security.Logins | None = None,
     new_fetcher: Callable[[], Fetcher] = Fetcher,
     phone_address: str = "",
+    setup_code: str | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -146,6 +148,7 @@ def create_app(
     app.state.logins = logins or security.Logins()
     app.state.tickets = fills.Tickets(app.state.logins.clock)
     app.state.phone_host = urlsplit(phone_address).netloc  # read once: a new address applies at the next start
+    app.state.setup_code = setup_code  # first start only: proves the first-password page is opened from this computer
     app.state.collector = Collector(data_dir, new_fetcher())  # one downloader for everything the dashboard reads
     app.state.scorer = Scorer(data_dir, app.state.collector.fetcher)
     app.state.preparer = Preparer(data_dir)  # the council's runner
@@ -188,6 +191,9 @@ def create_app(
 
     @app.get("/login")
     async def login_page(request: Request) -> Response:
+        state = request.app.state
+        if state.setup_code and not state.conn.execute("SELECT 1 FROM dashboard_login").fetchone():
+            return RedirectResponse(first_password.PATH, 303)  # first start: no password to log in with yet
         return _page(request, "login.html", after=_after_login(request, request.query_params.get("next", "")))
 
     @app.post("/login")
@@ -197,6 +203,8 @@ def create_app(
         if not logins.locked_minutes():
             row = request.app.state.conn.execute("SELECT password_hash FROM dashboard_login").fetchone()
             if row is None:
+                if request.app.state.setup_code:
+                    return RedirectResponse(first_password.PATH, 303)
                 raise HTTPException(503, "No dashboard password is set. Run: python -m app.web reset-password")
             # the slow password check runs beside the server's own thread, so other pages keep answering
             token = await run_in_threadpool(logins.log_in, request.state.form.get("password", ""), row[0])
@@ -462,6 +470,7 @@ def create_app(
     background.add_routes(app, data_dir)
     tracker.add_routes(app, _page, data_dir)
     welcome.add_routes(app, _page)
+    first_password.add_routes(app, _page)
     return app
 
 
@@ -582,8 +591,8 @@ async def _checked(request: Request, call_next) -> Response:
     request.state.session = None
     path = request.scope["path"]  # as the server received it: request.url is built partly from the Host header
     # Everything else needs a login. Google sends you back to the Gmail callback without the login cookie (it is
-    # SameSite=Strict); the one-time state is the check there.
-    if path not in ("/login", gmail_settings.CALLBACK) and not path.startswith("/static/"):
+    # SameSite=Strict); the one-time state is the check there. The first-password page checks its setup code.
+    if path not in ("/login", first_password.PATH, gmail_settings.CALLBACK) and not path.startswith("/static/"):
         request.state.session = request.app.state.logins.session(request.cookies.get(security.cookie_name(remote)))
         if request.state.session is None:
             return _to_login(request)
