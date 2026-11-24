@@ -19,8 +19,9 @@ LOOPBACK = ("127.0.0.1", "::1")
 SAVE_FIRST = "INSERT INTO dashboard_login (id, password_hash, set_on) VALUES (1, ?, ?) ON CONFLICT (id) DO NOTHING"
 WRONG_CODE = "That setup code is not right. Use the one printed in the terminal where you started the dashboard."
 TAKEN = (
-    "A dashboard password was just made by another window or program on this computer. If that was not you, stop the "
-    "dashboard and run: python -m app.web reset-password"
+    "A dashboard password was already made a moment ago. If you pressed the button twice, the password you typed "
+    "works: log in with it. If another window or program on this computer made it, stop the dashboard and run: "
+    "python -m app.web reset-password"
 )
 
 
