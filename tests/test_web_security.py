@@ -139,7 +139,7 @@ def test_every_page_has_the_safety_headers(client):
 
 def test_too_much_form_data_is_refused(client):
     response = client.post("/login", content=b"password=" + b"x" * main.MAX_FORM_BYTES)
-    assert response.status_code == 413
+    assert response.status_code == 413 and "Too much data." in response.text  # elsewhere: the plain page
 
 
 def test_unexpected_errors_show_one_line_and_no_details(client, monkeypatch, caplog):
@@ -203,6 +203,9 @@ def test_first_start_opens_the_password_page_with_a_new_code(command, data_dir, 
     assert (exit_code, len(apps), len(setup_code)) == (0, 1, 43)
     assert opened == [f"http://127.0.0.1:8765/setup/password?code={setup_code}"]
     assert output.out.count(setup_code) == 1 and "go to http://127.0.0.1:8765/setup/password and type" in output.out
+    assert (
+        "No browser on this computer? Stop with Ctrl+C and run: python -m app.web --password-in-terminal" in output.out
+    )
     with closing(db.connect(data_dir)) as conn:
         assert conn.execute("SELECT 1 FROM dashboard_login").fetchone() is None
 

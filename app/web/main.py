@@ -725,6 +725,8 @@ def _toolbar_alarm(conn: sqlcipher3.Connection) -> bool:
 def _error(request: Request, status: int, message: str) -> Response:
     if request.scope["path"].startswith(plugin.PREFIX):
         return plugin.refusal(status, message)
+    if status == 413 and request.scope["path"] == setup_flow.SAVE_RESUME:  # shown on its own screen, not a bare page
+        return RedirectResponse(f"/setup/resume?{setup_flow.TOO_BIG}=1", 303)
     if status == 404:
         message = "Page not found."
     return _page(request, "error.html", status, message=message)

@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             if setup_code:  # shown here only: never logged, and dead once the password is saved or the dashboard stops
                 print(f"Create your dashboard password in the page that opens. Setup code: {setup_code}")
                 print(f"If no page opens, go to {url}{first_password.PATH} and type the code there.")
+                print("No browser on this computer? Stop with Ctrl+C and run: python -m app.web --password-in-terminal")
             page = f"{url}{first_password.PATH}?code={setup_code}" if setup_code else url
             threading.Timer(1.0, webbrowser.open, [page]).start()  # once the server is listening
             uvicorn.run(

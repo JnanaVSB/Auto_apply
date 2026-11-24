@@ -160,12 +160,14 @@ def test_the_screens_link_where_each_thing_is_set(client, chosen, asked):
     log_in(client)
     pages = {name: client.get(f"/setup/{name}").text for name in setup_flow.SCREENS}
     assert "No resume yet is fine: jobs are collected without it, and scoring waits for it." in pages["resume"]
-    assert "Save it as <code>resume.tex</code> in your data" in pages["resume"]
+    assert "Choose its .tex file or paste its LaTeX below" in pages["resume"]
+    assert "data-upload data-unsaved>" in pages["resume"] and 'src="/static/unsaved.js"' in pages["resume"]
     for link in ("/settings#roles", "/settings#lists", "/settings#boards", "/settings#feeds", "/boards"):
         assert f'href="{link}"' in pages["jobs"]
     for link in ("/settings/gmail", "/settings/plugin", "/settings/phone"):
         assert f'href="{link}"' in pages["extras"]
-    assert "python -m app.score setup" in pages["scoring"] and 'href="/settings/scoring-model"' in pages["scoring"]
+    assert 'href="/settings/scoring-model"' in pages["scoring"]
+    assert "python -m app.score setup" not in pages["scoring"]  # the scoring files are there: nothing to do
     assert 'value="next" class="primary">Finish and go to the Summary</button>' in pages["done"]
     assert "The first collection starts by itself" in pages["done"]
 
@@ -191,6 +193,8 @@ def test_the_checklist_follows_what_is_saved(client, conn, data_dir, chosen):
     store(data_dir, **DONE)
     post(client, "/setup/done", go="next")
     assert set(checklist(client).values()) == {"done", "optional"}
+    assert setup_flow.NOT_CHECKED in client.get("/setup").text  # the checklist never asks the model
+    assert setup_flow.NOT_CHECKED in client.get("/setup/done").text
     chosen["config"] = chosen["config"].model_copy(update={"roles": RoleSettings()})
     text = client.get("/setup").text
     assert checklist(client)["What jobs"] == "to do" and setup_flow.NO_JOBS in text and "data/config.yaml" not in text
@@ -324,4 +328,39 @@ def test_without_settings_the_resume_is_not_saved_and_the_screen_says_why(client
     log_in(client)
     answer = post(client, setup_flow.SAVE_RESUME, latex=RESUME)
     assert "Not saved: Settings file not found at data/config.yaml." in answer.text
+    assert not os.path.lexists(data_dir / RESUME_FILE)
+
+
+def test_the_scoring_screen_says_to_do_until_the_model_answers(client, chosen, asked, monkeypatch, data_dir):
+    log_in(client)
+    (data_dir / RESUME_FILE).write_text(RESUME, encoding="utf-8")
+    text = client.get("/setup/scoring").text  # the fake Ollama says it is not ready
+    assert '<span class="mark warn">to do</span>' in text and "Fake Ollama line for the test." in text
+    assert setup_flow.NOT_CHECKED not in text
+    monkeypatch.setattr(ollama, "status", lambda role: (True, "Ollama is running and the model is downloaded."))
+    text = client.get("/setup/scoring").text
+    assert '<span class="mark ok">done</span>' in text and setup_flow.NOT_CHECKED not in text
+
+
+def test_missing_scoring_files_are_named_with_their_command(client, chosen, asked, tmp_path):
+    log_in(client)
+    (tmp_path / "cache" / "fake.bin").unlink()
+    assert "python -m app.score setup" in client.get("/setup/scoring").text
+
+
+def test_a_folder_named_resume_tex_gets_a_plain_line_never_an_error_page(client, chosen, data_dir):
+    log_in(client)
+    (data_dir / RESUME_FILE).mkdir()
+    assert "Not saved: a resume is already saved" in post(client, setup_flow.SAVE_RESUME, latex=RESUME).text
+    answer = post(client, setup_flow.SAVE_RESUME, latex=RESUME, replace="yes")
+    assert answer.status_code == 200 and "Not saved: could not write resume.tex in your data folder" in answer.text
+
+
+def test_a_form_over_the_limit_comes_back_to_the_resume_screen_with_one_line(client, chosen, data_dir):
+    log_in(client)
+    body = f"csrf_token={csrf(client)}&latex=".encode() + b"a" * (4 * 1024 * 1024)
+    kind = {"content-type": "application/x-www-form-urlencoded"}
+    answer = client.post(setup_flow.SAVE_RESUME, content=body, headers=kind, follow_redirects=False)
+    assert (answer.status_code, answer.headers["location"]) == (303, f"/setup/resume?{setup_flow.TOO_BIG}=1")
+    assert setup_flow.TOO_BIG_LINE in client.get(answer.headers["location"]).text
     assert not os.path.lexists(data_dir / RESUME_FILE)

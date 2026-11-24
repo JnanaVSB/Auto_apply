@@ -115,6 +115,17 @@ def test_the_right_code_in_the_address_goes_into_a_hidden_box(laptop):
     page = laptop.get(f"{PATH}?code={CODE}").text
     assert f'<input type="hidden" name="code" value="{CODE}">' in page
     assert 'autocomplete="new-password"' in page and "Setup code (printed in the terminal)" not in page
+    assert "Step 1 of 7: Create your password" in page
+
+
+@pytest.mark.parametrize(
+    "password", ["fake long passphrase " * 1000, "fake pass\x00phrase words"], ids=["very long", "null character"]
+)
+def test_an_odd_but_allowed_password_is_stored_never_an_error_page(laptop, data_dir, password):
+    response = send(laptop, password=password)
+    assert (response.status_code, response.headers["location"]) == (303, "/login")
+    hashes = stored(data_dir)
+    assert len(hashes) == 1 and security.password_matches(password, hashes[0])
 
 
 @pytest.mark.parametrize("address", [PATH, f"{PATH}?code=wrong-fake-code", f"{PATH}?code={CODE}x"])

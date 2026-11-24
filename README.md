@@ -214,7 +214,8 @@ own address, only after you tick its box and with your contact details hidden: s
   dashboard.
 
 **One-time setup**
-1. Put your resume, as a LaTeX file, at `data/resume.tex` (git-ignored like the rest of `data/`; at most 1 MB).
+1. Save your resume, written in LaTeX, on the dashboard's Setup step **Your resume** (choose the .tex file or paste
+   it), or put it at `data/resume.tex` yourself (git-ignored like the rest of `data/`; at most 1 MB).
 2. Install Ollama in its own environment, start it, and download the AI model (about 28 GB). Leave the terminal
    running `ollama serve` open while scoring:
    ```bash

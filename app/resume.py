@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import os
 import re
+import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -103,10 +104,11 @@ def save_latex(data_dir: Path, latex: str, replace: bool) -> str:
         raise ResumeError("it looks empty (almost no text after removing LaTeX).")
     path = data_dir / RESUME_FILE
     if os.path.lexists(path):  # a link counts too, even one to nothing
-        if not path.is_symlink():
-            with contextlib.suppress(OSError), open(os.open(path, READ_ONLY), "rb") as file:
-                if file.read(len(data) + 1) == data:
-                    return "same"
+        with contextlib.suppress(OSError):
+            if stat.S_ISREG(os.lstat(path).st_mode):  # never a link, a folder or a pipe, so nothing is left open
+                with open(os.open(path, READ_ONLY), "rb") as file:
+                    if file.read(len(data) + 1) == data:
+                        return "same"
         if not replace:
             raise ResumeError("a resume is already saved: tick the box to replace it.")
     try:

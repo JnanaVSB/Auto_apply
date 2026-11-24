@@ -29,8 +29,13 @@ SCREENS = tuple(STEPS)[2:]
 FINISH = "UPDATE welcome SET finished_on = coalesce(finished_on, ?)"  # the first finish is kept
 NO_JOBS = "No roles or no job sources are saved yet: which jobs to keep, and where to look for them."
 NOT_FINISHED = "Not finished yet: until you press Finish on the Done step, a login opens the setup where you stopped."
+NOT_CHECKED = "Model chosen; open Scoring to check that it answers."  # the checklist never waits for Ollama
 SAVE_RESUME = "/setup/resume/file"  # main.py lets this one address take a big form: one resume's LaTeX
 SAVED = {"saved": "Saved.", "same": "Already saved: resume.tex holds exactly this text, so nothing changed."}
+TOO_BIG = "too_big"  # main.py sends a save over the form limit back here
+TOO_BIG_LINE = (
+    "Not saved: that file is too big to be a resume (a PDF or Word file?): choose your .tex file, or paste its LaTeX."
+)
 
 
 def continue_at(conn: sqlcipher3.Connection) -> str | None:
@@ -48,9 +53,10 @@ def continue_at(conn: sqlcipher3.Connection) -> str | None:
     return f"/setup/{SCREENS[min(reached - len(welcome.SCREENS), len(SCREENS) - 1)]}"
 
 
-def states(conn: sqlcipher3.Connection) -> list[dict]:
+def states(conn: sqlcipher3.Connection, model_ready: bool | None = None) -> list[dict]:
     """Each step's name, title, state ("done", "to do" or "optional") and the lines saying what is still open. Read on
-    this computer only: nothing is sent, and Ollama is not asked."""
+    this computer only: nothing is sent, and Ollama is not asked. `model_ready` is the Scoring screen's own check of
+    the model: False keeps Scoring "to do"; None (not checked) says so in Scoring's lines."""
     left = welcome.still_missing(conn)
     lacks = {"about": [f"Still missing: {', '.join(left)}."] if left else []}
     try:
@@ -66,24 +72,31 @@ def states(conn: sqlcipher3.Connection) -> list[dict]:
             collect.check_settings(config)
         except collect.CollectError:  # its words name the settings file; the screen links the Settings parts
             lacks["jobs"] = [NO_JOBS]
-        lacks["scoring"] = scoring_lacks(config)
+        lacks["scoring"] = scoring_lacks(config, lacks.get("resume", []))  # the resume is read once
     if not (conn.execute("SELECT finished_on FROM welcome").fetchone() or (None,))[0]:
         lacks["done"] = [NOT_FINISHED]
+    state = {"extras": "optional"}
+    if model_ready is False:
+        state["scoring"] = "to do"
+    elif model_ready is None and not lacks.get("scoring"):  # done as far as this page can tell, and it says so
+        lacks["scoring"], state["scoring"] = [NOT_CHECKED], "done"
     return [
         {"name": name, "title": title, "lines": lacks.get(name, []),
-         "state": "optional" if name == "extras" else "to do" if lacks.get(name) else "done"}
+         "state": state.get(name) or ("to do" if lacks.get(name) else "done")}
         for name, title in STEPS.items()
     ]  # fmt: skip
 
 
-def scoring_lacks(config: Config) -> list[str]:
+def scoring_lacks(config: Config, resume: list[str] | None = None) -> list[str]:
     """What scoring still needs, each naming the page or command that fixes it. Read on this computer only: nothing
-    is sent, and a scoring file's size is enough here (scoring itself checks its fingerprint)."""
-    lacks = []
-    try:
-        read_resume(config.data_dir)
-    except ResumeError as error:
-        lacks.append(str(error))
+    is sent, and a scoring file's size is enough here (scoring itself checks its fingerprint). `resume`: the resume's
+    problem lines when the caller has read it already."""
+    lacks = list(resume or [])
+    if resume is None:
+        try:
+            read_resume(config.data_dir)
+        except ResumeError as error:
+            lacks.append(str(error))
     folder = files.cache_dir()
     try:
         downloaded = all((folder / file.name).stat().st_size == file.size for file in files.FILES)
@@ -111,18 +124,21 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
     async def setup_screen(request: Request, name: str) -> Response:
         if name not in SCREENS:  # also "password": the first-password page's own routes, added first, answer that
             raise HTTPException(404)
-        role, ollama_line = None, ""
+        role, ollama_line, ready = None, "", None
         if name == "scoring":
             try:
                 role = load_config().ai.evaluator
             except ConfigError:
                 pass  # the step's state line says what is wrong
             if role and role.service == "ollama":  # a cloud service is never asked from here
-                _, ollama_line = await run_in_threadpool(ollama.status, role)  # waits up to 5 s for Ollama
+                ready, ollama_line = await run_in_threadpool(ollama.status, role)  # waits up to 5 s for Ollama
+            elif role:
+                ready = True  # nothing is sent from here: the screen points to the Test button instead
         return page(
             request, "setup_step.html", screen=name, title=STEPS[name], number=tuple(STEPS).index(name) + 1,
-            steps=states(request.app.state.conn), role=role, ollama_line=ollama_line,
+            steps=states(request.app.state.conn, ready), role=role, ollama_line=ollama_line,
             notice=next((text for key, text in SAVED.items() if key in request.query_params), ""),
+            problem=TOO_BIG_LINE if TOO_BIG in request.query_params else "",
         )  # fmt: skip
 
     @app.post(SAVE_RESUME)

@@ -17,7 +17,7 @@ Facts about a provider below were checked on 2026-11-05 and can change. Check th
 | The local AI model runs on your graphics card | A small free machine is far too slow for it | A cloud AI model, which means your resume leaves the computer. E-mails the fixed rules can't sort stay unclear |
 | The install lock file is for ordinary 64-bit Linux | A free Arm machine can't use it | A separate lock file, and a check of every package |
 | Gmail's sign-in comes back to `127.0.0.1` | The browser isn't on that machine | Sign in once through an SSH tunnel |
-| The app opens a browser and asks for passwords in a terminal | There's no browser, and prompts need SSH | Harmless; do the setup over SSH |
+| The app asks for the master password in a terminal and opens a browser for the dashboard password | There's no browser, and prompts need SSH | Harmless: do the setup over SSH, with `python -m app.web --password-in-terminal` |
 | The lock-out after wrong passwords and the logins are kept in memory | An automatic restart clears the lock | Keep the lock across restarts |
 | Your home connection looks like a person | Datacentre addresses trip bot checks and rate limits more | Job boards' own data is likely fine, and form pages may not be. How much isn't known |
 | Only you are near the data | The provider holds the disk and, in principle, the memory | Encryption limits a stolen disk, **not** a provider with access to the running machine. Accept that plainly or don't do it |

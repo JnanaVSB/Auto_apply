@@ -146,3 +146,14 @@ def test_a_dangling_link_counts_as_a_saved_resume(tmp_path):
         save_latex(tmp_path, FAKE_RESUME, replace=False)
     assert save_latex(tmp_path, FAKE_RESUME, replace=True) == "saved"
     assert not (tmp_path / RESUME_FILE).is_symlink() and not (tmp_path / "gone.tex").exists()
+
+
+def test_a_folder_named_resume_tex_is_never_opened_and_leaves_nothing_open(tmp_path):
+    (tmp_path / RESUME_FILE).mkdir()
+    before = len(os.listdir("/dev/fd"))  # the open file handles, on Linux and macOS
+    for _ in range(3):
+        with pytest.raises(ResumeError, match="already saved"):
+            save_latex(tmp_path, FAKE_RESUME, replace=False)
+    with pytest.raises(ResumeError, match="could not write resume.tex"):
+        save_latex(tmp_path, FAKE_RESUME, replace=True)
+    assert len(os.listdir("/dev/fd")) == before and (tmp_path / RESUME_FILE).is_dir()

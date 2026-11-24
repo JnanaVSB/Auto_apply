@@ -8,12 +8,12 @@
 <h2>{{ title }}</h2>
 {% if screen != "done" %}<p>{{ state(step) }}</p>{% for line in step.lines %}<p>{{ line }}</p>{% endfor %}{% endif %}
 {% if screen == "resume" %}
-<p>Scoring compares each job with your resume, written in LaTeX. Save it as <code>resume.tex</code> in your data
-  folder (normally <code>data/resume.tex</code> in the project folder); this step shows done once it can be read.</p>
+<p>Scoring compares each job with your resume, written in LaTeX. Choose its .tex file or paste its LaTeX below; it is
+  saved as <code>resume.tex</code> in your data folder.</p>
 <p class="hint">No resume yet is fine: jobs are collected without it, and scoring waits for it.</p>
 {% if notice %}<p class="result" role="status">{{ notice }}</p>{% endif %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
-<form method="post" action="/setup/resume/file" class="stacked" data-upload>
+<form method="post" action="/setup/resume/file" class="stacked" data-upload data-unsaved>
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <label>Your resume's .tex file <input type="file" accept=".tex"></label>
   <label>Or paste its LaTeX <textarea name="latex" rows="8" spellcheck="false"></textarea></label>
@@ -23,6 +23,7 @@
     <span class="muted">Its LaTeX is never run. Saved as resume.tex in your data folder, readable by you only.</span></p>
 </form>
 <script src="/static/upload.js" defer></script>
+<script src="/static/unsaved.js" defer></script>
 {% elif screen == "jobs" %}
 <p>Which jobs are kept, and where they are looked for:</p>
 <ul>
@@ -41,10 +42,6 @@
 {% elif role.service != "ollama" %}<p class="hint">This page never contacts a cloud service: press Test on
   <a href="/settings/scoring-model">Settings, Scoring model</a> to check that it answers.</p>{% endif %}
 {% endif %}
-{% if "app.score setup" not in step.lines | join %}
-<p class="hint">The scoring files are downloaded once, with <code>python -m app.score setup</code> in a terminal in
-  the project folder; Score now on the <a href="/collect#scoring">Collect page</a> downloads them too.</p>
-{% endif %}
 {% elif screen == "extras" %}
 <p>All optional: each can be set up later from Settings.</p>
 <ul>
@@ -54,7 +51,8 @@
 </ul>
 {% elif screen == "done" %}
 <ul>
-  {% for item in steps[:-1] %}<li>{{ item.title }}: {{ state(item) }}</li>{% endfor %}
+  {% for item in steps[:-1] %}<li>{{ item.title }}: {{ state(item) }}
+    {%- for line in item.lines %} <span class="hint">{{ line }}</span>{% endfor %}</li>{% endfor %}
 </ul>
 <p>The first collection starts by itself, while the dashboard is open, once your answers, roles and sources are
   saved. The <a href="/setup">Setup checklist</a> under Settings keeps this list.</p>
