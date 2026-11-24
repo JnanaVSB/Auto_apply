@@ -12,7 +12,7 @@
 {% endmacro %}
 {% macro number(value) %}{{ "{:,}".format(value) }}{% endmacro %}
 {% block content %}
-<h1>{{ "Low score" if low else "Jobs" }}</h1>
+<h1>{{ "Low score" if low else "High score" if high else "Jobs" }}</h1>
 {% if toolbar_fills %}<p>{{ toolbar_fills }} toolbar fill{{ "s" if toolbar_fills != 1 }} in the last {{ sign_days }} days: check {{ "them" if toolbar_fills != 1 else "it" }} in <a href="/settings/plugin">Settings → Browser plugin</a></p>{% endif %}
 {% with back = view.address(page=page.number) %}{% include "view_switch.html" %}{% endwith %}
 {% if counts.open %}
@@ -132,8 +132,8 @@
         {% if job.older %}<span class="mark">scored with an older resume</span>{% endif %}
         {% if job.ad_changed %}<span class="mark">the ad changed since</span>{% endif %}
         {% if job.new_try_failed %}<span class="mark danger">a new try failed</span>{% endif %}
+        {% if (low or high) and job.reasons %}<ul class="reasons">{% for reason in job.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
         {% if low %}
-        {% if job.reasons %}<ul class="reasons">{% for reason in job.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
         <form method="post" action="/jobs/{{ job.id }}/prepare" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf }}">
           <input type="hidden" name="back" value="{{ view.address(page=page.number) }}">

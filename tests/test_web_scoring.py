@@ -1,4 +1,5 @@
-"""Scores on the dashboard: statuses, filters, counts, the Low score tab and the job page, with made-up jobs."""
+"""Scores on the dashboard: statuses, filters, counts, the High score tab, the Low score list and the job page, with
+made-up jobs."""
 
 import json
 
@@ -124,7 +125,21 @@ def client(client, monkeypatch):
     return client
 
 
-def test_low_score_tab_shows_reasons_and_prepare_anyway(client, conn, five):
+def test_high_score_tab_lists_the_ready_jobs_highest_first_with_reasons(client, conn, five):
+    with conn:
+        scored(conn, five["Ready"], score=85, reasons=["Strong RL match."])
+        scored(conn, five["Waiting"], score=95, reasons=["Same team."])
+        conn.execute("UPDATE jobs SET prepare_anyway = 1 WHERE id = ?", (five["Low"],))
+    text = client.get(main.HIGH_SCORE).text
+    rows = text.split("<table")[1]
+    assert "<h1>High score</h1>" in text and ">High score</span>" in text and ">Low score</span>" not in text
+    assert rows.index("Same team.") < rows.index("Strong RL match.") < rows.index("Different field.")
+    # a low score you sent on is ready too: last, with its mark, and no button
+    assert '<span class="mark">prepare anyway</span>' in rows.split("Strong RL match.")[1] and "<button" not in rows
+    assert "Quick" not in rows and "Failed" not in rows
+
+
+def test_low_score_list_shows_reasons_and_prepare_anyway(client, conn, five):
     text = client.get(main.LOW_SCORE).text
     assert "<h1>Low score</h1>" in text and "Different field." in text and "Prepare anyway" in text
     assert "Ready" not in text.split("<table")[1]  # only low scores in the list

@@ -105,12 +105,14 @@ log = logging.getLogger("app.web")
 SCHEDULE_CHECK_SECONDS = 60
 templates = Jinja2Templates(directory=HERE / "templates")  # escapes every value shown in a page
 ANSWERS = ("yes", "maybe", "no", "clear")
-LOW_SCORE = "/?f=1&status=open&scoring=low&scoring=quick&sort=score"  # the Low score tab: the list, so filtered
+LOW_SCORE = "/?f=1&status=open&scoring=low&scoring=quick&sort=score"  # the Low score list: the Jobs list, filtered
+HIGH_SCORE = "/?f=1&status=open&scoring=ready&sort=score"  # the High score tab: the ready jobs, highest first
 SCORE_THESE = 500  # jobs per press of "Score these", so a mis-click cannot queue every job
 templates.env.globals |= {
     "US_LABELS": queries.US_LABELS,
     "SCORING_LABELS": queries.SCORING_LABELS,
     "LOW_SCORE": LOW_SCORE,
+    "HIGH_SCORE": HIGH_SCORE,
     "SCORE_THESE": SCORE_THESE,
     "SOURCE_LABELS": queries.SOURCE_LABELS,  # the filter form's words, shared with its "Filters" summary
     "MAX_PASTED": MAX_PASTED,
@@ -236,9 +238,10 @@ def create_app(
     async def jobs_list(request: Request) -> Response:
         conn, view, scoring = request.app.state.conn, queries.Filters.from_address(request.url.query), _scoring()
         page, choices = queries.list_jobs(conn, view, scoring), queries.choices(conn)
-        low = bool(view.scoring) and set(view.scoring) <= {"low", "quick"}  # the Low score tab shows the reasons
+        low = bool(view.scoring) and set(view.scoring) <= {"low", "quick"}  # both lists show the reasons
+        high = view.scoring == ("ready",)
         return _page(
-            request, "jobs.html", view=view, page=page, choices=choices, options=queries.OPTIONS, low=low,
+            request, "jobs.html", view=view, page=page, choices=choices, options=queries.OPTIONS, low=low, high=high,
             counts=queries.counts(conn, scoring), toolbar_fills=fill_words.toolbar_fills(conn),
             sign_days=fill_words.SIGN_DAYS,
         )  # fmt: skip

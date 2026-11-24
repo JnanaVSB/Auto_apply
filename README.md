@@ -209,7 +209,7 @@ own address, only after you tick its box and with your contact details hidden: s
   plus your own `extra_skills`; the meaning match uses the small bge-small model.
 - **AI score** (jobs that passed, on your graphics card through [Ollama](https://ollama.com)): a score from 0 to 100
   with up to three short reasons. A score of `ready_threshold` (70) or more makes a job "ready for preparation"; a
-  lower one puts it on the Low score tab. Newest jobs are scored first (posted in the last 7 days, then 8-30, then
+  lower one puts it on the Low score list. Newest jobs are scored first (posted in the last 7 days, then 8-30, then
   31-90 days ago), strongest quick-check match first. Older jobs are scored only with "Score these" on the
   dashboard.
 
@@ -253,8 +253,9 @@ On the dashboard:
   waits 30 minutes before trying again. Only one scoring run happens at a time, including one started from a
   terminal.
 - **Jobs:** each job's scoring status, score and reasons, filters by status and score, counts, and "Score these" for
-  up to 500 jobs of the current list (any age; it does not use up the day's time). **Low score** lists the jobs the
-  quick check or the AI turned down, with a "Prepare anyway" button.
+  up to 500 jobs of the current list (any age; it does not use up the day's time). **High score** in the menu lists the
+  ready jobs, highest score first, with their reasons. The "low score" link on the Jobs page lists the jobs the quick
+  check or the AI turned down, with a "Prepare anyway" button.
 - **A job's page:** the score, its reasons, the quick-check details, "Score this job", and the answer-key marks.
 - **Answer key:** mark about 40 jobs yes, maybe or no on their pages. This page then shows how often each AI model
   and each quick-check threshold agrees with your marks, lets you score your marked jobs with another downloaded

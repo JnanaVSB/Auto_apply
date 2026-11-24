@@ -22,7 +22,8 @@ def marked(text):
     ("address", "current"),
     [
         ("/", "/"),
-        (main.LOW_SCORE, main.LOW_SCORE.replace("&", "&amp;")),
+        (main.LOW_SCORE, "/"),  # the Low score list has no entry of its own: it is the Jobs page
+        (main.HIGH_SCORE, main.HIGH_SCORE.replace("&", "&amp;")),
         ("/jobs/{job}", "/"),
         ("/add", "/add"),
         ("/collect", "/collect"),

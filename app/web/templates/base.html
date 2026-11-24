@@ -20,14 +20,14 @@
   {% set framed = csrf and not bare %}{# error.html sets bare: a problem page is a lone card #}
   {% if framed %}
   {# The menu, written once: rail on wider screens, panel on phones. `at`: the address's first word that marks a
-     link as the current page (default: its own); the Low score tab is the Jobs page saying `low`. #}
+     link as the current page (default: its own); the High score tab is the Jobs page saying `high`. #}
   {% set groups = [
     ("Overview", [
       {"href": "/summary", "name": "Summary", "icon": "layout-grid"},
     ]),
     ("Find jobs", [
       {"href": "/", "word": "Jobs", "icon": "briefcase", "at": ["", "jobs"]},
-      {"href": LOW_SCORE, "word": "Low score", "icon": "trending-down", "at": ["low score"]},
+      {"href": HIGH_SCORE, "word": "High score", "icon": "trending-up", "at": ["high score"]},
       {"href": "/add", "word": "Add", "icon": "plus"},
       {"href": "/collect", "word": "Collect", "icon": "download"},
       {"href": "/boards", "word": "Boards", "icon": "globe"},
@@ -47,8 +47,8 @@
       {"href": "/pilot", "word": "Pilot", "icon": "flask-conical"},
     ]),
   ] %}
-  {# The current page: the address's first word ("" for /, "settings" for /settings/council), or "low score" #}
-  {% set here = "low score" if low else request.url.path.split("/")[1] %}
+  {# The current page: the address's first word ("" for /, "settings" for /settings/council), or "high score" #}
+  {% set here = "high score" if high else request.url.path.split("/")[1] %}
   {% set now = namespace(href=none, group="", page="") %}
   {% for group, links in groups %}{% for link in links if here in (link.at or [link.href[1:]]) %}
     {% set now.href = link.href %}{% set now.group = group %}{% set now.page = link.name or link.word %}
