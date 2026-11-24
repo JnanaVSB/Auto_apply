@@ -4,6 +4,11 @@ for (const form of document.querySelectorAll("form[data-upload]")) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const files = [...form.querySelector("input[type=file]").files];
+    const most = Number(form.dataset.maxBytes);  // a form with a size limit: a bigger file is never read or sent
+    if (most && files.some((file) => file.size > most)) {
+      form.querySelector("[data-too-big]").hidden = false;
+      return;
+    }
     for (const [number, file] of files.entries()) {
       for (const [name, value] of [["name", file.name], ["latex", await file.text()]]) {
         const field = document.createElement("input");

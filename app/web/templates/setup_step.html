@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Setup: {{ title }}{% endblock %}
-{% macro state(step) %}<span class="mark{{ ' ok' if step.state == 'done' else ' warn' if step.state == 'to do' }}">{{ step.state }}</span>{% endmacro %}
+{% from "setup_macros.html" import state %}
 {% block content %}
 {% set step = steps[number - 1] %}
 <h1>Setup</h1>
@@ -13,7 +13,9 @@
 <p class="hint">No resume yet is fine: jobs are collected without it, and scoring waits for it.</p>
 {% if notice %}<p class="result" role="status">{{ notice }}</p>{% endif %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
-<form method="post" action="/setup/resume/file" class="stacked" data-upload data-unsaved>
+{# upload.js refuses a file over resume.MAX_BYTES at once, without reading or sending it #}
+<form method="post" action="/setup/resume/file" class="stacked" data-upload data-unsaved data-max-bytes="1048576">
+  <p class="error" role="alert" data-too-big hidden>{{ too_big }}</p>
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <label>Your resume's .tex file <input type="file" accept=".tex"></label>
   <label>Or paste its LaTeX <textarea name="latex" rows="8" spellcheck="false"></textarea></label>

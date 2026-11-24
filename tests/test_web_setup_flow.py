@@ -161,7 +161,7 @@ def test_the_screens_link_where_each_thing_is_set(client, chosen, asked):
     pages = {name: client.get(f"/setup/{name}").text for name in setup_flow.SCREENS}
     assert "No resume yet is fine: jobs are collected without it, and scoring waits for it." in pages["resume"]
     assert "Choose its .tex file or paste its LaTeX below" in pages["resume"]
-    assert "data-upload data-unsaved>" in pages["resume"] and 'src="/static/unsaved.js"' in pages["resume"]
+    assert "data-upload data-unsaved " in pages["resume"] and 'src="/static/unsaved.js"' in pages["resume"]
     for link in ("/settings#roles", "/settings#lists", "/settings#boards", "/settings#feeds", "/boards"):
         assert f'href="{link}"' in pages["jobs"]
     for link in ("/settings/gmail", "/settings/plugin", "/settings/phone"):
@@ -223,6 +223,8 @@ def test_the_resume_screen_offers_a_file_or_a_paste_and_the_replace_tick(client,
     log_in(client)
     text = client.get("/setup/resume").text
     assert f'action="{setup_flow.SAVE_RESUME}" class="stacked" data-upload' in text
+    assert f'data-max-bytes="{MAX_BYTES}">' in text  # the browser refuses a bigger file without sending it
+    assert f'<p class="error" role="alert" data-too-big hidden>{setup_flow.TOO_BIG_LINE}</p>' in text
     assert '<input type="file" accept=".tex">' in text and '<button type="submit" class="primary">Save resume' in text
     assert 'value="next">Next</button>' in text  # Save resume is this screen's one main button
     assert '<textarea name="latex"' in text and 'name="replace" value="yes"' in text

@@ -308,7 +308,7 @@ def test_the_collect_page_says_why_nothing_can_be_scored(client, data_dir, monke
     monkeypatch.setattr(main, "load_config", lambda: settings(data_dir))
     text = client.get("/collect").text
     assert "Scoring can't start: Resume not found: save your LaTeX resume as" in text
-    assert '<a href="/setup/resume">Add your resume</a>' in text
+    assert '<a href="/setup/resume">Open the resume step</a>' in text
     (data_dir / RESUME_FILE).write_bytes(FAKE_RESUME)
     assert "Scoring can" not in client.get("/collect").text
 

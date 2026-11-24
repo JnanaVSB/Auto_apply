@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Setup{% endblock %}
-{% macro state(step) %}<span class="mark{{ ' ok' if step.state == 'done' else ' warn' if step.state == 'to do' }}">{{ step.state }}</span>{% endmacro %}
+{% from "setup_macros.html" import state %}
 {% block content %}
 <h1>Setup</h1>
 <p class="hint">The first-time setup, as it stands now. Every step can be opened again; it changes nothing until you

@@ -131,14 +131,14 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             except ConfigError:
                 pass  # the step's state line says what is wrong
             if role and role.service == "ollama":  # a cloud service is never asked from here
-                ready, ollama_line = await run_in_threadpool(ollama.status, role)  # waits up to 5 s for Ollama
+                ready, ollama_line = await run_in_threadpool(ollama.status, role)  # up to about 10 s if Ollama hangs
             elif role:
                 ready = True  # nothing is sent from here: the screen points to the Test button instead
         return page(
             request, "setup_step.html", screen=name, title=STEPS[name], number=tuple(STEPS).index(name) + 1,
             steps=states(request.app.state.conn, ready), role=role, ollama_line=ollama_line,
             notice=next((text for key, text in SAVED.items() if key in request.query_params), ""),
-            problem=TOO_BIG_LINE if TOO_BIG in request.query_params else "",
+            problem=TOO_BIG_LINE if TOO_BIG in request.query_params else "", too_big=TOO_BIG_LINE,
         )  # fmt: skip
 
     @app.post(SAVE_RESUME)
@@ -158,7 +158,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             return page(
                 request, "setup_step.html", screen="resume", title=STEPS["resume"],
                 number=tuple(STEPS).index("resume") + 1, steps=states(request.app.state.conn),
-                problem=f"Not saved: {error}",
+                problem=f"Not saved: {error}", too_big=TOO_BIG_LINE,
             )  # fmt: skip
         return RedirectResponse(f"/setup/resume?{done}=1", 303)  # so reloading the page never saves again
 

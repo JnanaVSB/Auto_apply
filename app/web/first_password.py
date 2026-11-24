@@ -10,7 +10,6 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from app import db
-from app.collect import now
 from app.web import security
 
 PATH = "/setup/password"
@@ -19,6 +18,10 @@ LOOPBACK = ("127.0.0.1", "::1")
 # never replaces a password: of two presses at once, only the first is stored (the table holds one row at most)
 SAVE_FIRST = "INSERT INTO dashboard_login (id, password_hash, set_on) VALUES (1, ?, ?) ON CONFLICT (id) DO NOTHING"
 WRONG_CODE = "That setup code is not right. Use the one printed in the terminal where you started the dashboard."
+TAKEN = (
+    "A dashboard password was just made by another window or program on this computer. If that was not you, stop the "
+    "dashboard and run: python -m app.web reset-password"
+)
 
 
 def _gate(request: Request) -> Response | None:
@@ -64,6 +67,8 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
         password_hash = await run_in_threadpool(security.hash_password, password)
         conn = request.app.state.conn
         with conn:
-            if conn.execute(SAVE_FIRST, (password_hash, now())).rowcount == 1:
+            if conn.execute(SAVE_FIRST, (password_hash, db.now())).rowcount == 1:
                 request.app.state.setup_code = None
-        return RedirectResponse("/login", 303)
+                return RedirectResponse("/login", 303)
+        # another press stored a password first: the login page, with one warning, never silence
+        return page(request, "login.html", 409, error=TAKEN, after="/summary")

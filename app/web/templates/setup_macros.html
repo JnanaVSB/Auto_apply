@@ -1,0 +1,2 @@
+{# a step's state mark, shared by the Setup checklist and the setup screens #}
+{% macro state(step) %}<span class="mark{{ ' ok' if step.state == 'done' else ' warn' if step.state == 'to do' }}">{{ step.state }}</span>{% endmacro %}

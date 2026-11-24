@@ -102,10 +102,10 @@ def test_the_summary_names_what_is_missing_until_it_is_saved(client, data_dir):
     assert '<a href="/welcome/1">continue</a>' in text and "Still missing" not in text  # one line
     finish(client)
     text = client.get("/summary").text
-    assert "Still missing from your welcome questions: full name, email, phone, city, country" in text
-    assert 'href="/welcome">Continue the welcome questions' in text and "setup is not finished" not in text
+    assert "Still missing from About you: full name, email, phone, city, country" in text
+    assert 'href="/welcome">Open About you' in text and "setup is not finished" not in text
     store(data_dir, **{key: value for key, value in DONE.items() if key != "contact.phone"})
-    assert "Still missing from your welcome questions: phone." in client.get("/summary").text
+    assert "Still missing from About you: phone." in client.get("/summary").text
     store(data_dir, **DONE)
     assert "Still missing" not in client.get("/summary").text
 

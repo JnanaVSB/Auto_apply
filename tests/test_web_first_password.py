@@ -97,9 +97,11 @@ def test_a_password_stored_while_this_one_was_hashed_is_kept(laptop, data_dir, m
 
     monkeypatch.setattr(security, "hash_password", other_press_first)
     response = send(laptop)
-    assert (response.status_code, response.headers["location"]) == (303, "/login")
+    assert response.status_code == 409 and first_password.TAKEN in response.text
+    assert 'action="/login"' in response.text and NEW not in response.text and CODE not in response.text
     hashes = stored(data_dir)
     assert len(hashes) == 1 and security.password_matches(PASSWORD, hashes[0])
+    assert laptop.get(PATH, follow_redirects=False).headers["location"] == "/login"  # the warning shows once
 
 
 def test_the_insert_never_replaces_a_stored_password(conn):

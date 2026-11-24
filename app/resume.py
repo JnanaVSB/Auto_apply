@@ -19,7 +19,7 @@ READ_ONLY = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK
 
 COMMENT = re.compile(r"(?<!\\)((?:\\\\)*)%.*")  # % to the end of the line; \% is a real percent sign
 GROUP = r"\{(?:[^{}]|\{[^{}]*\})*\}"  # one {...} argument, which may hold one more level of braces
-OPTION = r"\[[^\]\n]*\]"  # one [...] option
+OPTION = r"\[[^\]\n]{0,200}\]"  # one [...] option; bounded, so a long line of "\a[" is read in linear time
 LAYOUT = r"vspace|hspace|setlength|includegraphics|color|url|label"
 # Layout and links, not words: an environment's name, and layout commands with the arguments right after them.
 # Arguments after a space are kept, so a name written as \vspace{2pt} {\Large Name} is never lost.

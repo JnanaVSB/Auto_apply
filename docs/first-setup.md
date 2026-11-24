@@ -12,9 +12,8 @@ collects and scores jobs by itself, and how to start again from an empty databas
    the master password. The page works only on this computer and only with the **setup code** printed in the
    terminal. The address the browser opens already carries the code; if no page opens, go to the address the
    terminal shows and type the code. The code stops working once the password is saved or the dashboard stops.
-   - With no browser on this computer, start with `python -m app.web --password-in-terminal`: it asks for the
-     password in the terminal, as before.
-   - On a computer shared with other user accounts, start with `python -m app.web --password-in-terminal`.
+   - With no browser on this computer, or on a computer shared with other user accounts, start with
+     `python -m app.web --password-in-terminal`: it asks for the password in the terminal, as before.
 3. Log in. Until you finish setup, a login opens the **Setup** steps instead of the Summary. Every screen says which
    of the seven steps you are on, with **Next**, **Back** and **Finish later**:
    1. Create your password (done by now).

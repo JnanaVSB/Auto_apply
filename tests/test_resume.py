@@ -1,5 +1,6 @@
 import os
 import stat
+import time
 
 import pytest
 
@@ -157,3 +158,9 @@ def test_a_folder_named_resume_tex_is_never_opened_and_leaves_nothing_open(tmp_p
     with pytest.raises(ResumeError, match="could not write resume.tex"):
         save_latex(tmp_path, FAKE_RESUME, replace=True)
     assert len(os.listdir("/dev/fd")) == before and (tmp_path / RESUME_FILE).is_dir()
+
+
+def test_one_long_line_of_open_options_is_read_quickly():
+    started = time.monotonic()
+    plain_text("\\a[" * 34_000)  # about 100 KB on one line
+    assert time.monotonic() - started < 1  # unbounded, this took seconds and held up the whole dashboard

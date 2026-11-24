@@ -230,7 +230,7 @@ def test_the_page_needs_a_login_and_has_no_form_of_its_own(client):
     assert "<form" not in (main.HERE / "templates" / "summary.html").read_text()
 
 
-def test_sign_in_lands_on_summary(client):
+def test_sign_in_on_a_new_database_opens_the_setup(client):
     assert log_in(client).headers["location"] == "/welcome/1"  # a new database: the setup first
 
 
@@ -377,7 +377,7 @@ def test_the_page_names_what_scoring_still_needs(client, data_dir, tmp_path, rea
     text = client.get("/summary").text
     assert text.count("Scoring needs: ") == 3
     assert "Scoring needs: Resume not found: save your LaTeX resume as resume.tex in your data folder" in text
-    assert text.count('<a href="/setup/resume">Add your resume</a>') == 1  # on the resume line only
+    assert text.count('<a href="/setup/resume">Open the resume step</a>') == 1  # on the resume line only
     size = sum(file.size for file in files.FILES) / 1_000_000
     files_line = (
         f"The scoring files (about {size:.0f} MB) are downloaded the first time scoring runs, or now with "

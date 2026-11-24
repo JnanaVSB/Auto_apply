@@ -158,7 +158,9 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"Setup is done. To open the dashboard later, run:\n  {_later('app.web')}\n"
             "The dashboard opens in your browser, and the rest of setup happens there: your dashboard password, your "
-            "answers, your resume, the jobs you want and scoring. Nobody needs to edit the settings file."
+            "answers, your resume, the jobs you want and scoring. Nobody needs to edit the settings file.\n"
+            "On a computer shared with other user accounts, answer no and start it with:\n"
+            f"  {_later('app.web --password-in-terminal')}"
         )
         if _ask("Start the dashboard now?"):
             return web_command.main([])

@@ -140,7 +140,7 @@ def test_a_database_whose_key_is_not_in_the_keychain_says_how_to_restore_it(ran,
     ) in out
     assert "already set up" not in out
     assert db not in ran  # never set up again over it
-    assert "Setup is done." in out
+    assert "Setup is done." in out and "-m app.web --password-in-terminal" in out
 
 
 def test_an_unreadable_scoring_cache_counts_as_files_missing(ran, tmp_path, monkeypatch, capsys):
