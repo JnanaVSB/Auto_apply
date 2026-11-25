@@ -41,8 +41,9 @@ over: [docs/first-setup.md](docs/first-setup.md).
    conda env create -f environment.yml
    conda activate auto_apply
    ```
-2. Create your private settings file (the `data/` folder is never committed), then set your own
-   `roles` (Simplify categories and keywords) on the dashboard's Settings page (or in `data/config.yaml`):
+2. Create your private settings file (the `data/` folder is never committed). It starts with no roles: the
+   dashboard's setup step **What jobs** (or Settings → Roles) asks for the keywords and Simplify categories of your
+   own field, and nothing is collected until they are saved:
    ```bash
    mkdir -p data && cp config.example.yaml data/config.yaml
    ```
@@ -100,7 +101,8 @@ At the end it prints a summary:
 - **Company stopped hiring**: a board that listed jobs and then sent none three runs in a row (the first two show
   under "Needs investigation"). Its jobs are kept, marked "company stopped hiring".
 
-If your settings file is from before Phase 2, copy the `roles` and `sources` sections from `config.example.yaml`.
+If your settings file has no roles or sources yet, set them on the setup step **What jobs** or in Settings (Roles,
+Simplify lists, Extra boards).
 
 To save one job you found yourself (on a company site, or by browsing simplify.jobs and clicking Apply):
 ```bash

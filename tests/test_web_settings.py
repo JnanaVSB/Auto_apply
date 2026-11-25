@@ -88,6 +88,7 @@ def test_a_valid_save_rewrites_the_file_all_at_once(client, settings_file, data_
     assert "Saved. Used from the next collection or action." in text
     config = load_config(settings_file)
     assert config.roles.keywords == ["ML", "reinforcement learning"]  # spaces, blank lines and repeats cleaned
+    assert config.roles.simplify_categories == ["AI/ML/Data"]  # both boxes, through the same _roles as the setup step
     assert (config.collect_every_hours, config.sources.extra_boards) == (6, ["greenhouse:acme", "ashby:anthropic"])
     assert config.data_dir == data_dir
     written = settings_file.read_text(encoding="utf-8")

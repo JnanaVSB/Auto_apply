@@ -75,7 +75,7 @@
   <form method="post" action="/jobs/{{ job_id }}/request-changes" hx-post="/jobs/{{ job_id }}/request-changes" hx-target="#preparation" hx-swap="outerHTML"{{ ask }} class="stacked">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <label>{% if latest and latest.status == "writing" %}Your words for the Writer's next round on version {{ latest.version }}{% else %}Request changes to version {{ base.version }} (your words go to the Writer with that version; the earlier one is kept){% endif %}
-      <textarea name="feedback" rows="3" maxlength="2000" placeholder="For example: shorter, it is two pages; lead with the drone project">{{ typed }}</textarea></label>
+      <textarea name="feedback" rows="3" maxlength="2000" placeholder="For example: shorter, it is two pages; lead with the internship">{{ typed }}</textarea></label>
     <button type="submit">Send to the Writer</button>
   </form>
   {% endif %}
@@ -119,7 +119,7 @@
   <form method="post" action="/jobs/{{ job_id }}/letter-changes" hx-post="/jobs/{{ job_id }}/letter-changes" hx-target="#preparation" hx-select="#preparation" hx-swap="outerHTML"{{ ask }} class="stacked">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <label>{{ "Your words for the letter's next round" if found.status == "writing" else "Request changes to cover letter %s" | format(found.version) }}
-      <textarea name="feedback" rows="2" maxlength="2000" placeholder="For example: warmer, and mention the drone project"></textarea></label>
+      <textarea name="feedback" rows="2" maxlength="2000" placeholder="For example: warmer, and mention the volunteer work"></textarea></label>
     <button type="submit">Send to the Writer</button>
   </form>
   {% endif %}

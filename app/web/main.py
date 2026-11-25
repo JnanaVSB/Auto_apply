@@ -523,10 +523,14 @@ async def _installed() -> list[str]:
 
 
 def _collect_page(request: Request, refused: str | None = None, score_refused: str | None = None) -> HTMLResponse:
-    resume_problem = None
+    resume_problem = missing = None
     try:
         config, settings_error = load_config(), None
         every, refresh_every, automatic = config.collect_every_hours, config.phonebook_every_days, config.scoring
+        try:
+            collect.check_settings(config)
+        except collect.CollectError as error:  # said up front, before anyone presses Collect now
+            missing = str(error)
         read_resume(config.data_dir)
     except ConfigError as error:
         every, refresh_every, automatic, settings_error = 0, 0, None, str(error)
@@ -537,6 +541,7 @@ def _collect_page(request: Request, refused: str | None = None, score_refused: s
         request, "collect.html", collector=request.app.state.collector, refused=refused, runs=queries.last_runs(conn),
         every=every, refresh_every=refresh_every, refreshes=queries.last_refreshes(conn), settings_error=settings_error,
         scorer=request.app.state.scorer, score_refused=score_refused, scoring=automatic, resume_problem=resume_problem,
+        missing=missing,
     )  # fmt: skip
 
 

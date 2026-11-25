@@ -4,7 +4,7 @@ Setup page: the seven steps, each with its state read from what is stored on thi
 One mark says how far you went: the welcome table's `reached`, never lowered, is 1 to 6 for Next on welcome screens 1
 to 6, then 7 to 11 for Next on these screens; Done also stores when setup was finished. Until then a login opens the
 screen after the furthest Next. These screens save nothing but the mark, except the resume screen's own form, which
-saves your resume.tex (resume.save_latex)."""
+saves your resume.tex (resume.save_latex), and Next on What jobs, which saves your roles (actions.save_roles)."""
 
 from collections.abc import Callable
 
@@ -19,7 +19,7 @@ from app.config import Config, ConfigError, load_config
 from app.llm import ollama
 from app.resume import ResumeError, read_resume, save_latex
 from app.scoring import files, stage_b
-from app.web import welcome
+from app.web import actions, welcome
 
 STEPS = {  # the progress line's steps, in order; the last five have a screen here, at /setup/<name>
     "password": "Create your password", "about": "About you", "resume": "Your resume", "jobs": "What jobs",
@@ -134,11 +134,20 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
                 ready, ollama_line = await run_in_threadpool(ollama.status, role)  # up to about 10 s if Ollama hangs
             elif role:
                 ready = True  # nothing is sent from here: the screen points to the Test button instead
+        boxes = {}
+        if name == "jobs":
+            try:
+                roles = load_config().roles
+            except ConfigError:
+                pass  # the step's state line says what is wrong; the boxes start empty
+            else:
+                boxes = {"keywords": "\n".join(roles.keywords),
+                         "simplify_categories": "\n".join(roles.simplify_categories)}  # fmt: skip
         return page(
             request, "setup_step.html", screen=name, title=STEPS[name], number=tuple(STEPS).index(name) + 1,
             steps=states(request.app.state.conn, ready), role=role, ollama_line=ollama_line,
             notice=next((text for key, text in SAVED.items() if key in request.query_params), ""),
-            problem=TOO_BIG_LINE if TOO_BIG in request.query_params else "", too_big=TOO_BIG_LINE,
+            problem=TOO_BIG_LINE if TOO_BIG in request.query_params else "", too_big=TOO_BIG_LINE, boxes=boxes,
         )  # fmt: skip
 
     @app.post(SAVE_RESUME)
@@ -174,6 +183,15 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             return RedirectResponse(back, 303)
         if go != "next":
             return RedirectResponse(f"/setup/{name}", 303)
+        if name == "jobs":  # Next saves the roles first; a refusal saves nothing and keeps the mark where it is
+            form = request.state.form
+            problem = await run_in_threadpool(actions.save_roles, form)
+            if problem:
+                return page(
+                    request, "setup_step.html", screen=name, title=STEPS[name], number=tuple(STEPS).index(name) + 1,
+                    steps=states(request.app.state.conn), problem=problem,
+                    boxes={key: form.get(key, "") for key in ("keywords", "simplify_categories")},
+                )  # fmt: skip
         conn, last = request.app.state.conn, number == len(SCREENS) - 1
         with conn:  # only Next raises the mark, never lowered: an older tab is behind
             conn.execute(welcome.REACHED, (len(welcome.SCREENS) + number + 1,))

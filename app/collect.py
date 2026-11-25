@@ -621,9 +621,9 @@ def show(conn: sqlcipher3.Connection, link: str) -> str:
 
 def check_settings(config: Config) -> None:
     if not (config.roles.simplify_categories or config.roles.keywords):
-        raise CollectError("No roles set in data/config.yaml. Copy the 'roles' section from config.example.yaml.")
+        raise CollectError("No roles saved yet: set them in the setup step What jobs, or in Settings → Roles.")
     if not (config.sources.simplify_lists or config.sources.extra_boards):
-        raise CollectError("No sources set in data/config.yaml. Copy the 'sources' section from config.example.yaml.")
+        raise CollectError("No job lists or boards saved yet: add them in Settings → Simplify lists or Extra boards.")
 
 
 def main(argv: list[str] | None = None) -> int:

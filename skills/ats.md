@@ -6,7 +6,7 @@ Your question: would an applicant-tracking system read this correctly and find w
 
 What to look for:
 - The job ad's key skills, tools and terms: are the ones the candidate really has written out, in the ad's own words
-  (spell out an abbreviation once, e.g. "reinforcement learning (RL)")?
+  (spell out an abbreviation once, e.g. "certified public accountant (CPA)")?
 - A key term from the ad that one of the candidate's entries supports but the draft leaves out.
 - Anything an ATS reads badly: unusual symbols, a skill only hidden inside a long sentence.
 

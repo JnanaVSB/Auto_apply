@@ -2,6 +2,7 @@
 {% block title %}Collect{% endblock %}
 {% block content %}
 <h1>Collect jobs</h1>
+{% if missing and not refused %}<p class="hint" role="status">{{ missing }}</p>{% endif %}
 <form method="post" action="/collect">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <button type="submit"{% if collector.running %} disabled{% endif %}>Collect now</button>

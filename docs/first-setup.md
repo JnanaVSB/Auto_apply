@@ -37,8 +37,9 @@ collects and scores jobs by itself, and how to start again from an empty databas
 The app starts your **first collection by itself, once**, while the dashboard is open, when all of these are true:
 - your full name, e-mail, phone, city, country and the work authorization and sponsorship answers are saved (the
   Setup step About you asks for them);
-- **Settings → Roles** has at least one role, and Settings has at least one job list or board to read (the settings
-  file made at setup already has some);
+- at least one keyword or Simplify category of your own field is saved (the setup step **What jobs** asks for them;
+  the settings file made at setup has none, so nothing is collected before you choose), and Settings has at least one
+  job list or board to read (the settings file made at setup already has some);
 - no collection has run before.
 
 The Summary says whether it is running, done, or why it stopped. If it stopped, press **Collect now** on the

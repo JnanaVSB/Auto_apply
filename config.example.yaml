@@ -5,14 +5,15 @@ data_dir: data
 
 # Which jobs to keep. A job matches when Simplify puts it in one of these categories, or one of the
 # keywords appears as a whole word (capital letters ignored) in its title or description.
+# Empty on purpose: the setup step "What jobs" (or Settings → Roles) asks for your own field, and nothing is
+# collected until at least one is saved. For example ["financial analyst", "accounting"] or ["registered nurse"].
 roles:
-  simplify_categories: ["AI/ML/Data", "Data Science, AI & Machine Learning"]
-  keywords: ["machine learning", "ML", "AI", "artificial intelligence", "reinforcement learning", "RL",
-             "deep learning", "LLM", "research scientist", "applied scientist", "computer vision", "NLP"]
+  simplify_categories: []
+  keywords: []
 
 # Where jobs come from. Simplify's public GitHub lists change name each season (Summer2027 -> Summer2028).
 # Every Greenhouse, Lever or Ashby board linked from them is read too; add more boards in extra_boards,
-# e.g. ["greenhouse:openai", "ashby:anthropic", "lever:netflix"] (the name is the one in the board's web address).
+# e.g. ["greenhouse:examplebank", "lever:examplehealth"] (the name is the one in the board's web address).
 sources:
   simplify_lists:
     - url: https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json
@@ -59,11 +60,9 @@ fill_pause_minutes: 2
 scoring:
   meaning_threshold: 0.5  # almost any job ad scores 0.45 or more; the local AI does the fine filtering
   skills_threshold: 0.15  # the share of the job's listed skills that your resume has
-  # Tools of your field that the O*NET skills list lacks, written as job ads write them. List them whether or not
-  # you know them: the app checks your resume for the ones you have.
-  extra_skills: ["MuJoCo", "CARLA", "SLURM", "ROS", "ROS 2", "Gazebo", "Isaac Sim", "Isaac Lab", "PyBullet",
-                 "Gymnasium", "Stable-Baselines3", "RLlib", "JAX", "CUDA", "scikit-learn", "OpenCV", "MATLAB",
-                 "Hugging Face", "Weights & Biases", "MLflow"]
+  # Tools of your field that the O*NET skills list lacks, written as job ads write them, e.g. ["QuickBooks", "Epic"].
+  # List them whether or not you know them: the app checks your resume for the ones you have.
+  extra_skills: []
   minutes_per_day: 120  # automatic AI scoring time per day (1 to 1440); then it continues the next day
   ready_threshold: 70  # an AI score from this up makes a job "ready for preparation"; below it, "low score"
   automatic: true  # while the dashboard is open, score new, changed and waiting jobs by itself (false: on request)

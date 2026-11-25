@@ -5,6 +5,7 @@ import threading
 import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -13,9 +14,10 @@ from helpers import ACME, ADDRESS, LIST, NO_HN_COMMENTS, FakeWeb, board_job, csr
 from test_web_welcome import DONE, store
 
 from app import collect, fetch, phonebook
-from app.config import RoleSettings, SourceSettings
+from app import config as settings_module
+from app.config import RoleSettings, SourceSettings, load_config
 from app.fetch import Fetcher
-from app.web import collector, main, security
+from app.web import actions, collector, main, security
 
 pytestmark = pytest.mark.usefixtures("no_waiting")  # downloads never really wait
 
@@ -110,7 +112,9 @@ def test_a_collection_from_a_terminal_blocks_collect_now(client, data_dir):
 def test_missing_settings_give_the_commands_message(client, config, data_dir):
     config["config"] = config["config"].model_copy(update={"roles": settings(data_dir).roles.model_copy(
         update={"simplify_categories": [], "keywords": []})})  # fmt: skip
-    assert "No roles set in data/config.yaml" in collect_now(client).text
+    line = "No roles saved yet: set them in the setup step What jobs, or in Settings → Roles."
+    assert collect_now(client).text.count(line) == 1  # the refusal alone, not the up-front line too
+    assert client.get("/collect").text.count(line) == 1  # said up front, before anyone presses Collect now
 
 
 def test_no_internet_shows_one_line(client, web):
@@ -403,6 +407,17 @@ def test_the_first_collection_waits_for_roles_and_sources(data_dir, conn):
     assert worker.first_due(conn, empty) is False
     worker.collection_wanted = True  # a collection already asked for, waiting for a refresh to pause
     assert worker.first_due(conn, ready) is False
+
+
+def test_the_shipped_example_starts_no_first_collection_until_roles_are_saved(data_dir, conn, tmp_path, monkeypatch):
+    store(data_dir, **DONE)
+    path = tmp_path / "config.yaml"
+    path.write_text((Path(__file__).parents[1] / "config.example.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(settings_module, "CONFIG_PATH", path)
+    worker = collector.Collector(data_dir, Fetcher())
+    assert worker.first_due(conn, load_config()) is False  # the example ships no roles
+    assert actions.save_roles({"keywords": "accounting"}) is None
+    assert worker.first_due(conn, load_config()) is True
 
 
 def test_each_run_starts_with_fresh_counters_and_times(client, monkeypatch):

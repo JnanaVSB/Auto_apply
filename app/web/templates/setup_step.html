@@ -27,14 +27,16 @@
 <script src="/static/upload.js" defer></script>
 <script src="/static/unsaved.js" defer></script>
 {% elif screen == "jobs" %}
-<p>Which jobs are kept, and where they are looked for:</p>
-<ul>
-  <li><a href="/settings#roles">Settings, Roles</a>: the Simplify categories and keywords a job must match.</li>
-  <li><a href="/settings#lists">Simplify lists</a>: Simplify's public lists of jobs on GitHub.</li>
-  <li><a href="/settings#boards">Extra boards</a>: company job boards read on every collection.</li>
-  <li><a href="/settings#feeds">Job feeds</a>: where the phone book finds more company boards.</li>
-  <li><a href="/boards">Boards</a>: every company board the app knows.</li>
-</ul>
+<p>A job is kept when one of your keywords appears as a whole word (capital letters ignored) in its title or
+  description, or when Simplify puts it in one of your categories. Nothing is collected until at least one is saved.</p>
+<p class="hint">For example, finance: financial analyst, accounting, audit, CPA. Nursing: registered nurse, RN, ICU,
+  clinical. Software: software engineer, backend, frontend.</p>
+<p class="hint">The built-in lists (Simplify's lists on GitHub, the company boards found from them, and the RemoteOK
+  feed) mostly hold tech, data and new-graduate jobs. For another field, add the company boards you know under
+  <a href="/settings#boards">Extra boards</a>.</p>
+<p>Where they are looked for: <a href="/settings#lists">Simplify lists</a>, <a href="/settings#boards">Extra
+  boards</a>, <a href="/settings#feeds">Job feeds</a> and <a href="/boards">Boards</a>.</p>
+{% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}  {# just above the boxes #}
 {% elif screen == "scoring" %}
 {% if role %}
 <p>Scoring model: <strong>{{ role.model }}</strong>, {% if role.service == "ollama" %}with Ollama on this
@@ -59,8 +61,13 @@
 <p>The first collection starts by itself, while the dashboard is open, once your answers, roles and sources are
   saved. The <a href="/setup">Setup checklist</a> under Settings keeps this list.</p>
 {% endif %}
-<form method="post" action="/setup/{{ screen }}">
+{% if screen == "jobs" %}<script src="/static/unsaved.js" defer></script>{% endif %}
+<form method="post" action="/setup/{{ screen }}"{% if screen == "jobs" %} class="stacked" data-unsaved{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  {% if screen == "jobs" %}
+  <label>Keywords, one per line <textarea name="keywords" rows="5" spellcheck="false">{{ boxes.keywords }}</textarea></label>
+  <label>Simplify categories, one per line <textarea name="simplify_categories" rows="3" spellcheck="false">{{ boxes.simplify_categories }}</textarea></label>
+  {% endif %}
   {# Next comes first, as on the welcome screens #}
   {# on the resume screen Save resume is the main button, so Next never looks like the way to save a paste #}
   <p class="actions"><button type="submit" name="go" value="next"{% if screen != "resume" %} class="primary"{% endif %}>

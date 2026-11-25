@@ -52,6 +52,7 @@ NUMBERS = (
     "collect_every_hours", "phonebook_every_days", "tracker_stale_days", "gmail_lookback_days", "gmail_every_minutes",
     "requests_per_second", "fills_per_day", "fill_pause_minutes",
 )  # fmt: skip
+NO_ROLES = "Not saved: write at least one keyword or Simplify category, one per line."
 SETTINGS_HEADER = "# auto_apply settings, saved by the dashboard. Each setting is explained in config.example.yaml.\n"
 SAVE_ANSWER = """INSERT INTO answer_key (job_id, label, marked_on) VALUES (?, ?, ?)
     ON CONFLICT (job_id) DO UPDATE SET label = excluded.label, marked_on = excluded.marked_on"""
@@ -213,7 +214,7 @@ def find_company(data_dir: Path, fetcher: Fetcher, text: str) -> tuple[list[Foun
         (kind, name) for kind in BOARDS for name in board_names(text)
     ]  # fmt: skip
     if not tries:
-        return [], ["Type a company name, for example Acme AI, or one board such as greenhouse:acme."]
+        return [], ["Type a company name, for example Acme Bank, or one board such as greenhouse:acme."]
     try:
         config = load_config()
         with closing(db.connect(data_dir)) as conn:
@@ -391,6 +392,21 @@ def save_settings(form: dict[str, str]) -> str | None:
     return update_settings(lambda old: _from_form(old, form))
 
 
+def _roles(form: dict[str, str]) -> dict[str, list[str]]:
+    """The Roles part of a form, as Settings and the setup step both send it: one entry per line in each box."""
+    return {name: _lines(form.get(name, "")) for name in ("simplify_categories", "keywords")}
+
+
+def save_roles(form: dict[str, str]) -> str | None:
+    """Only the roles, from the setup step's form: every other setting stays as written. Nothing is saved without at
+    least one keyword or category; returns the problem, or None. Starts nothing: the first collection waits for its
+    own check (Collector.first_due)."""
+    roles = _roles(form)
+    if not any(roles.values()):
+        return NO_ROLES
+    return update_settings(lambda old: old | {"roles": roles})
+
+
 def update_settings(change: Callable[[dict], dict]) -> str | None:
     """The settings file as `change` makes it from the file as written, checked with the usual rules, then swapped in
     all at once; returns the problem, or None."""
@@ -417,10 +433,7 @@ def _from_form(old: dict, form: dict[str, str]) -> dict:
     rows = sorted(int(match[1]) for match in map(LIST_ROW.fullmatch, form) if match)  # every list on the form
     settings = {
         "data_dir": old["data_dir"],
-        "roles": {
-            "simplify_categories": _lines(form.get("simplify_categories", "")),
-            "keywords": _lines(form.get("keywords", "")),
-        },
+        "roles": _roles(form),
         "sources": {
             "simplify_lists": [
                 {"url": form[f"list_url_{number}"].strip(), "level": form.get(f"list_level_{number}", "")}

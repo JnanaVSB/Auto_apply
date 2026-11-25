@@ -1,7 +1,8 @@
 """The setup after the welcome screens: where a login continues, each step's buttons and the one mark they raise,
 finishing (also twice, and a finish stored by the older seven welcome screens), unknown steps, the anti-forgery check,
-the Setup checklist's states with made-up settings and resume, Ollama asked on the Scoring screen only, and saving a
-made-up resume from the resume screen (refusals, the replace tick, a link, a failed write, login and token)."""
+the Setup checklist's states with made-up settings and resume, Ollama asked on the Scoring screen only, saving a
+made-up resume from the resume screen (refusals, the replace tick, a link, a failed write, login and token), and
+saving roles from the What jobs screen (only the roles change; refusals, odd values, a failed write, the token)."""
 
 import errno
 import hashlib
@@ -11,15 +12,17 @@ import re
 import stat
 
 import pytest
+import yaml
 from helpers import csrf, log_in, post, settings
 from test_web_welcome import DONE, store
 
+from app import config as settings_module
 from app import db
-from app.config import AIRole, AISettings, RoleSettings
+from app.config import AIRole, AISettings, RoleSettings, load_config
 from app.llm import ollama
 from app.resume import MAX_BYTES, RESUME_FILE
 from app.scoring import files
-from app.web import setup_flow, welcome
+from app.web import actions, setup_flow, welcome
 
 RESUME = "\\documentclass{article}\\begin{document}" + "Sam Sample, a made-up resume for the tests only. " * 10
 OTHER = RESUME + " Kim Example joined later."
@@ -27,6 +30,7 @@ NEXT = {"resume": "/setup/jobs", "jobs": "/setup/scoring", "scoring": "/setup/ex
         "done": "/summary"}  # fmt: skip
 BACK = {"resume": "/welcome/6", "jobs": "/setup/resume", "scoring": "/setup/jobs", "extras": "/setup/scoring",
         "done": "/setup/extras"}  # fmt: skip
+PROJECT = settings_module.CONFIG_PATH.parents[1]
 STATE = re.compile(r'<strong>([^<]+)</strong> <span class="mark[^"]*">([^<]+)</span>')
 
 
@@ -41,6 +45,17 @@ def chosen(data_dir, tmp_path, monkeypatch):
     config = {"config": settings(data_dir)}
     monkeypatch.setattr(setup_flow, "load_config", lambda: config["config"])
     return config
+
+
+@pytest.fixture
+def example(data_dir, tmp_path, monkeypatch):
+    """The shipped config.example.yaml as this test's settings file (no roles), with the test's data folder."""
+    path = tmp_path / "settings" / "config.yaml"
+    path.parent.mkdir()
+    text = (PROJECT / "config.example.yaml").read_text(encoding="utf-8")
+    path.write_text(text.replace("\ndata_dir: data\n", f"\ndata_dir: {data_dir}\n", 1), encoding="utf-8")
+    monkeypatch.setattr(settings_module, "CONFIG_PATH", path)
+    return path
 
 
 @pytest.fixture
@@ -92,13 +107,14 @@ def test_a_finish_stored_by_the_older_seven_screens_never_sends_back_into_the_se
 
 
 @pytest.mark.parametrize("name", setup_flow.SCREENS)
-def test_only_next_raises_the_mark_and_each_button_goes_where_it_says(client, conn, name):
+def test_only_next_raises_the_mark_and_each_button_goes_where_it_says(client, conn, example, name):
     log_in(client)
     assert post(client, f"/setup/{name}", go="back").headers["location"] == BACK[name]
     assert post(client, f"/setup/{name}", go="later").headers["location"] == "/summary"
     assert post(client, f"/setup/{name}", go="odd").headers["location"] == f"/setup/{name}"
     assert mark(conn) is None
-    assert post(client, f"/setup/{name}", go="next").headers["location"] == NEXT[name]
+    roles = {"keywords": "auditor"} if name == "jobs" else {}  # Next on What jobs saves at least one role
+    assert post(client, f"/setup/{name}", go="next", **roles).headers["location"] == NEXT[name]
     reached, finished = mark(conn)
     assert (reached, bool(finished)) == (7 + setup_flow.SCREENS.index(name), name == "done")
     assert log_in_again(client) == (setup_flow.continue_at(conn) or "/summary")
@@ -162,8 +178,14 @@ def test_the_screens_link_where_each_thing_is_set(client, chosen, asked):
     assert "No resume yet is fine: jobs are collected without it, and scoring waits for it." in pages["resume"]
     assert "Choose its .tex file or paste its LaTeX below" in pages["resume"]
     assert "data-upload data-unsaved " in pages["resume"] and 'src="/static/unsaved.js"' in pages["resume"]
-    for link in ("/settings#roles", "/settings#lists", "/settings#boards", "/settings#feeds", "/boards"):
+    for link in ("/settings#lists", "/settings#boards", "/settings#feeds", "/boards"):
         assert f'href="{link}"' in pages["jobs"]
+    # the roles are asked on the step itself, with examples from several fields and what the lists mostly hold
+    assert 'name="keywords"' in pages["jobs"] and 'name="simplify_categories"' in pages["jobs"]
+    examples = ("financial analyst", "registered nurse", "software engineer", "mostly hold tech, data and new-graduate")
+    for words in examples:
+        assert words in pages["jobs"]
+    assert "data-unsaved" in pages["jobs"] and 'src="/static/unsaved.js"' in pages["jobs"]
     for link in ("/settings/gmail", "/settings/plugin", "/settings/phone"):
         assert f'href="{link}"' in pages["extras"]
     assert 'href="/settings/scoring-model"' in pages["scoring"]
@@ -366,3 +388,87 @@ def test_a_form_over_the_limit_comes_back_to_the_resume_screen_with_one_line(cli
     assert (answer.status_code, answer.headers["location"]) == (303, f"/setup/resume?{setup_flow.TOO_BIG}=1")
     assert setup_flow.TOO_BIG_LINE in client.get(answer.headers["location"]).text
     assert not os.path.lexists(data_dir / RESUME_FILE)
+
+
+def test_next_on_what_jobs_saves_only_the_roles(client, conn, example):
+    log_in(client)
+    before = yaml.safe_load(example.read_text(encoding="utf-8"))
+    typed = {"keywords": "  financial analyst \n\nCPA\nCPA\n", "simplify_categories": "Finance\n"}
+    assert post(client, "/setup/jobs", go="next", **typed).headers["location"] == "/setup/scoring"
+    after = yaml.safe_load(example.read_text(encoding="utf-8"))
+    assert after.pop("roles") == {"simplify_categories": ["Finance"], "keywords": ["financial analyst", "CPA"]}
+    before.pop("roles")
+    assert after == before  # sources, numbers, scoring, ai: as written
+    assert stat.S_IMODE(example.stat().st_mode) == 0o600 and mark(conn)[0] == 8
+    assert load_config().roles.keywords == ["financial analyst", "CPA"]
+
+
+@pytest.mark.parametrize("typed", [{}, {"keywords": " \n ", "simplify_categories": "\n"}])
+def test_next_with_no_roles_saves_nothing_and_stays(client, conn, example, typed):
+    log_in(client)
+    before = example.read_bytes()
+    answer = post(client, "/setup/jobs", go="next", **typed)
+    assert answer.status_code == 200 and actions.NO_ROLES in answer.text and 'role="alert"' in answer.text
+    assert example.read_bytes() == before and mark(conn) is None
+
+
+@pytest.mark.parametrize("go", ["later", "back"])
+def test_finish_later_and_back_save_nothing(client, conn, example, go):
+    log_in(client)
+    before = example.read_bytes()
+    assert post(client, "/setup/jobs", go=go, keywords="registered nurse").status_code == 303
+    assert example.read_bytes() == before
+
+
+def test_the_boxes_show_the_saved_roles_and_odd_values_come_back_escaped(client, example):
+    log_in(client)
+    assert '<textarea name="keywords" rows="5" spellcheck="false"></textarea>' in client.get("/setup/jobs").text
+    odd = ['say "hi", then <b>bold</b>', "enfermera registrada", "x" * 3000, "a, b"]
+    assert post(client, "/setup/jobs", go="next", keywords="\n".join(odd)).status_code == 303
+    assert load_config().roles.keywords == odd  # as typed, one per line; a comma stays inside its line
+    text = client.get("/setup/jobs").text
+    assert "say &#34;hi&#34;, then &lt;b&gt;bold&lt;/b&gt;" in text and "<b>bold</b>" not in text
+    assert "enfermera registrada" in text and "x" * 3000 in text
+    refused = post(client, "/setup/jobs", go="next", keywords=" ", simplify_categories="").text
+    assert actions.NO_ROLES in refused  # what was typed comes back, escaped, and nothing changed
+    assert load_config().roles.keywords == odd
+
+
+def test_a_settings_file_that_fails_its_checks_still_shows_the_step(client, example):
+    log_in(client)
+    example.write_text("data_dir: [not, a, folder]\n", encoding="utf-8")
+    answer = client.get("/setup/jobs")
+    assert answer.status_code == 200
+    assert '<textarea name="keywords" rows="5" spellcheck="false"></textarea>' in answer.text
+    before = example.read_bytes()
+    assert post(client, "/setup/jobs", go="next", keywords="audit").status_code == 200
+    assert example.read_bytes() == before
+
+
+def test_a_failed_save_of_the_roles_changes_nothing(client, conn, example):
+    log_in(client)
+    before = example.read_bytes()
+    example.parent.chmod(0o500)  # the new file can't be written next to it
+    try:
+        answer = post(client, "/setup/jobs", go="next", keywords="audit")
+    finally:
+        example.parent.chmod(0o700)
+    assert answer.status_code == 200 and "The settings could not be saved (" in answer.text
+    assert example.read_bytes() == before and mark(conn) is None
+
+
+def test_saving_roles_needs_the_pages_token(client, example):
+    log_in(client)
+    before = example.read_bytes()
+    for token in ({}, {"csrf_token": "wrong"}):
+        answer = client.post("/setup/jobs", data={"go": "next", "keywords": "audit"} | token, follow_redirects=False)
+        assert answer.status_code == 403
+    assert example.read_bytes() == before
+
+
+def test_saving_roles_starts_no_collection(client, example, monkeypatch):
+    log_in(client)
+    worker, started = client.app.state.collector, []
+    monkeypatch.setattr(worker, "start", lambda *args, **kwargs: started.append(args) or "")
+    assert post(client, "/setup/jobs", go="next", keywords="audit").status_code == 303
+    assert started == [] and not worker.first and worker._thread is None

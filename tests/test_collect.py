@@ -183,7 +183,7 @@ def main(monkeypatch, capsys):
 def test_missing_settings_and_database_are_explained(main, data_dir, tmp_path):
     assert main([], Config(data_dir=data_dir)) == (
         1,
-        "Error: No roles set in data/config.yaml. Copy the 'roles' section from config.example.yaml.\n",
+        "Error: No roles saved yet: set them in the setup step What jobs, or in Settings → Roles.\n",
     )
     for missing in (tmp_path / "nothing-here", tmp_path):  # no data folder; a folder without app.db
         code, err = main([], settings(missing))

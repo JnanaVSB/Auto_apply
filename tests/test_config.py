@@ -99,7 +99,8 @@ def test_bad_source_settings_are_named_without_their_value(tmp_path, old, new, w
 
 def test_the_example_settings_are_valid():
     config = load_config(PROJECT_DIR / "config.example.yaml")
-    assert config.roles.keywords
+    # no one's field is shipped: the setup step asks for it (Phase 17)
+    assert config.roles.keywords == config.roles.simplify_categories == config.scoring.extra_skills == []
     assert [listing.level for listing in config.sources.simplify_lists] == ["intern", "new grad"]
     assert config.sources.hacker_news is True
     assert config.sources.feeds == ["remoteok"]
