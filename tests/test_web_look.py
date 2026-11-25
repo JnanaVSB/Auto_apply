@@ -113,7 +113,7 @@ def test_every_listed_picture_has_its_rules_in_the_stylesheet():
     """A key with no rule would show the floor colour alone (a rule naming a missing file fails the static-files
     test); the first key is the default, the only pair of files is the mountains, and every other picture is dark."""
     css = (main.HERE / "static" / "app.css").read_text()
-    assert next(iter(look.PICTURES)) == "pines" and look.DEFAULT_LOOK == ("G", "auto", "pines")
+    assert next(iter(look.PICTURES)) == "pines" and look.DEFAULT_LOOK == ("G", "auto", "pines", "faint")
     for key, picture in look.PICTURES.items():
         rules = re.findall(rf':root\[data-field="{key}"\] \{{ --field: url\("([^"]+)"\)', css)
         if key == "mountains":
@@ -133,3 +133,50 @@ def test_settings_shows_the_look_in_use_and_confirms_only_a_change(client):
     assert '<option value="C" selected>' in text and '<option value="light" selected>' in text
     assert '<option value="mist" selected>' in text
     assert "Look saved for this browser." in text and "Saved." not in text
+
+
+@pytest.mark.parametrize(
+    ("tint", "cookie", "attribute"),
+    [("none", "E.dark.pines.none", ' data-tint="none"'), ("faint", "E.dark.pines", ""),
+     ("medium", "E.dark.pines.medium", ' data-tint="medium"'),
+     ("strong", "E.dark.pines.strong", ' data-tint="strong"')],
+)  # fmt: skip
+def test_the_tile_tint_is_kept_and_every_page_carries_it(client, tint, cookie, attribute):
+    reply = client.post("/look", data={"scheme": "E", "mode": "dark", "picture": "pines", "tint": tint,
+                                       "csrf_token": csrf(client)}, follow_redirects=False)  # fmt: skip
+    assert reply.status_code == 303 and reply.headers["set-cookie"].startswith(f"{look.LOOK_COOKIE}={cookie};")
+    for page in ("/", "/settings", "/login"):  # the default (faint, today's look) adds nothing
+        assert f'<html lang="en" data-palette="E" data-theme="dark"{attribute}{PINES}>' in client.get(page).text, page
+    assert f'<option value="{tint}" selected>' in client.get("/settings").text
+
+
+def test_a_cookie_from_before_the_tint_keeps_its_look_with_the_faint_tint(client):
+    client.cookies.set(look.LOOK_COOKIE, "E.dark.lake")
+    page = client.get("/settings").text
+    assert '<html lang="en" data-palette="E" data-theme="dark" data-field="lake" data-ink="dark">' in page
+    assert '<option value="faint" selected>' in page
+
+
+@pytest.mark.parametrize("value", ["E.dark.pines.x", "E.dark.pines.", "E.dark.pines.None", "E.dark.pines.none.x",
+                                   "E.dark.pines.faint.", 'E.dark.pines."><b>'])  # fmt: skip
+def test_an_unknown_or_damaged_tint_gives_the_defaults(client, value):
+    client.cookies.set(look.LOOK_COOKIE, value)
+    assert FRESH in client.get("/").text
+
+
+@pytest.mark.parametrize("tint", ["", "None", "dark", "faint.x", "light"])
+def test_a_tint_not_in_the_list_is_refused(client, tint):
+    reply = client.post("/look", data={"scheme": "E", "mode": "dark", "picture": "pines", "tint": tint,
+                                       "csrf_token": csrf(client)}, follow_redirects=False)  # fmt: skip
+    assert reply.status_code == 400 and "set-cookie" not in reply.headers
+
+
+def test_each_tint_has_its_rule_and_the_fallbacks_still_win():
+    css = (main.HERE / "static" / "app.css").read_text()
+    rules = dict(re.findall(r':root\[data-tint="(\w+)"\] \{ --glass: ([^;]+); \}', css))
+    assert rules == {"none": "transparent", "medium": "light-dark(transparent, rgb(0 0 0 / 18%))",
+                     "strong": "light-dark(transparent, rgb(0 0 0 / 28%))"}  # fmt: skip
+    assert set(rules) | {"faint"} == set(look.TINTS)  # faint is the stylesheet's own --glass
+    assert "--glass: light-dark(transparent, rgb(0 0 0 / 9%));" in css
+    first = css.index(':root[data-tint="none"]')  # before every fallback that turns the glass solid
+    assert first < css.index("--glass: #ffffff;") and first < css.index("--glass: var(--slab);")

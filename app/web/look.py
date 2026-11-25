@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException
 VIEWS = ("table", "cards")  # the job lists' two views; Cards until one is chosen
 VIEW_COOKIE = "auto_apply_view"  # named for this app, like the session cookie: cookies on 127.0.0.1 are shared
 LISTS = ("/", "/ready")  # the pages with the Table | Cards switch
-LOOK_COOKIE = "auto_apply_look"  # this browser's look, "<colours>.<mode>.<picture>", e.g. "E.dark.pines"
+LOOK_COOKIE = "auto_apply_look"  # this browser's look, "<colours>.<mode>.<picture>[.<tint>]", e.g. "E.dark.pines"
 SCHEMES = {  # the stylesheet's colour schemes (data-palette); "today" is the stylesheet's own and needs no
     # attribute; G is what a browser gets until it chooses (see `of`)
     "today": "Teal",
@@ -24,6 +24,12 @@ SCHEMES = {  # the stylesheet's colour schemes (data-palette); "today" is the st
     "G": "G · Forest and ochre (default)",
 }
 MODES = {"auto": "Auto (as this device)", "light": "Light", "dark": "Dark"}  # data-theme; the first is the default
+TINTS = {  # how dark the clear glass of the tiles and the cost bar is in dark mode (data-tint; light mode stays clear)
+    "none": "None: the picture as it is",
+    "faint": "Faint (default)",
+    "medium": "Medium",
+    "strong": "Strong",
+}
 
 
 class Picture(NamedTuple):
@@ -52,7 +58,7 @@ PICTURES = {
     "hillside": Picture("Pine hillside in mist", "dark"),
     "mist": Picture("Pines in grey mist", "dark"),
 }
-DEFAULT_LOOK = ("G", "auto", next(iter(PICTURES)))  # colours, mode and picture until a browser chooses
+DEFAULT_LOOK = ("G", "auto", next(iter(PICTURES)), "faint")  # colours, mode, picture and tint until a browser chooses
 
 
 def add_routes(app: FastAPI) -> None:
@@ -71,28 +77,33 @@ def add_routes(app: FastAPI) -> None:
 
     @app.post("/look")
     async def choose_look(request: Request) -> Response:
-        """Colours, mode and picture for every page, kept in this browser; back to the Look section on Settings."""
+        """Colours, mode, picture and tile tint for every page, kept in this browser; back to the Look section on
+        Settings. A form without the tint (from before it) keeps the default; the default adds nothing to the cookie."""
         scheme, mode, picture = (request.state.form.get(name) for name in ("scheme", "mode", "picture"))
-        if scheme not in SCHEMES or mode not in MODES or picture not in PICTURES:
-            raise HTTPException(400, "Choose colours, a mode and a picture from the lists.")
+        tint = request.state.form.get("tint", DEFAULT_LOOK[3])
+        if scheme not in SCHEMES or mode not in MODES or picture not in PICTURES or tint not in TINTS:
+            raise HTTPException(400, "Choose colours, a mode, a picture and a tile tint from the lists.")
+        value = f"{scheme}.{mode}.{picture}" + ("" if tint == DEFAULT_LOOK[3] else f".{tint}")
         response = RedirectResponse("/settings?look=changed#look", 303)
         response.set_cookie(
-            LOOK_COOKIE, f"{scheme}.{mode}.{picture}", max_age=365 * 24 * 60 * 60, path="/", samesite="lax",
-            httponly=True, secure=request.state.remote,
+            LOOK_COOKIE, value, max_age=365 * 24 * 60 * 60, path="/", samesite="lax", httponly=True,
+            secure=request.state.remote,
         )  # fmt: skip
         return response
 
 
-def of(request: Request) -> tuple[str, tuple[str, str, str]]:
-    """This browser's list view and look, as (view, (colours, mode, picture)); an unknown or damaged cookie gives
-    the defaults: Cards, and forest and ochre (G) as the device, on the pines."""
+def of(request: Request) -> tuple[str, tuple[str, str, str, str]]:
+    """This browser's list view and look, as (view, (colours, mode, picture, tint)); an unknown or damaged cookie
+    gives the defaults: Cards, and forest and ochre (G) as the device, on the pines, with the faint tint."""
     view = request.cookies.get(VIEW_COOKIE)
     parts = request.cookies.get(LOOK_COOKIE, "").split(".")
     if len(parts) == 2:  # a cookie from before the picture choice: the default picture
         parts.append(DEFAULT_LOOK[2])
-    scheme, mode, picture = parts if len(parts) == 3 else ("", "", "")
-    known = scheme in SCHEMES and mode in MODES and picture in PICTURES
-    look = (scheme, mode, picture) if known else DEFAULT_LOOK
+    if len(parts) == 3:  # the default tint, or a cookie from before the tint choice
+        parts.append(DEFAULT_LOOK[3])
+    scheme, mode, picture, tint = parts if len(parts) == 4 else ("", "", "", "")
+    known = scheme in SCHEMES and mode in MODES and picture in PICTURES and tint in TINTS
+    look = (scheme, mode, picture, tint) if known else DEFAULT_LOOK
     return view if view in VIEWS else "cards", look
 
 

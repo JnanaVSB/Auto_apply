@@ -135,6 +135,12 @@
   --lane-min: 11rem;     /* Tracker: lanes share the width down to this, then the board scrolls inside its box */
   color-scheme: light dark;
 }
+/* The tile tint chosen on Settings (data-tint on <html>; Faint, today's, needs none): how dark the clear glass of
+   the tiles, panes and cost bar is in dark mode. Light mode stays clear at every step. The fallbacks further down
+   (old browsers, reduce transparency, more contrast) outrank these and keep their solid panes. */
+:root[data-tint="none"] { --glass: transparent; }
+:root[data-tint="medium"] { --glass: light-dark(transparent, rgb(0 0 0 / 18%)); }
+:root[data-tint="strong"] { --glass: light-dark(transparent, rgb(0 0 0 / 28%)); }
 /* Firefox may not draw an SVG filter as a backdrop: it gets the same pieces without the bend. */
 @supports (-moz-appearance: none) {
   :root, :root[data-palette] { --lens: none; }
