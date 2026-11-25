@@ -133,3 +133,12 @@ def test_no_square_or_solid_pieces_and_both_stop_forms_share_their_layout():
     assert "display: flex" in rules[".run > form"][0] and "#score-progress > form" not in css  # Collect's Stop too
     assert "color: var(--ink-muted)" in rules[".run > form button:disabled"][0]  # "Stopping…" stays readable
     assert "box-shadow: inset" in rules[".run-bar"][0]  # the track's recess on the element: every engine
+
+
+def test_a_panes_body_is_clear_with_no_white_wash_inside():
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    edge = css[css.index("--pane-edge:") : css.index(";", css.index("--pane-edge:"))]
+    assert re.findall(r"inset ([^,]*?) light-dark", edge) == ["1px 1px 0", "-1px -1px 0"]  # two 1 px lines, no wash
+    glows = [int(size) for size in re.findall(r"inset 0 0 (\d+)px light-dark\(rgb\(255 255 255", css)]
+    assert glows and max(glows) <= 3  # the white glows at the rim stay within 3 px of the edge
+    assert "--glass: light-dark(transparent," in css  # light mode: no tint at all in a pane's body

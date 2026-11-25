@@ -60,8 +60,9 @@
 
   /* Clear glass: no fill, no tint and no blur anywhere in a pane's body, so the picture inside it is the picture
      beside it. The glass lives at the edge: a 2 px ring that catches the light at the top-left and bottom-right
-     corners (--rim, drawn once per pane in "Edge light" below), a soft glow just inside it (--rim-glow, --pane-edge),
-     a dark line just outside (--pane-outline), and a soft shadow outside so it floats. Nothing blurs: the pieces
+     corners (--rim, drawn once per pane in "Edge light" below), a 1 px bright and dark line and a 3 px glow just
+     inside it (--pane-edge, --rim-glow; nothing white reaches the body or the words), a dark line just outside
+     (--pane-outline), and a soft shadow outside so it floats. Nothing blurs: the pieces
      other words pass under carry the floor colour instead (--glass-over). Panes carry the frame's bright rim. */
   --glass: light-dark(transparent, rgb(0 0 0 / 9%));  /* dark: a faint tint, so words over bright mist stay readable */
   --scrim: light-dark(transparent, rgb(0 0 0 / 16%));   /* dark: the picture itself a little dimmer, for words on it */
@@ -84,26 +85,22 @@
   --rim: radial-gradient(220px 150px at 0 0, #ffffff, rgb(255 255 255 / 85%) 30%, rgb(255 255 255 / 0)),
     radial-gradient(200px 130px at 100% 100%, light-dark(#ffffff, rgb(255 255 255 / 90%)), rgb(255 255 255 / 0)),
     linear-gradient(light-dark(rgb(30 40 50 / 30%), rgb(255 255 255 / 22%)) 0 0);
-  --rim-glow: inset 0 0 5px light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 14%));  /* light bending at the edge */
+  --rim-glow: inset 0 0 3px light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 14%));  /* light bending at the edge */
   /* Shadows: a thin top highlight, the inner glow, a faint dark edge, a soft depth; deeper under the floating frame. */
   --glass-shadow: inset 0 1px 0 light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 26%)),
     inset 0 -1px 0 light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 30%)), var(--rim-glow),
     0 0 0 1px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 16%)), 0 1px 4px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 18%)),
     0 24px 56px -24px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 50%));
-  /* A pane's edge drawn as thick glass catching light at its corners, with no filter (a real bend on every tile
-     cost 60-80 % of the scrolling frames): a bright line along the top and left, a dark one along the bottom and
-     right, light gathered just inside the top-left edge and, fainter, inside the bottom-right, and a soft glow from
-     the top-left corner. Tiles and panes all wear it through --shadow and --shadow-raised; the outer dark line is
-     the ring's companion, so the white corners show on a pale picture too. */
+  /* A pane's edge: a bright 1 px line along the top and left and a dark one along the bottom and right, so the slab
+     has thickness. Nothing wider: a pane's body is clear, the picture itself, like Apple's clear glass (the owner);
+     the light is caught by the ring's corner arcs. Tiles and panes all wear it through --shadow and
+     --shadow-raised; the outer dark line is the ring's companion, so the white corners show on a pale picture too. */
   --pane-edge: inset 1px 1px 0 light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 60%)),
-    inset -1px -1px 0 light-dark(rgb(0 0 0 / 14%), rgb(0 0 0 / 40%)),
-    inset 12px 12px 22px -14px light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 45%)),
-    inset -12px -12px 22px -14px light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 22%)),
-    inset 70px 70px 90px -70px light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 20%));
+    inset -1px -1px 0 light-dark(rgb(0 0 0 / 14%), rgb(0 0 0 / 40%));
   --pane-outline: 0 0 0 1px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 30%));  /* the ring's dark companion line */
   --shadow: var(--pane-edge), var(--rim-glow), var(--pane-outline),
     0 14px 34px -20px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 60%));
-  --shadow-raised: var(--pane-edge), inset 0 0 6px light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 20%)),
+  --shadow-raised: var(--pane-edge), inset 0 0 3px light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 20%)),
     var(--pane-outline), 0 2px 6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 28%)),
     0 24px 56px -20px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 65%));
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);  /* every movement: quick start, soft landing */
