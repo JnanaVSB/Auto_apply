@@ -444,6 +444,11 @@ def create_app(
         request.app.state.collector.notice = request.app.state.collector.start("refresh")
         return RedirectResponse("/collect", 303)  # so reloading the page never starts another refresh
 
+    @app.post("/collect/stop")
+    async def stop_collecting(request: Request) -> Response:
+        request.app.state.collector.cancel()  # never waits: the run stops at its next request
+        return RedirectResponse("/collect", 303)
+
     @app.get("/collect/progress")
     async def collect_progress(request: Request) -> Response:
         collector = request.app.state.collector

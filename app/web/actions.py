@@ -399,8 +399,8 @@ def _roles(form: dict[str, str]) -> dict[str, list[str]]:
 
 def save_roles(form: dict[str, str]) -> str | None:
     """Only the roles, from the setup step's form: every other setting stays as written. Nothing is saved without at
-    least one keyword or category; returns the problem, or None. Starts nothing: the first collection waits for its
-    own check (Collector.first_due)."""
+    least one keyword or category; returns the problem, or None. Starts nothing: a collection starts only from
+    Collect now or its schedule."""
     roles = _roles(form)
     if not any(roles.values()):
         return NO_ROLES

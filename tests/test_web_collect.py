@@ -13,9 +13,9 @@ from helpers import ACME, ADDRESS, LIST, NO_HN_COMMENTS, FakeWeb, board_job, csr
 from test_web_welcome import DONE, store
 
 from app import collect, fetch, phonebook
-from app.config import ConfigError, RoleSettings, SourceSettings, load_config
+from app.config import ConfigError, RoleSettings
 from app.fetch import Fetcher
-from app.web import actions, collector, main, security
+from app.web import collector, main, security
 
 pytestmark = pytest.mark.usefixtures("no_waiting")  # downloads never really wait
 
@@ -261,16 +261,15 @@ def hold_refresh(client, web):
     return worker, go
 
 
-def test_roles_saved_during_a_refresh_start_the_first_collection_with_them(client, conn, web, data_dir, config,
-                                                                            monkeypatch):  # fmt: skip
+def test_collect_now_during_a_refresh_uses_the_roles_saved_meanwhile(client, conn, web, data_dir, config,
+                                                                     monkeypatch):  # fmt: skip
     monkeypatch.setattr(collect, "PAUSE_POLL_SECONDS", 0.01)
     store(data_dir, **DONE)
     ready = config["config"].model_copy(update={"collect_every_hours": 0})
     config["config"] = ready.model_copy(update={"roles": RoleSettings()})  # a fresh install: no roles yet
     worker, go = hold_refresh(client, web)
     config["config"] = ready  # the setup step saves roles while the refresh runs
-    worker.tick(conn)  # the dashboard's minute check
-    assert worker.first and worker.collection_wanted
+    assert worker.start() is None and worker.collection_wanted  # Collect now
     go.set()
     finish(client)
     assert (worker.task, worker.state) == ("refresh", "done")
@@ -286,8 +285,7 @@ def test_roles_gone_when_the_collection_would_run_inside_a_refresh(client, conn,
     ready = config["config"].model_copy(update={"collect_every_hours": 0})
     config["config"] = ready
     worker, go = hold_refresh(client, web)
-    worker.tick(conn)
-    assert worker.first and worker.collection_wanted
+    assert worker.start() is None and worker.collection_wanted  # Collect now
     config["config"] = ready.model_copy(update={"roles": RoleSettings()})  # roles removed by hand meanwhile
     go.set()
     started = time.monotonic()
@@ -296,7 +294,7 @@ def test_roles_gone_when_the_collection_would_run_inside_a_refresh(client, conn,
     line = "The collection did not run: No roles saved yet: set them in the setup step What jobs, or in Settings →"
     assert any(text.startswith(line) for text in worker.lines) and collector.RESUMED not in worker.lines
     assert one(conn, "SELECT count(*) FROM collect_runs") == (0,)
-    assert not worker.first and not (data_dir / collect.PAUSE_FILE).exists()  # it can still start later
+    assert not (data_dir / collect.PAUSE_FILE).exists()
 
 
 @pytest.mark.parametrize("broken", ["roles", "file"])
@@ -434,59 +432,115 @@ def test_reloading_after_collect_now_never_starts_another(client, conn):
     assert conn.execute("SELECT count(*) FROM collect_runs").fetchone()[0] == 1
 
 
-def test_the_first_collection_starts_by_itself_once_the_welcome_answers_are_saved(client, conn, config, data_dir):
+def test_nothing_collects_by_itself_after_setup(client, conn, config, data_dir):
     config["config"] = config["config"].model_copy(update={"collect_every_hours": 0})
+    store(data_dir, **DONE)  # the welcome answers, roles and sources all saved
     worker = client.app.state.collector
-    worker.tick(conn)  # the welcome answers are missing: nothing starts
-    assert worker._thread is None and not worker.first
-    store(data_dir, **DONE)
-    worker.tick(conn)
-    assert (finish(client).state, worker.task, worker.first) == ("done", "collect", True)
-    worker.tick(conn)  # collected once: never again by itself
-    assert not worker.running and one(conn, "SELECT count(*) FROM collect_runs") == (1,)
+    worker.tick(conn)  # the dashboard's minute check
+    assert worker._thread is None and one(conn, "SELECT count(*) FROM collect_runs") == (0,)
+    assert "Nothing collected yet: press Collect now" in client.get("/summary").text
 
 
-def test_the_first_collection_never_starts_by_itself_after_any_collection(client, conn, config, data_dir):
-    config["config"] = config["config"].model_copy(update={"collect_every_hours": 0})
-    store(data_dir, **DONE)
-    with conn:
-        conn.execute("INSERT INTO collect_runs (started_at) VALUES ('2026-10-21T08:30:00+00:00')")
+def until_stopped(conn, config, fetcher, out, progress):
+    """A collection that only ends when it is stopped, at one of its requests."""
+    while True:
+        fetcher.get_json(LIST)
+
+
+def stop(client):
+    return client.post("/collect/stop", data={"csrf_token": csrf(client)}, follow_redirects=False)
+
+
+def test_stop_ends_a_collection_at_its_next_request_and_keeps_what_finished(client, conn, web, config, data_dir):
+    config["config"] = settings(data_dir, ["lever:globex"])  # a board on another site
+    worker, reached, go = client.app.state.collector, threading.Event(), threading.Event()
+
+    def held_at_the_list(request):
+        if str(request.url) == LIST and not reached.is_set():  # the Simplify list, read before any board
+            reached.set()
+            go.wait(10)
+        return web(request)
+
+    worker.fetcher = Fetcher(httpx.MockTransport(held_at_the_list))
+    collect_now(client)
+    assert reached.wait(10)
+    progress, page = client.get("/collect/progress").text, client.get("/collect").text
+    assert 'action="/collect/stop"' in progress and "Stop collecting" in page
+    first, second = stop(client), stop(client)  # pressed twice, or in two tabs: still one stop
+    assert [(answer.status_code, answer.headers["location"]) for answer in (first, second)] == [(303, "/collect")] * 2
+    assert worker.stopping and "Stopping…" in client.get("/collect").text
+    assert collector.STOPPING in collect_now(client).text  # from another tab: it waits until the run has stopped
+    go.set()
+    finish(client)
+    assert (worker.state, worker.lines[-1]) == ("cancelled", collector.STOPPED)
+    assert conn.execute("SELECT outcome FROM collect_runs").fetchall() == [("cancelled",)]
+    assert conn.execute("SELECT count(*) FROM jobs").fetchone()[0] == 1  # from the Simplify list, finished first
+    page = client.get("/collect").text
+    assert "Collection stopped" in page and "Could not finish" not in page and 'action="/collect/stop"' not in page
+
+
+def test_after_stop_nothing_starts_by_itself_until_a_button_is_pressed(client, conn, config, monkeypatch):
+    config["config"] = config["config"].model_copy(update={"collect_every_hours": 1, "phonebook_every_days": 30})
+    monkeypatch.setattr(collector.collect, "collect", until_stopped)
     worker = client.app.state.collector
-    worker.tick(conn)
-    assert worker._thread is None and not worker.first
+    collect_now(client)
+    stop(client)
+    assert finish(client).state == "cancelled"
+    worker.tick(conn)  # both schedules are due (nothing stored), yet the Stop holds them
+    assert not worker.running and worker.held
+    monkeypatch.setattr(collector.collect, "collect", lambda *_: None)  # a quick collection
+    collect_now(client)  # works at once
+    assert (finish(client).state, worker.held, worker._stop.is_set()) == ("done", False, False)
 
 
-def test_the_first_collection_starts_once_per_dashboard_run(client, conn, config, data_dir, held, monkeypatch):
-    config["config"] = config["config"].model_copy(update={"collect_every_hours": 0})
-    store(data_dir, **DONE)
-    worker, started = client.app.state.collector, []
-    start = worker.start
-    monkeypatch.setattr(worker, "start", lambda task="collect": started.append(task) or start(task))
-    worker.tick(conn)
-    worker.tick(conn)  # still running: not again
-    assert started == ["collect"]
-    held.set()
-    assert finish(client).state == "done"
-    worker.tick(conn)  # the held run saved no row, yet it is not started again until Collect now is pressed
-    assert started == ["collect"] and one(conn, "SELECT count(*) FROM collect_runs") == (0,)
+def test_stop_with_nothing_running_does_nothing(client):
+    worker = client.app.state.collector
+    assert stop(client).status_code == 303
+    assert (worker.state, worker.held, worker._stop.is_set()) == ("idle", False, False)
 
 
-def test_the_first_collection_waits_for_roles_and_sources(data_dir, conn):
-    store(data_dir, **DONE)
-    worker, ready = collector.Collector(data_dir, Fetcher()), settings(data_dir)
-    assert worker.first_due(conn, ready) is True
-    empty = ready.model_copy(update={"roles": RoleSettings(), "sources": SourceSettings()})
-    assert worker.first_due(conn, empty) is False
-    worker.collection_wanted = True  # a collection already asked for, waiting for a refresh to pause
-    assert worker.first_due(conn, ready) is False
+def test_stop_needs_the_anti_forgery_token(client, monkeypatch):
+    monkeypatch.setattr(collector.collect, "collect", until_stopped)
+    worker = client.app.state.collector
+    collect_now(client)
+    assert client.post("/collect/stop", data={}).status_code == 403
+    assert worker.running and not worker.stopping
+    stop(client)
+    assert finish(client).state == "cancelled"
 
 
-def test_the_shipped_example_starts_no_first_collection_until_roles_are_saved(data_dir, conn, example):
-    store(data_dir, **DONE)
-    worker = collector.Collector(data_dir, Fetcher())
-    assert worker.first_due(conn, load_config()) is False  # the example ships no roles
-    assert actions.save_roles({"keywords": "accounting"}) is None
-    assert worker.first_due(conn, load_config()) is True
+def test_stop_during_a_collection_inside_a_refresh_stops_both(client, conn, web, monkeypatch):
+    monkeypatch.setattr(collect, "PAUSE_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(collector.collect, "collect", until_stopped)
+    worker, go = hold_refresh(client, web)
+    assert worker.start() is None  # Collect now during the refresh
+    go.set()
+    wait_for(lambda: worker.refresh_paused)
+    assert "the paused phone-book refresh stops too" in client.get("/collect/progress").text
+    stop(client)
+    finish(client)
+    assert (worker.task, worker.state, worker.lines[-1]) == ("collect", "cancelled", collector.STOPPED)
+    assert "Collection stopped" in client.get("/collect").text
+    assert one(conn, "SELECT outcome FROM phonebook_runs") == ("paused",)  # continued by a button or a restart
+
+
+def test_a_refresh_that_ends_before_it_pauses_leaves_no_pause_request_behind(client, web, data_dir):
+    worker, reached, go = client.app.state.collector, threading.Event(), threading.Event()
+
+    def breaks_after_collect_now(request):
+        if worker.task == "refresh" and str(request.url) == LIST:
+            reached.set()
+            go.wait(10)
+            raise RuntimeError("made up")  # the refresh ends with an error before its next request
+        return web(request)
+
+    worker.fetcher = Fetcher(httpx.MockTransport(breaks_after_collect_now))
+    client.post("/phonebook/refresh", data={"csrf_token": csrf(client)})
+    assert reached.wait(10)
+    assert worker.start() is None and collect.collection_waiting(data_dir)  # Collect now asks the refresh to pause
+    go.set()
+    assert (finish(client).task, worker.state) == ("refresh", "failed")
+    assert not (data_dir / collect.PAUSE_FILE).exists()  # so the next refresh does not pause at once
 
 
 def test_each_run_starts_with_fresh_counters_and_times(client, monkeypatch):

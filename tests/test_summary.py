@@ -2,6 +2,7 @@
 there after sign-in."""
 
 import re
+import threading
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -335,27 +336,20 @@ def test_the_page_wrapper_class_is_used_by_no_other_template():
     assert [name for name in others if used.search((folder / name).read_text("utf-8"))] == []
 
 
-@pytest.mark.parametrize(
-    ("state", "lines", "words"),
-    [
-        ("running", [], "Your first collection is running: jobs appear here as boards are read."),
-        ("done", ["Finished."],
-         "Your first collection is done. Scoring follows by itself while the dashboard is open."),
-        ("failed", ["Error: No internet connection."],
-         "Your first collection stopped: No internet connection. Press Collect now on the Collect page to try again."),
-    ],
-)  # fmt: skip
-def test_the_page_says_how_the_first_collection_goes(client, conn, state, lines, words):
+def test_the_page_says_to_press_collect_now_until_a_collection_has_started(client, conn):
     log_in(client)
-    worker = client.app.state.collector
-    worker.task, worker.state, worker.lines = "collect", state, lines
-    if state == "done":
-        with conn:
-            conn.execute(FINISHED)
-    assert "Your first collection" not in client.get("/summary").text  # not one the dashboard started by itself
-    worker.first = True
-    text = client.get("/summary").text
-    assert f'<p class="hint" role="status">{words} <a href="/collect">Open the Collect page</a></p>' in text
+    line = f'<p class="hint" role="status">{summary.UNCOLLECTED} <a href="/collect">Open the Collect page</a></p>'
+    assert line in client.get("/summary").text
+    worker, ends = client.app.state.collector, threading.Event()
+    worker.task, worker._thread = "collect", threading.Thread(target=ends.wait, args=(5,), daemon=True)
+    worker._thread.start()
+    assert summary.UNCOLLECTED not in client.get("/summary").text  # running: jobs come in as boards are read
+    worker.task = "refresh"
+    assert summary.UNCOLLECTED in client.get("/summary").text  # a phone-book refresh collects no jobs
+    ends.set()
+    with conn:
+        conn.execute(FINISHED)
+    assert summary.UNCOLLECTED not in client.get("/summary").text
 
 
 @pytest.fixture
@@ -397,33 +391,3 @@ def test_the_page_names_what_scoring_still_needs(client, data_dir, tmp_path, rea
     assert "Settings → Scoring model" in text
     (tmp_path / "cache" / "fake.bin").write_bytes(b"cut")  # a download cut short: the wrong size
     assert files_line in client.get("/summary").text
-
-
-def test_the_first_collection_line_names_the_right_way_to_score_and_ends_with_a_second_run(
-    client, conn, ready_to_score
-):
-    log_in(client)
-    worker = client.app.state.collector
-    worker.first, worker.task, worker.state = True, "collect", "done"
-    with conn:
-        conn.execute(FINISHED)
-    assert (
-        "Your first collection is done. Scoring follows by itself while the dashboard is open."
-        in client.get("/summary").text
-    )
-    off = ready_to_score["config"].scoring.model_copy(update={"automatic": False})
-    ready_to_score["config"] = ready_to_score["config"].model_copy(update={"scoring": off})
-    assert "Your first collection is done. Score it with Score now on the Collect page." in client.get("/summary").text
-    with conn:
-        conn.execute("INSERT INTO collect_runs (started_at) VALUES ('2026-11-16T10:00:00+00:00')")
-    assert "Your first collection" not in client.get("/summary").text  # a later Collect now is not the first
-
-
-def test_the_first_collection_is_done_also_when_it_ran_inside_a_phone_book_refresh(client, conn):
-    log_in(client)
-    worker = client.app.state.collector
-    worker.first, worker.task, worker.state = True, "refresh", "running"  # the refresh carries on after it
-    assert "Your first collection" not in client.get("/summary").text  # no stored run yet
-    with conn:
-        conn.execute(FINISHED)
-    assert "Your first collection is done." in client.get("/summary").text

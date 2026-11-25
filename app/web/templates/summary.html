@@ -20,7 +20,7 @@
   {% if setup %}<p class="hint">Your setup is not finished: <a href="{{ setup }}">continue</a></p>
   {% elif missing %}<p class="hint">Still missing from About you: {{ missing | join(", ") }}.
     <a href="/welcome">Open About you</a></p>{% endif %}
-  {% if first %}<p class="hint" role="status">{{ first }} <a href="/collect">Open the Collect page</a></p>{% endif %}
+  {% if uncollected %}<p class="hint" role="status">{{ uncollected }} <a href="/collect">Open the Collect page</a></p>{% endif %}
   {% for line in lacks %}<p class="hint">Scoring needs: {{ line }}
     {%- if "resume.tex" in line %} <a href="/setup/resume">Open the resume step</a>{% endif %}</p>{% endfor %}
 </div>

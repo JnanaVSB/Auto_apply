@@ -1,7 +1,7 @@
 # First setup, the first collection, and starting over
 
 This page covers the first time you use the app (most of it happens in your browser), what the app needs before it
-collects and scores jobs by itself, and how to start again from an empty database without losing anything.
+collects and scores jobs, and how to start again from an empty database without losing anything.
 
 ## 1. The first run
 1. Run `./setup.sh` in the project folder. It builds the app's environment and then asks, in the terminal, for your
@@ -35,16 +35,14 @@ collects and scores jobs by itself, and how to start again from an empty databas
    time.
 
 ## 2. The first collection, and what it needs
-The app starts your **first collection by itself, once**, while the dashboard is open, when all of these are true:
-- your full name, e-mail, phone, city, country and the work authorization and sponsorship answers are saved (the
-  Setup step About you asks for them);
-- at least one keyword or Simplify category of your own field is saved (the setup step **What jobs** asks for them;
-  the settings file made at setup has none, so nothing is collected before you choose), and Settings has at least one
-  job list or board to read (the settings file made at setup already has some);
-- no collection has run before.
+Nothing is collected until you press **Collect now** on the **Collect** page. It needs at least one keyword or
+Simplify category of your own field (the setup step **What jobs** asks for them; the settings file made at setup has
+none) and at least one job list or board in Settings (the settings file made at setup already has some). The Collect
+page says up front what is missing. Collecting is free: it reads public job lists.
 
-The Summary says whether it is running, done, or why it stopped. If it stopped, press **Collect now** on the
-**Collect** page to try again; the app does not retry by itself. Collecting is free: it reads public job lists.
+**Stop collecting** on the Collect page stops a collection at its next request; everything finished stays saved, and
+nothing starts again by itself until you press a button there or restart the dashboard. Collections run on their own
+only if you turn on **Automatic collection** in Settings (off at setup).
 
 After that, **scoring** runs by itself while the dashboard is open, if automatic scoring is on in Settings. Otherwise
 press **Score now** on the Collect page. Scoring needs three things, and the Summary names any that is missing:

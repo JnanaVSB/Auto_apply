@@ -178,7 +178,7 @@ def test_the_screens_link_where_each_thing_is_set(client, chosen, asked):
     assert 'href="/settings/scoring-model"' in pages["scoring"]
     assert "python -m app.score setup" not in pages["scoring"]  # the scoring files are there: nothing to do
     assert 'value="next" class="primary">Finish and go to the Summary</button>' in pages["done"]
-    assert "The first collection starts by itself" in pages["done"]
+    assert 'Nothing is collected until you press Collect now on the <a href="/collect">Collect</a>' in pages["done"]
 
 
 def test_the_checklist_with_nothing_set(client):
@@ -482,4 +482,4 @@ def test_saving_roles_starts_no_collection(client, example, monkeypatch):
     worker, started = client.app.state.collector, []
     monkeypatch.setattr(worker, "start", lambda *args, **kwargs: started.append(args) or "")
     assert post(client, "/setup/jobs", go="next", keywords="audit").status_code == 303
-    assert started == [] and not worker.first and not worker.running
+    assert started == [] and not worker.running

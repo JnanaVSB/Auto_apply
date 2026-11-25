@@ -59,8 +59,8 @@
   {% for item in steps[:-1] %}<li>{{ item.title }}: {{ state(item) }}
     {%- for line in item.lines %} <span class="hint">{{ line }}</span>{% endfor %}</li>{% endfor %}
 </ul>
-<p>The first collection starts by itself, while the dashboard is open, once your answers, roles and sources are
-  saved. The <a href="/setup">Setup checklist</a> under Settings keeps this list.</p>
+<p>Nothing is collected until you press Collect now on the <a href="/collect">Collect</a> page. The
+  <a href="/setup">Setup checklist</a> under Settings keeps this list.</p>
 {% endif %}
 {% if screen == "jobs" %}<script src="/static/unsaved.js" defer></script>{% endif %}
 <form method="post" action="/setup/{{ screen }}"{% if screen == "jobs" %} class="stacked" data-unsaved{% endif %}>

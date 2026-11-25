@@ -72,6 +72,7 @@ TICKS, BLOCKS = 50, 12  # the gauge's ticks along its half circle; the blocks in
 SERIES = ("collected", "sent")  # the chart's two lines
 PIPELINE = (("Collected", "collected"), ("Scored", "p_scored"), ("Written", "p_written"), ("Ready", "p_ready"),
             ("Applied", "p_applied"), ("Replied", "p_replied"), ("Rejected", "p_rejected"))  # fmt: skip
+UNCOLLECTED = "Nothing collected yet: press Collect now on the Collect page to read the job lists and boards."
 MOVED = f"""SELECT j.id, j.title, j.company, t.stage FROM tracker t JOIN jobs j ON j.id = t.job_id
     WHERE t.stage IN ({REPLIES}, 'rejected') AND t.changed_on >= ?
     ORDER BY t.changed_on DESC, t.job_id DESC LIMIT 5"""  # noqa: S608 (fixed text)
@@ -86,37 +87,19 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], scoring: Callabl
             config = load_config()
         except ConfigError:  # the Settings page says what is wrong
             config = None
-        automatic = config is None or config.scoring.automatic
-        first = _first_collection(request.app.state.collector, conn, automatic)
+        uncollected = _uncollected(request.app.state.collector, conn)
         lacks = setup_flow.scoring_lacks(config) if config else []
         return page(
             request, "summary.html", **found, missing=welcome.still_missing(conn), setup=setup_flow.continue_at(conn),
-            first=first, lacks=lacks,
+            uncollected=uncollected, lacks=lacks,
         )  # fmt: skip
 
 
-def _first_collection(collector: Collector, conn: sqlcipher3.Connection, automatic: bool) -> str:
-    """How the collection this dashboard started by itself goes; nothing once another collection was recorded after it
-    (a Collect now press is not the first). "Done" comes from its stored row, so it shows also when the collection
-    ran inside a paused phone-book refresh."""
-    if not collector.first:
+def _uncollected(collector: Collector, conn: sqlcipher3.Connection) -> str:
+    """Said until a collection has started: nothing is collected by itself, so the way to start one."""
+    if (collector.running and collector.task == "collect") or conn.execute("SELECT 1 FROM collect_runs").fetchone():
         return ""
-    runs = conn.execute("SELECT outcome FROM collect_runs").fetchall()
-    if len(runs) > 1:
-        return ""
-    if collector.task == "collect" and collector.state == "running":
-        return "Your first collection is running: jobs appear here as boards are read."
-    if collector.task == "collect" and collector.state == "failed":
-        reason = (collector.lines or [""])[-1].removeprefix("Error: ")
-        return f"Your first collection stopped: {reason} Press Collect now on the Collect page to try again."
-    if runs == [("done",)]:
-        scoring = (
-            "Scoring follows by itself while the dashboard is open."
-            if automatic
-            else "Score it with Score now on the Collect page."
-        )
-        return f"Your first collection is done. {scoring}"
-    return ""
+    return UNCOLLECTED
 
 
 def gather(conn: sqlcipher3.Connection, scoring: queries.Scoring, today: date) -> dict:

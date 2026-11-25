@@ -72,7 +72,8 @@ def test_done_above_total_is_clamped(client):
 def test_no_total_is_an_unfilled_moving_bar(client):
     set_run(client, "collector", "running", running=True, done=4)
     box = poll(client, "collector")
-    assert 'id="progress-sweep"' in box and "hx-preserve" in box and "value=" not in box
+    bar = box[box.index("<progress") : box.index("</progress>")]
+    assert 'id="progress-sweep"' in bar and "hx-preserve" in bar and "value=" not in bar
     assert "Starting…" in box and "NaN" not in box and "%" not in box
     assert "<strong>4</strong> so far" in box
     set_run(client, "scorer", "running", running=True, done=12345)

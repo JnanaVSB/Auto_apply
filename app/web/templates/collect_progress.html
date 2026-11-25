@@ -32,6 +32,11 @@
   {{ count(done, p.total, "" if refresh else " · {:,} new jobs · {:,} updated".format(p.new, p.updated)) }}
   {% if last %}<p class="run-latest">{{ last }}</p>{% endif %}
   <p class="run-note">You can leave this page; it keeps going.</p>
+  <form method="post" action="/collect/stop">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button type="submit"{% if collector.stopping %} disabled{% endif %}>{{ "Stopping…" if collector.stopping else "Stop refreshing" if refresh else "Stop collecting" }}</button>
+    <span class="muted">at its next request (usually seconds, up to a few minutes){% if collector.refresh_paused %}; the paused phone-book refresh stops too{% endif %}; everything finished stays saved</span>
+  </form>
   {% else %}
   {{ head("Could not finish" if state == "failed" else name ~ (" finished" if state == "done" else " stopped"), "" if state == "failed" else ("in " if state == "done" else "after ") ~ clock(p.seconds), state == "failed") }}
   {% if state == "failed" %}<p class="run-reason">{{ reason }}</p>
