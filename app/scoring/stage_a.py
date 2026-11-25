@@ -13,8 +13,8 @@ import sqlcipher3
 from rapidfuzz import fuzz
 
 from app import db
-from app.collect import Progress
 from app.config import ScoringSettings
+from app.progress import Progress
 from app.resume import CONTROL, Resume
 from app.scoring.files import FILES, SKILLS
 from app.scoring.meaning import Meaning

@@ -1,2 +1,0 @@
-{# How long a run has run, for the Collect page's two progress boxes: "45 s", "3 min 12 s", "1 h 4 min". #}
-{% macro clock(s) %}{% if s < 60 %}{{ s }} s{% elif s < 3600 %}{{ s // 60 }} min {{ s % 60 }} s{% else %}{{ s // 3600 }} h {{ s % 3600 // 60 }} min{% endif %}{% endmacro %}

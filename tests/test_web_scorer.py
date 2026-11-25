@@ -14,6 +14,7 @@ from test_web_scoring import CHOSEN, scored
 from app import collect, llm, score
 from app import config as settings_file
 from app.config import ScoringSettings
+from app.progress import Progress
 from app.resume import RESUME_FILE
 from app.scoring import queue
 from app.web import main, scorer
@@ -83,7 +84,7 @@ def test_only_one_scoring_run_at_a_time(client, run):
     run.release.clear()
     client.post("/score", data={"csrf_token": csrf(client)})
     assert score.BUSY in client.post("/score", data={"csrf_token": csrf(client)}).text  # shown once, after the redirect
-    assert 'hx-get="/score/progress"' in client.get("/collect").text  # the box refreshes while it runs
+    assert 'hx-get="/score/progress?seen=' in client.get("/collect").text  # the box refreshes while it runs
     run.release.set()
     wait_until_idle(app_scorer(client))
 
@@ -399,23 +400,29 @@ def test_stop_works_while_scoring_has_let_go_of_the_card(client, conn, run, read
     state.start()
     wait_for(lambda: state.holding)
     collection(conn)
-    wait_for(lambda: not state.holding)
+    wait_for(lambda: not state.holding and state.progress.paused)
     client.post("/score/stop", data={"csrf_token": csrf(client)})
     wait_until_idle(state)
+    assert not state.progress.paused
     assert state.state == "stopped" and not state.holding
 
 
 def test_each_scoring_run_starts_with_fresh_counters_and_times(client, run):
     state = app_scorer(client)
-    assert state.seconds is None and state.started is None
     state.start()
     wait_until_idle(state)
-    first, started = state.progress, state.started
+    first = state.progress
     first.done = 5
-    assert state.ended >= started and state.seconds >= 0
+    assert first.ended >= first.started and first.seconds >= 0
     state.start()
     wait_until_idle(state)
-    assert state.progress is not first and state.progress.done == 0 and state.started >= started
+    assert state.progress is not first and state.progress.done == 0 and state.progress.started >= first.started
+
+
+def test_the_seconds_of_a_run_never_go_below_zero():
+    progress = Progress()
+    progress.ended = progress.started - timedelta(seconds=5)
+    assert progress.seconds == 0
 
 
 def test_scoring_shows_paused_while_it_has_let_go_of_the_card(client, conn, run, ready, monkeypatch):

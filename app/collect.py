@@ -21,6 +21,7 @@ from app import db, jobs
 from app.config import Config, ConfigError, RoleSettings, SimplifyList, load_config
 from app.fetch import BLOCKED_HINT, COLLECT_HOSTS, Fetcher, FetchError, NotFound, Unreachable
 from app.keychain import KeychainError
+from app.progress import Progress
 from app.sources import (
     Job,
     Skipped,
@@ -50,19 +51,6 @@ STOPPED_HIRING_AFTER = 3  # runs in a row a board that listed jobs sends none be
 SKIP_SITE_AFTER = 5  # boards in a row with no answer at all before the rest of that site is skipped this run
 IN_FLIGHT = 3  # downloads open at once per site for each request per second allowed, as replies often take 2-3 s
 Output = Callable[[str], None]
-
-
-@dataclass
-class Progress:
-    """What a running collection, phone-book refresh or scoring has done so far, for the dashboard's progress view.
-    Fixed wording from the code only; the command line passes none and prints exactly as before."""
-
-    step: str = ""  # plain words, e.g. "Reading company boards"
-    done: int = 0
-    total: int = 0  # 0: no total known
-    new: int = 0  # a collection's new and updated jobs so far
-    updated: int = 0
-    paused: bool = False  # scoring waits for a collection
 
 
 Download = tuple[list[Job], int] | BaseException  # a board's jobs and skipped entries, or why it failed
@@ -234,7 +222,7 @@ class _Run:
     fetcher: Fetcher
     roles: jobs.Roles
     out: Output
-    progress: Progress = field(default_factory=Progress)
+    progress: Progress
     total: jobs.Counts = field(default_factory=jobs.Counts)
     failed: list[str] = field(default_factory=list)  # could not be downloaded
     investigate: list[str] = field(default_factory=list)  # downloaded, but the data looks wrong; nothing changed

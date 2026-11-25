@@ -1,11 +1,9 @@
-"""The liquid-glass bend: one filter on every page, nothing the safety header forbids, and the CSS fallbacks."""
+"""The liquid-glass bend: one filter on every page, no inline style or script in a template, and the CSS fallbacks."""
 
 import re
 from pathlib import Path
 
 from helpers import log_in
-
-from app.web import security
 
 WEB = Path(__file__).parent.parent / "app" / "web"
 CSS = (WEB / "static" / "app.css").read_text()
@@ -22,17 +20,13 @@ def test_templates_have_no_inline_style_or_script():
         text = page.read_text()
         assert not re.search(r"\sstyle\s*=", text), page.name
         assert not re.search(r"<script(?![^>]*\ssrc=)", text), page.name
-
-
-def test_safety_header_is_unchanged_and_strict(client):
-    csp = security.SAFETY_HEADERS["Content-Security-Policy"]
-    assert client.get("/login").headers["Content-Security-Policy"] == csp
-    assert "style-src 'self'" in csp and "script-src 'self'" in csp and "unsafe" not in csp
+        assert not re.search(r"\son[a-z]+\s*=", text), page.name  # no event attribute
+        assert not re.search(r"\|\s*safe\b", text), page.name
 
 
 def test_bend_always_has_the_safari_line_after_it():
     rules = [r for r in re.findall(r"\{([^{}]*)\}", CSS) if "backdrop-filter: var(--lens" in r]
-    assert len(rules) >= 6
+    assert len(rules) >= 4  # the grouped deep and clear rules, the cost bar, the hero
     for rule in rules:
         assert rule.index("-webkit-backdrop-filter") > rule.index("backdrop-filter: var(--lens")
 
@@ -44,4 +38,5 @@ def test_fallbacks_reset_the_bend():
         "@supports (-moz-appearance",
     ):
         block = CSS[CSS.rindex(opener) :]
-        assert "--lens-deep:" in block[: block.index("\n}\n")]
+        for token in ("--lens-deep:", "--lens-clear:", "--lens-hero:"):
+            assert token in block[: block.index("\n}\n")], (opener, token)

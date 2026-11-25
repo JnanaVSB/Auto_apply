@@ -1,26 +1,24 @@
 {# The scoring box; while scoring runs, HTMX reloads just this box every 2 seconds. See collect_progress.html for the
    parts that sit beside it. #}
-{% from "run_clock.html" import clock %}
+{% from "run_parts.html" import clock, head, bar, count, tail %}
 {% set p = scorer.progress %}
 {% set state = scorer.state %}
+{% set all = lines if lines is defined else scorer.lines | list %}
+{% set skip = seen if seen is defined else 0 %}
 {% set done = ([p.done, p.total] | min) if p.total else p.done %}
-{% set last = scorer.lines[-1] if scorer.lines else "" %}
+{% set last = all[-1] if all else "" %}
 {% set reason = last[7:] if last.startswith("Error: ") else last %}
-{% set tally = ("{}: {:,} of {:,}".format(p.step, done, p.total) if p.total else "{}: {:,}".format(p.step, done)) if p.step and state in ("done", "stopped") else "" %}
-{% set said = {"done": "Scoring finished" ~ (": " ~ tally if tally else "") ~ ".", "stopped": "Scoring stopped" ~ (": " ~ tally if tally else "") ~ ".", "failed": "Could not finish: " ~ reason}[state] if state in ("done", "stopped", "failed") else "" %}
-<div id="score-progress" class="run"{% if scorer.running %} hx-get="/score/progress" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+{% set tally = "{}: {:,} of {:,}".format(p.step, done, p.total) if p.step and p.total and state in ("done", "stopped") else "" %}
+{% set said = {"done": "Scoring finished." ~ (" " ~ tally ~ "." if tally else ""), "stopped": "Scoring stopped." ~ (" " ~ tally ~ "." if tally else ""), "failed": "Could not finish: " ~ reason}[state] if state in ("done", "stopped", "failed") else "" %}
+<div id="score-progress" class="run"{% if scorer.running %} hx-get="/score/progress?seen={{ all | length }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if state == "idle" %}
   <p class="state">No scoring has run since the dashboard opened.</p>
   {% elif state == "running" %}
-  <div class="run-head">
-    <span>Scoring jobs</span>
-    {% if scorer.seconds is not none %}<span class="run-time">{{ clock(scorer.seconds) }}</span>{% endif %}
-  </div>
-  {% if p.paused %}<p class="run-note">Paused while a collection runs; continues afterwards.</p>{% endif %}
+  {{ head("Scoring jobs", clock(p.seconds)) }}
+  {% if p.paused %}<p class="run-note">Paused while a collection or the Writer runs; continues afterwards.</p>{% endif %}
   <p class="run-step">{{ p.step or "Starting…" }}</p>
-  {% if p.total %}<progress class="run-bar" aria-label="Progress" value="{{ done }}" max="{{ p.total }}"></progress>
-  {% else %}<progress class="run-bar" id="score-sweep" aria-label="Progress" hx-preserve></progress>{% endif %}
-  {% if p.total %}<p class="run-count"><strong>{{ "{:,}".format(done) }}</strong> of {{ "{:,}".format(p.total) }}</p>{% endif %}
+  {{ bar(p, done, "score-sweep") }}
+  {{ count(done, p.total) }}
   {% if last %}<p class="run-latest">{{ last }}</p>{% endif %}
   <p class="run-note">You can leave this page; it keeps going.</p>
   <form method="post" action="/score/stop">
@@ -29,24 +27,12 @@
     <span class="muted">after the current job (up to a few minutes); everything finished stays saved</span>
   </form>
   {% else %}
-  <div class="run-head">
-    <span{% if state == "failed" %} class="error"{% endif %}>{{ "Could not finish" if state == "failed" else "Scoring finished" if state == "done" else "Scoring stopped" }}</span>
-    {% if state != "failed" and scorer.seconds is not none %}<span class="run-time">{{ "in" if state == "done" else "after" }} {{ clock(scorer.seconds) }}</span>{% endif %}
-  </div>
+  {{ head("Could not finish" if state == "failed" else "Scoring finished" if state == "done" else "Scoring stopped", "" if state == "failed" else ("in " if state == "done" else "after ") ~ clock(p.seconds), state == "failed") }}
   {% if state == "failed" %}<p class="run-reason">{{ reason }}</p>
   {% else %}
-  {% if state == "stopped" %}<p class="run-note">Everything finished before it stopped is saved.</p>{% endif %}
-  {% if p.step %}<p class="run-count">{{ p.step }}: <strong>{{ "{:,}".format(done) }}</strong>{% if p.total %} of {{ "{:,}".format(p.total) }}{% endif %}</p>{% endif %}
+  {% if p.step and p.total %}<p class="run-count">{{ p.step }}: <strong>{{ "{:,}".format(done) }}</strong> of {{ "{:,}".format(p.total) }}</p>{% endif %}
   {% if last %}<p class="run-latest">{{ last }}</p>{% endif %}
   {% endif %}
   {% endif %}
 </div>
-{% if oob %}
-{% if scorer.lines %}<pre id="score-lines" class="lines" hx-swap-oob="true">{{ scorer.lines | join("\n") }}</pre>{% endif %}
-{% if not scorer.running %}<p id="score-said" hx-swap-oob="innerHTML">{{ said }}</p>{% endif %}
-{% else %}
-{% if scorer.lines or scorer.running %}
-<details class="run-details" id="score-details"><summary>Details</summary><pre id="score-lines" class="lines">{{ scorer.lines | join("\n") }}</pre></details>
-{% endif %}
-<p id="score-said" class="sr-only" role="status">{{ said }}</p>
-{% endif %}
+{{ tail("score", all, skip, scorer.running, said, oob) }}

@@ -12,12 +12,12 @@ from test_stage_a import RESUME, FakeMeaning
 from test_tiles import RESUME_CLS
 
 from app import db, llm, questionnaire
-from app.collect import Progress
 from app.config import AIRole, AISettings, Config, ScoringSettings, SpendingSettings
 from app.council import spending
 from app.documents import privacy, tile_sets
 from app.documents.tiles import Tile
 from app.keychain import KeychainError
+from app.progress import Progress
 from app.resume import Resume
 from app.scoring import queue, stage_a, stage_b
 
@@ -303,6 +303,13 @@ def test_failures_are_saved_once_the_next_job_goes_differently(conn):
     assert saved == (2, 1)
 
 
+def test_a_run_with_nothing_for_the_ai_ends_on_the_quick_checks_true_count(conn):
+    add_job(conn, "Barista", description="Coffee.", date_posted=posted(1))
+    progress = Progress()
+    run(conn, FakeAI(), progress=progress)
+    assert progress.step == "Quick check" and progress.done == progress.total > 0
+
+
 def test_scoring_chosen_jobs_quick_checks_only_those(conn):
     chosen = add_job(conn, "RL Intern", description="Taxes.", date_posted=posted(1))
     for number in range(3):
@@ -509,19 +516,17 @@ def test_scoring_on_this_computer_counts_no_money(conn):
     assert tally.scored == 1 and one(conn, MONEY) == (0, 0, 0, 0, 0, 0, 0) and spending.history(conn, "day") == []
 
 
-def test_progress_counts_the_scored_jobs_and_shows_the_pause_for_a_collection(conn, monkeypatch):
+def test_progress_counts_the_scored_jobs_through_a_pause_for_a_collection(conn, monkeypatch):
     add_job(conn, "RL Intern", description="Taxes.", date_posted=posted(1))
     add_job(conn, "RL Lead", description="Taxes.", date_posted=posted(2))
     with conn:
         conn.execute("INSERT INTO collect_runs (started_at) VALUES (?)", (datetime.now(UTC).isoformat(),))
-    progress, paused = Progress(), []
+    progress = Progress()
 
     def finish_collection(seconds):
-        paused.append(progress.paused)
         with conn:
             conn.execute("UPDATE collect_runs SET finished_at = 'now'")
 
     monkeypatch.setattr(queue.time, "sleep", finish_collection)
     run(conn, FakeAI(), progress=progress)
-    assert paused == [True] and progress.paused is False  # waiting, then not
     assert (progress.step, progress.done, progress.total) == ("AI scoring", 2, 2)

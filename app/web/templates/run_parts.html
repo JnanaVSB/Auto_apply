@@ -1,0 +1,27 @@
+{# The parts the Collect page's two progress boxes share. #}
+{# How long a run has run: "45 s", "3 min 12 s", "1 h 4 min". #}
+{% macro clock(s) %}{% if s < 60 %}{{ s }} s{% elif s < 3600 %}{{ s // 60 }} min {{ s % 60 }} s{% else %}{{ s // 3600 }} h {{ s % 3600 // 60 }} min{% endif %}{% endmacro %}
+{% macro head(title, when="", error=False) %}
+  <div class="run-head">
+    <span{% if error %} class="error"{% endif %}>{{ title }}</span>
+    {% if when %}<span class="run-time">{{ when }}</span>{% endif %}
+  </div>
+{% endmacro %}
+{# A bar that fills; with no total, the moving bar, which hx-preserve keeps from restarting at every reload. #}
+{% macro bar(p, done, sweep_id) %}{% if p.total %}<progress class="run-bar" aria-label="Progress" value="{{ done }}" max="{{ p.total }}"></progress>
+  {% else %}<progress class="run-bar" id="{{ sweep_id }}" aria-label="Progress" hx-preserve></progress>{% endif %}{% endmacro %}
+{% macro count(done, total, more="") %}{% if total or done %}<p class="run-count"><strong>{{ "{:,}".format(done) }}</strong>{% if total %} of {{ "{:,}".format(total) }}{% else %} so far{% endif %}{{ more }}</p>{% endif %}{% endmacro %}
+{# What sits beside a box. The full page has every line in the Details fold and the screen-reader sentence; a poll
+   answer appends only the lines after the first `seen` (a leading blank line, since a pre drops its first newline)
+   and, once the run has ended, sets the sentence. #}
+{% macro tail(id, lines, seen, running, said, oob) %}
+{% if oob %}
+{% if lines[seen:] %}<pre id="{{ id }}-lines" class="lines" hx-swap-oob="beforeend">{{ "\n\n" if seen }}{{ lines[seen:] | join("\n") }}</pre>{% endif %}
+{% if not running %}<p id="{{ id }}-said" hx-swap-oob="innerHTML">{{ said }}</p>{% endif %}
+{% else %}
+{% if lines or running %}
+<details class="run-details" id="{{ id }}-details"><summary>Details</summary><pre id="{{ id }}-lines" class="lines">{{ lines | join("\n") }}</pre></details>
+{% endif %}
+<p id="{{ id }}-said" class="sr-only" role="status">{{ said }}</p>
+{% endif %}
+{% endmacro %}

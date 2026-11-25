@@ -294,7 +294,8 @@ def create_app(
 
     @app.get("/score/progress")
     async def score_progress(request: Request) -> Response:
-        return _page(request, "score_progress.html", scorer=request.app.state.scorer, oob=True)
+        scorer = request.app.state.scorer
+        return _page(request, "score_progress.html", scorer=scorer, oob=True, **_seen(request, scorer.lines))
 
     @app.get("/answer-key")
     async def answer_key_page(request: Request) -> Response:
@@ -445,7 +446,8 @@ def create_app(
 
     @app.get("/collect/progress")
     async def collect_progress(request: Request) -> Response:
-        return _page(request, "collect_progress.html", collector=request.app.state.collector, oob=True)
+        collector = request.app.state.collector
+        return _page(request, "collect_progress.html", collector=collector, oob=True, **_seen(request, collector.lines))
 
     @app.get("/settings")
     async def settings_page(request: Request) -> Response:
@@ -710,6 +712,13 @@ def _shared_link(request: Request) -> str:
     params = request.query_params
     found = SHARED_LINK.search(f"{params.get('link', '')} {params.get('text', '')}")
     return found[0][:MAX_SHARED_LINK] if found else ""
+
+
+def _seen(request: Request, run_lines: list[str]) -> dict:
+    """One snapshot of a run's lines and how many of them the polling box already shows (?seen=; anything but a
+    whole number counts as none, a number too big as all)."""
+    lines, seen = list(run_lines), request.query_params.get("seen", "")
+    return {"lines": lines, "seen": min(int(seen[:9]), len(lines)) if seen.isascii() and seen.isdigit() else 0}
 
 
 def _page(request: Request, name: str, status: int = 200, **values) -> HTMLResponse:

@@ -22,9 +22,10 @@ from urllib.parse import urlsplit
 import sqlcipher3
 
 from app import collect, db, jobs
-from app.collect import CollectError, Download, Output, Progress, now
+from app.collect import CollectError, Download, Output, now
 from app.config import Config, load_config
 from app.fetch import COLLECT_HOSTS, COMMON_CRAWL, Fetcher, FetchError, Guarded, NotFound, Unreachable
+from app.progress import Progress
 from app.sources import BOARD_HOSTS, SourceError, board_of, hn, simplify, untagged_json
 from app.sources.boards import BOARDS, reported_company
 
@@ -142,7 +143,7 @@ def _names(text: str) -> tuple[set[str], int, int]:
 
 
 def read_common_crawl(
-    conn: sqlcipher3.Connection, fetcher: Fetcher, out: Output, progress: Progress | None = None
+    conn: sqlcipher3.Connection, fetcher: Fetcher, out: Output, progress: Progress
 ) -> tuple[int, int, int]:
     """Take board names from the newest crawls' index, one page at a time, each page saved as it is read.
 
@@ -150,7 +151,6 @@ def read_common_crawl(
     in a row, or when the index stops answering, the rest waits for the next refresh (each failure already took
     minutes of retries). Returns new names, damaged index lines, and how many parts failed.
     """
-    progress = progress or Progress()
     new = damaged = failed = in_a_row = 0
     for crawl in _newest_crawls(untagged_json(fetcher, CRAWLS)):
         for host in BOARD_HOSTS:
@@ -191,10 +191,10 @@ def _read_part(
         raise SourceError("its page count looks different from usual")
     new = damaged = 0
     out(f"Common Crawl {crawl}, {host}: {count:,} index page{'' if count == 1 else 's'} to read")
-    progress.step, progress.total = "Reading Common Crawl", count
+    progress.step, progress.done, progress.total = "Reading Common Crawl", 0, count
     for page in range(count):
-        progress.done = page + 1
         if _done(conn, f"{part}:{page}"):
+            progress.done = page + 1
             continue
         if page and page % PAGES_NOTE_EVERY == 0:
             out(f"  page {page + 1:,} of {count:,}")
@@ -209,11 +209,12 @@ def _read_part(
             new += _add_names(conn, names, "commoncrawl")
             conn.execute(DONE, (f"{part}:{page}", now()))
         damaged += bad
+        progress.done = page + 1
     return new, damaged
 
 
 def read_lists(
-    conn: sqlcipher3.Connection, fetcher: Fetcher, config: Config, out: Output, progress: Progress | None = None
+    conn: sqlcipher3.Connection, fetcher: Fetcher, config: Config, out: Output, progress: Progress
 ) -> list[str]:
     """Take board names from every job-board link in Simplify's lists and in your phone-book lists.
 
@@ -221,7 +222,6 @@ def read_lists(
     """
     lists = [(listing.url, "simplify") for listing in config.sources.simplify_lists]
     lists += [(url, "list:" + "/".join(urlsplit(url).path.split("/")[1:3])) for url in config.sources.phonebook_lists]
-    progress = progress or Progress()
     progress.step, progress.done, progress.total = "Reading job lists", 0, len(lists)
     failed = []
     for number, (url, found_by) in enumerate(lists, 1):  # found_by names the list, e.g. list:vanshb03/New-Grad-2027
@@ -255,7 +255,7 @@ def _hiring_threads(fetcher: Fetcher | Guarded) -> list[dict]:
 
 
 def read_hn(
-    conn: sqlcipher3.Connection, fetcher: Fetcher | Guarded, out: Output, progress: Progress | None = None
+    conn: sqlcipher3.Connection, fetcher: Fetcher | Guarded, out: Output, progress: Progress
 ) -> tuple[int, int, int]:
     """Take board names from the top-level comments not read yet, each comment saved as it is read.
 
@@ -263,7 +263,6 @@ def read_hn(
     that looks changed is asked again next time, and said once the others are saved. Returns the comments read, how
     many linked a board, and the new names.
     """
-    progress = progress or Progress()
     progress.step, progress.done, progress.total = "Reading Hacker News", 0, 0
     read = linked = new = changed = 0
     for thread in _hiring_threads(fetcher):
@@ -353,13 +352,12 @@ def _check(
 
 
 def check_names(
-    conn: sqlcipher3.Connection, fetcher: Fetcher, roles: jobs.Roles, out: Output, progress: Progress | None = None
+    conn: sqlcipher3.Connection, fetcher: Fetcher, roles: jobs.Roles, out: Output, progress: Progress
 ) -> Counter:
     """Ask each site's API about every name not checked yet, all sites at the same time.
 
     Then once more for the names the cross-check added meanwhile; a name is asked at most once per refresh.
     """
-    progress = progress or Progress()
     results, titles, asked = Counter(), {}, set()  # titles: each board's job titles, for the cross-check
     round_start = _round(conn)[0]
     for _ in range(2):

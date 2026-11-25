@@ -89,7 +89,11 @@ def test_only_one_collection_at_a_time_and_the_box_refreshes_while_it_runs(clien
     assert collect_now(client).status_code == 200
     wait_for(lambda: client.app.state.collector.lines)
     progress = client.get("/collect/progress").text
-    assert 'hx-get="/collect/progress" hx-trigger="every 2s"' in progress and "Reading 672 company boards" in progress
+    assert (
+        'hx-get="/collect/progress?seen=' in progress
+        and 'hx-trigger="every 2s"' in progress
+        and "Reading 672 company boards" in progress
+    )
     assert collect.BUSY in collect_now(client).text
     assert "disabled" in client.get("/collect").text
     held.set()
@@ -403,18 +407,17 @@ def test_the_first_collection_waits_for_roles_and_sources(data_dir, conn):
 
 def test_each_run_starts_with_fresh_counters_and_times(client, monkeypatch):
     worker = client.app.state.collector
-    assert worker.seconds is None and worker.started is None
 
     def counting(conn, config, fetcher, out, progress):
         progress.step, progress.done, progress.total = "Reading company boards", 3, 4
-        assert progress is worker.progress
 
     monkeypatch.setattr(collector.collect, "collect", counting)
     collect_now(client)
     finish(client)
-    first, started = worker.progress, worker.started
-    assert (first.done, first.total) == (3, 4) and worker.ended >= started and worker.seconds >= 0
+    first = worker.progress
+    assert worker.state == "done" and (first.done, first.total) == (3, 4)
+    assert first.ended >= first.started and first.seconds >= 0
     monkeypatch.setattr(collector.collect, "collect", lambda conn, config, fetcher, out, progress: None)
     collect_now(client)
     finish(client)
-    assert worker.progress is not first and worker.progress.done == 0 and worker.started >= started
+    assert worker.progress is not first and worker.progress.done == 0 and worker.progress.started >= first.started

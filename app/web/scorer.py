@@ -14,10 +14,10 @@ from pathlib import Path
 import sqlcipher3
 
 from app import collect, db, score
-from app.collect import Progress
 from app.config import Config, ConfigError, load_config
 from app.council import runner
 from app.fetch import Fetcher
+from app.progress import Progress
 from app.resume import ResumeError, read_resume
 from app.scoring import queue, stage_a
 
@@ -39,8 +39,6 @@ class Scorer:
     failed_at: datetime | None = None  # when the last run failed: automatic scoring waits RETRY_AFTER
     notice: str | None = None  # why the last request did not start; shown once on the Collect page
     progress: Progress = field(default_factory=Progress)
-    started: datetime | None = None
-    ended: datetime | None = None
     automatic: bool = False  # the current or last run was started by automatic scoring
     holding: bool = False  # this run holds the graphics card's turn (not while it lets go during a collection)
     _held: sqlite3.Connection | None = None
@@ -56,13 +54,6 @@ class Scorer:
     def stopping(self) -> bool:
         return self.running and self._stop.is_set()
 
-    @property
-    def seconds(self) -> int | None:
-        """Whole seconds the run took, or has taken so far; None before any run."""
-        if self.started is None:
-            return None
-        return int(((self.ended or datetime.now(UTC)) - self.started).total_seconds())
-
     def start(self, job_ids: list[int] | None = None, model: str | None = None, automatic: bool = False) -> str | None:
         """Score the waiting jobs, or just `job_ids` (with `model` instead of the chosen one, to compare models);
         returns why it could not start, or None."""
@@ -71,7 +62,7 @@ class Scorer:
                 return score.BUSY
             self._stop.clear()  # a Stop pressed for an earlier run does not stop this one
             self.lines, self.state, self.automatic = [], "running", automatic
-            self.progress, self.started, self.ended = Progress(), datetime.now(UTC), None
+            self.progress = Progress()
             self._thread = threading.Thread(target=self._run, args=(job_ids, model), daemon=True)
             self._thread.start()
         return None
@@ -105,7 +96,7 @@ class Scorer:
             log.error("Unexpected error in scoring: %s", type(error).__name__)
             self._failed(f"Error: something went wrong ({type(error).__name__}). The terminal command shows more.")
         finally:
-            self.ended = datetime.now(UTC)
+            self.progress.ended = datetime.now(UTC)
 
     def _failed(self, line: str) -> None:
         self.lines.append(line)
@@ -119,6 +110,7 @@ class Scorer:
                 self.lines.append(GAVE_WAY)
                 self._stop.set()
             if self._stop.is_set():
+                self.progress.paused = False  # a stopped run is not "paused"
                 raise KeyboardInterrupt  # what Ctrl+C does to the command: what is finished stays saved
             collecting = queue.collection_running(conn)
             if self.holding and not collecting:

@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 from helpers import add_job
 
-from app.collect import Progress
 from app.config import ScoringSettings
+from app.progress import Progress
 from app.resume import Resume
 from app.scoring import stage_a
 from app.scoring.files import SKILLS

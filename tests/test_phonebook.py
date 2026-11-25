@@ -10,9 +10,9 @@ import pytest
 from helpers import ACME_JOB, LIST, FakeWeb, add_job, ashby_job, board_job, entry, one, settings
 
 from app import collect, db, fetch, phonebook
-from app.collect import Progress
 from app.config import SimplifyList, SourceSettings
-from app.sources import BOARD_HOSTS
+from app.progress import Progress
+from app.sources import BOARD_HOSTS, hn
 
 pytestmark = pytest.mark.usefixtures("no_waiting")  # downloads never really wait
 
@@ -437,7 +437,7 @@ def test_progress_follows_the_index_pages_and_the_names_checked(conn, data_dir):
     pages |= {INDEX.format(host) + f"&page={page}": index_page() for page in range(1, 12)}
     seen, progress = watched(conn, data_dir, pages)
     page_line = next(row for row in seen if row[0] == "  page 11 of 12")
-    assert page_line[1:4] == ("Reading Common Crawl", 11, 12)
+    assert page_line[1:4] == ("Reading Common Crawl", 10, 12)  # pages 1 to 10 are read
     assert progress.step == "Checking names" and progress.done == progress.total > 0
 
 
@@ -448,7 +448,19 @@ def test_progress_follows_the_lists(conn, data_dir):
         ("Reading job lists", 0, 2),
         ("Reading job lists", 1, 2),
     ]  # said, then counted
-    assert progress.paused is False and progress.new == progress.updated == 0  # a collection's numbers only
+
+
+def test_the_hacker_news_step_counts_the_comments_read(conn):
+    pages = {
+        hn.POSTS: {"submitted": [1]},
+        hn.item(1): {"id": 1, "type": "story", "title": "Ask HN: Who is hiring? (November 2026)", "kids": [2, 3]},
+        hn.item(2): {"id": 2, "type": "comment", "text": "Acme is hiring."},
+        hn.item(3): {"id": 3, "type": "comment", "text": "Globex is hiring."},
+    }
+    progress = Progress()
+    with closing(fetch.Fetcher(httpx.MockTransport(FakeWeb(pages)))) as fetcher:
+        read, _, _ = phonebook.read_hn(conn, fetcher, lambda line: None, progress)
+    assert read == 2 and (progress.step, progress.done, progress.total) == ("Reading Hacker News", read, 0)
 
 
 def test_the_printed_lines_are_the_same_without_a_progress(conn, data_dir, tmp_path):

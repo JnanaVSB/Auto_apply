@@ -15,10 +15,10 @@ from pathlib import Path
 import sqlcipher3
 
 from app import collect, db, phonebook
-from app.collect import Progress
 from app.config import Config, ConfigError, load_config
 from app.fetch import Fetcher, Guarded
 from app.keychain import KeychainError
+from app.progress import Progress
 from app.web import welcome
 
 STOP_WAIT_SECONDS = 5  # how long closing the dashboard waits for a collection to stop at its next request
@@ -42,8 +42,6 @@ class Collector:
     refresh_paused: bool = False  # a collection runs inside a paused refresh
     notice: str | None = None  # why the last "Collect now" did not start; shown once on the Collect page
     progress: Progress = field(default_factory=Progress)
-    started: datetime | None = None
-    ended: datetime | None = None
     first: bool = False  # this dashboard started the first collection by itself; the Summary shows how it goes
     _thread: threading.Thread | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
@@ -52,13 +50,6 @@ class Collector:
     @property
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
-
-    @property
-    def seconds(self) -> int | None:
-        """Whole seconds the run took, or has taken so far; None before any run."""
-        if self.started is None:
-            return None
-        return int(((self.ended or datetime.now(UTC)) - self.started).total_seconds())
 
     def start(self, task: str = "collect") -> str | None:
         """Start a collection, or with task "refresh" a phone-book refresh; returns why it could not start, or None."""
@@ -87,7 +78,7 @@ class Collector:
         def begin(*lines: str) -> None:  # the run has its lock (or waits for a refresh to pause): say so at once
             if not answer["ready"].is_set():
                 self.task, self.lines, self.state = task, list(lines), "running"
-                self.progress, self.started, self.ended = Progress(), datetime.now(UTC), None
+                self.progress = Progress()
                 answer["ready"].set()
 
         try:
@@ -121,7 +112,7 @@ class Collector:
             self._end(answer, f"something went wrong ({type(error).__name__}). Try again; the command shows more.")
         finally:
             if "refused" not in answer:  # a refused start leaves the last run's times alone
-                self.ended = datetime.now(UTC)
+                self.progress.ended = datetime.now(UTC)
             self.collection_wanted = self.refresh_paused = False
             answer["ready"].set()
 

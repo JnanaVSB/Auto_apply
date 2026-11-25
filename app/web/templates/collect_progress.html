@@ -1,50 +1,40 @@
-{# The Collect box; while a collection or refresh runs, HTMX reloads just this box every 2 seconds. The poll route
-   (oob) also sends the lines and, once the run has ended, the one sentence a screen reader hears; the full page
-   puts the details and that sentence beside the box, so their state survives every reload. #}
-{% from "run_clock.html" import clock %}
+{# The Collect box; while a collection or refresh runs, HTMX reloads just this box every 2 seconds, asking only for the
+   lines after the ones it has (?seen=). The poll route (oob) sends those and, once the run has ended, the one sentence
+   a screen reader hears; the full page puts the details and that sentence beside the box, so their state survives
+   every reload. Shared parts: run_parts.html. #}
+{% from "run_parts.html" import clock, head, bar, count, tail %}
 {% set p = collector.progress %}
 {% set state = collector.state %}
+{% set all = lines if lines is defined else collector.lines | list %}
+{% set skip = seen if seen is defined else 0 %}
 {% set refresh = collector.task == "refresh" %}
 {% set name = "Phone-book refresh" if refresh else "Collection" %}
 {% set done = ([p.done, p.total] | min) if p.total else p.done %}
-{% set last = collector.lines[-1] if collector.lines else "" %}
+{% set last = all[-1] if all else "" %}
 {% set reason = last[7:] if last.startswith("Error: ") else last %}
+{# a failed-sources heading ends in "failed:"; the latest line alone would be a bullet without it #}
+{% set trouble = state in ("done", "cancelled") and "failed:\n" in (all | join("\n")) %}
 {% set tally = "" if refresh else "{:,} new jobs, {:,} updated".format(p.new, p.updated) %}
 {% set said = {"done": name ~ " finished" ~ (": " ~ tally if tally else "") ~ ".", "cancelled": name ~ " stopped" ~ (": " ~ tally if tally else "") ~ ".", "failed": "Could not finish: " ~ reason}[state] if state in ("done", "cancelled", "failed") else "" %}
-<div id="progress" class="run"{% if collector.running %} hx-get="/collect/progress" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div id="progress" class="run"{% if collector.running %} hx-get="/collect/progress?seen={{ all | length }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if state == "idle" %}
   <p class="state">Nothing has run since the dashboard opened.</p>
   {% elif state == "running" %}
-  <div class="run-head">
-    <span>{{ "Refreshing the phone book" if refresh else "Collecting jobs" }}</span>
-    {% if collector.seconds is not none %}<span class="run-time">{{ clock(collector.seconds) }}</span>{% endif %}
-  </div>
+  {{ head("Refreshing the phone book" if refresh else "Collecting jobs", clock(p.seconds)) }}
   {% if collector.refresh_paused %}<p class="run-note">The phone-book refresh is paused while this collection runs; it continues afterwards.</p>{% endif %}
   <p class="run-step">{{ p.step or "Starting…" }}</p>
-  {% if p.total %}<progress class="run-bar" aria-label="Progress" value="{{ done }}" max="{{ p.total }}"></progress>
-  {% else %}<progress class="run-bar" id="progress-sweep" aria-label="Progress" hx-preserve></progress>{% endif %}
-  {% if p.total %}<p class="run-count"><strong>{{ "{:,}".format(done) }}</strong> of {{ "{:,}".format(p.total) }}{% if not refresh %} · {{ "{:,}".format(p.new) }} new jobs · {{ "{:,}".format(p.updated) }} updated{% endif %}</p>{% endif %}
+  {{ bar(p, done, "progress-sweep") }}
+  {{ count(done, p.total, "" if refresh else " · {:,} new jobs · {:,} updated".format(p.new, p.updated)) }}
   {% if last %}<p class="run-latest">{{ last }}</p>{% endif %}
   <p class="run-note">You can leave this page; it keeps going.</p>
   {% else %}
-  <div class="run-head">
-    <span{% if state == "failed" %} class="error"{% endif %}>{{ "Could not finish" if state == "failed" else name ~ (" finished" if state == "done" else " stopped") }}</span>
-    {% if state != "failed" and collector.seconds is not none %}<span class="run-time">{{ "in" if state == "done" else "after" }} {{ clock(collector.seconds) }}</span>{% endif %}
-  </div>
+  {{ head("Could not finish" if state == "failed" else name ~ (" finished" if state == "done" else " stopped"), "" if state == "failed" else ("in " if state == "done" else "after ") ~ clock(p.seconds), state == "failed") }}
   {% if state == "failed" %}<p class="run-reason">{{ reason }}</p>
   {% else %}
-  {% if state == "cancelled" %}<p class="run-note">Everything finished before it stopped is saved.</p>{% endif %}
-  {% if not refresh %}<p class="run-count"><strong>{{ "{:,}".format(p.new) }}</strong> new jobs, {{ "{:,}".format(p.updated) }} updated</p>{% endif %}
-  {% if last %}<p class="run-latest">{{ last }}</p>{% endif %}
+  {% if not refresh %}<p class="run-count"><strong>{{ "{:,}".format(p.new) }}</strong> new jobs · {{ "{:,}".format(p.updated) }} updated</p>{% endif %}
+  {% if trouble %}<p class="run-latest">Some sources could not be read: Details lists them.</p>
+  {% elif last %}<p class="run-latest">{{ last }}</p>{% endif %}
   {% endif %}
   {% endif %}
 </div>
-{% if oob %}
-{% if collector.lines %}<pre id="progress-lines" class="lines" hx-swap-oob="true">{{ collector.lines | join("\n") }}</pre>{% endif %}
-{% if not collector.running %}<p id="progress-said" hx-swap-oob="innerHTML">{{ said }}</p>{% endif %}
-{% else %}
-{% if collector.lines or collector.running %}
-<details class="run-details" id="progress-details"><summary>Details</summary><pre id="progress-lines" class="lines">{{ collector.lines | join("\n") }}</pre></details>
-{% endif %}
-<p id="progress-said" class="sr-only" role="status">{{ said }}</p>
-{% endif %}
+{{ tail("progress", all, skip, collector.running, said, oob) }}
