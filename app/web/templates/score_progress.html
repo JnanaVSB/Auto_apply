@@ -11,6 +11,7 @@
 {% set reason = last[7:] if last.startswith("Error: ") else last %}
 {% set tally = "{}: {:,} of {:,}".format(p.step, done, p.total) if p.step and p.total and state in ("done", "stopped") else "" %}
 {% set said = {"done": "Scoring finished." ~ (" " ~ tally ~ "." if tally else ""), "stopped": "Scoring stopped." ~ (" " ~ tally ~ "." if tally else ""), "failed": "Could not finish: " ~ reason}[state] if state in ("done", "stopped", "failed") else "" %}
+{% if running and scorer.stopping %}{% set said = "Stopping after the current job. Everything finished stays saved." %}{% endif %}
 <div id="score-progress" class="run"{% if running %} hx-get="/score/progress?run={{ p.run }}&seen={{ all | length }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if state == "idle" %}
   <p class="state">No scoring has run since the dashboard opened.</p>
@@ -24,7 +25,7 @@
   <p class="run-note">You can leave this page; it keeps going.</p>
   <form method="post" action="/score/stop">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <button type="submit"{% if scorer.stopping %} disabled{% endif %}>{{ "Stopping…" if scorer.stopping else "Stop scoring" }}</button>
+    <button type="submit" id="score-stop"{% if scorer.stopping %} disabled{% endif %}>{{ "Stopping…" if scorer.stopping else "Stop scoring" }}</button>
     <span class="muted">after the current job (up to a few minutes); everything finished stays saved</span>
   </form>
   {% else %}
@@ -37,3 +38,4 @@
   {% endif %}
 </div>
 {{ tail("score", all, skip, running, said, oob, fresh) }}
+{% if oob and not running %}<button type="submit" id="score-now" hx-swap-oob="true">Score now</button>{% endif %}

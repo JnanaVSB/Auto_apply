@@ -3,7 +3,7 @@
 import sqlite3
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -469,14 +469,20 @@ def test_stop_ends_a_collection_at_its_next_request_and_keeps_what_finished(clie
     first, second = stop(client), stop(client)  # pressed twice, or in two tabs: still one stop
     assert [(answer.status_code, answer.headers["location"]) for answer in (first, second)] == [(303, "/collect")] * 2
     assert worker.stopping and "Stopping…" in client.get("/collect").text
+    said = 'id="progress-said" hx-swap-oob="innerHTML">Stopping. Everything finished stays saved.'
+    assert said in client.get("/collect/progress").text  # a screen reader hears that the press was taken
     assert collector.STOPPING in collect_now(client).text  # from another tab: it waits until the run has stopped
     go.set()
     finish(client)
     assert (worker.state, worker.lines[-1]) == ("cancelled", collector.STOPPED)
     assert conn.execute("SELECT outcome FROM collect_runs").fetchall() == [("cancelled",)]
     assert conn.execute("SELECT count(*) FROM jobs").fetchone()[0] == 1  # from the Simplify list, finished first
+    last = client.get("/collect/progress").text  # the box's last poll: the buttons above it come back, no reload
+    assert '<button type="submit" id="collect-now" hx-swap-oob="true">Collect now</button>' in last
+    assert '<button type="submit" id="refresh-now" hx-swap-oob="true">Refresh phone book</button>' in last
     page = client.get("/collect").text
     assert "Collection stopped" in page and "Could not finish" not in page and 'action="/collect/stop"' not in page
+    assert collector.STOPPED in page and "On hold since you pressed Stop" in page  # said where it is read
 
 
 def test_after_stop_nothing_starts_by_itself_until_a_button_is_pressed(client, conn, config, monkeypatch):
@@ -516,7 +522,7 @@ def test_stop_during_a_collection_inside_a_refresh_stops_both(client, conn, web,
     assert worker.start() is None  # Collect now during the refresh
     go.set()
     wait_for(lambda: worker.refresh_paused)
-    assert "the paused phone-book refresh stops too" in client.get("/collect/progress").text
+    assert "The paused phone-book refresh stops too." in client.get("/collect/progress").text
     stop(client)
     finish(client)
     assert (worker.task, worker.state, worker.lines[-1]) == ("collect", "cancelled", collector.STOPPED)
@@ -559,3 +565,81 @@ def test_each_run_starts_with_fresh_counters_and_times(client, monkeypatch):
     collect_now(client)
     finish(client)
     assert worker.progress is not first and worker.progress.done == 0 and worker.progress.started >= first.started
+
+
+def test_stop_while_the_collection_waits_for_a_terminal_refresh_ends_at_once(client, conn, data_dir, monkeypatch):
+    monkeypatch.setattr(collect, "PAUSE_POLL_SECONDS", 0.01)
+    worker = client.app.state.collector
+    with closing(collect.lock(data_dir, collect.REFRESH_LOCK)), closing(collect.lock(data_dir)):  # a terminal refresh
+        collect_now(client)
+        assert worker.running and collect.PAUSING in worker.lines and collect.collection_waiting(data_dir)
+        stop(client)
+        started = time.monotonic()
+        finish(client)
+        assert time.monotonic() - started < 5  # not the six minutes the wait allows
+    assert (worker.state, worker.lines[-1]) == ("cancelled", collector.STOPPED)
+    assert not (data_dir / collect.PAUSE_FILE).exists() and one(conn, "SELECT count(*) FROM collect_runs") == (0,)
+    monkeypatch.setattr(collector.collect, "collect", lambda *_: None)
+    collect_now(client)
+    assert finish(client).state == "done"  # the next run is normal
+
+
+def test_stop_while_a_refresh_waits_for_a_terminal_collection_leaves_no_pause_request(client, web, data_dir,
+                                                                                      monkeypatch):  # fmt: skip
+    monkeypatch.setattr(collect, "PAUSE_POLL_SECONDS", 0.01)
+    worker, go = hold_refresh(client, web)
+    collect.ask_refresh_to_pause(data_dir)  # a collection in a terminal asks the refresh to pause
+    go.set()
+    wait_for(lambda: phonebook.PAUSED in worker.lines)
+    terminal = []
+
+    def take_the_lock():  # as the terminal collection does once the refresh has paused (answering its request)
+        with suppress(collect.CollectError):
+            terminal.append(collect.lock(data_dir))
+        return bool(terminal)
+
+    wait_for(take_the_lock)
+    (data_dir / collect.PAUSE_FILE).unlink()
+    assert worker.start() is None and worker.collection_wanted  # Collect now while the refresh waits
+    stop(client)
+    finish(client)
+    terminal[0].close()
+    assert (worker.task, worker.state, worker.lines[-1]) == ("refresh", "cancelled", collector.STOPPED)
+    assert not (data_dir / collect.PAUSE_FILE).exists()  # this dashboard's request to pause went with the run
+    monkeypatch.setattr(collector.collect, "collect", lambda *_: None)
+    collect_now(client)
+    assert finish(client).state == "done"  # the next run is normal
+
+
+def test_a_stop_pressed_as_the_run_finishes_holds_no_schedule(client, conn, held):
+    worker = client.app.state.collector
+    collect_now(client)
+    stop(client)  # the run makes no further request, so nothing notices the stop: it finishes
+    held.set()
+    assert (finish(client).state, worker.held) == ("done", False)
+    assert worker.due(conn, 1)  # the schedule is not held
+
+
+def test_stop_on_a_plain_refresh_says_stop_refreshing_and_holds_until_a_button(client, web, monkeypatch):
+    worker, go = hold_refresh(client, web)
+    assert "Stop refreshing" in client.get("/collect/progress").text
+    stop(client)
+    go.set()
+    assert (finish(client).task, worker.state, worker.lines[-1]) == ("refresh", "cancelled", collector.STOPPED)
+    assert "On hold since you pressed Stop" in client.get("/collect").text
+    monkeypatch.setattr(collector.collect, "collect", lambda *_: None)
+    collect_now(client)  # a button lifts the hold
+    assert finish(client).state == "done" and "On hold since" not in client.get("/collect").text
+
+
+def test_stop_without_a_login_goes_to_the_login_and_stops_nothing(client, monkeypatch):
+    monkeypatch.setattr(collector.collect, "collect", until_stopped)
+    worker = client.app.state.collector
+    collect_now(client)
+    token = csrf(client)
+    client.cookies.clear()  # logged out (another browser, an expired session)
+    answer = client.post("/collect/stop", data={"csrf_token": token}, follow_redirects=False)
+    assert (answer.status_code, answer.headers["location"]) == (303, "/login")
+    assert worker.running and not worker.stopping
+    worker.cancel()
+    assert finish(client).state == "cancelled"

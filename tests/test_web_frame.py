@@ -78,7 +78,7 @@ def test_the_open_rail_slides_the_page_over_and_keeps_fixed_things_on_the_window
     css = re.sub(r"/\*.*?\*/", "", (main.HERE / "static" / "app.css").read_text(), flags=re.S)
     rail = re.search(r"\n\.rail \{([^}]*)\}", css)[1]
     assert "max-height:" in rail and " height:" not in rail and "align-self: start" in rail  # only as tall as its items
-    start = css.index(PUSH + "\n")
+    start = css.index(PUSH + "\n  .app {")  # the menu's push (the big panes' bend shares the same condition)
     block = css[start : css.index("\n}\n", start)]
     found = {
         " ".join(head.split()): " ".join(body.split()) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", block)

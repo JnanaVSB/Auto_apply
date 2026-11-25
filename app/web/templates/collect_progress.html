@@ -21,6 +21,8 @@
 {% set set_aside = state in ("done", "cancelled") and last.startswith("  - ") %}
 {% set tally = "" if refresh else "{:,} new jobs, {:,} updated".format(p.new, p.updated) %}
 {% set said = {"done": name ~ " finished" ~ (": " ~ tally if tally else "") ~ ".", "cancelled": name ~ " stopped" ~ (": " ~ tally if tally else "") ~ ".", "failed": "Could not finish: " ~ reason}[state] if state in ("done", "cancelled", "failed") else "" %}
+{% if running and collector.stopping %}{% set said = "Stopping. Everything finished stays saved." %}{% endif %}
+{% set stop = "Stopping…" if collector.stopping else "Stop refreshing" if refresh else "Stop collecting" %}
 <div id="progress" class="run"{% if running %} hx-get="/collect/progress?run={{ p.run }}&seen={{ all | length }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if state == "idle" %}
   <p class="state">Nothing has run since the dashboard opened.</p>
@@ -34,8 +36,9 @@
   <p class="run-note">You can leave this page; it keeps going.</p>
   <form method="post" action="/collect/stop">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <button type="submit"{% if collector.stopping %} disabled{% endif %}>{{ "Stopping…" if collector.stopping else "Stop refreshing" if refresh else "Stop collecting" }}</button>
-    <span class="muted">at its next request (usually seconds, up to a few minutes){% if collector.refresh_paused %}; the paused phone-book refresh stops too{% endif %}; everything finished stays saved</span>
+    <button type="submit" id="collect-stop"{% if collector.stopping %} disabled{% endif %}>{{ stop }}</button>
+    <span class="muted">Everything finished stays saved. It usually stops within seconds.
+      {%- if collector.refresh_paused %} The paused phone-book refresh stops too.{% endif %}</span>
   </form>
   {% else %}
   {{ head("Could not finish" if state == "failed" else name ~ (" finished" if state == "done" else " stopped"), "" if state == "failed" else ("in " if state == "done" else "after ") ~ clock(p.seconds), state == "failed") }}
@@ -49,3 +52,6 @@
   {% endif %}
 </div>
 {{ tail("progress", all, skip, running, said, oob, fresh) }}
+{# The run has ended: the buttons above the box come back enabled with this last poll answer, no reload needed #}
+{% if oob and not running %}<button type="submit" id="collect-now" hx-swap-oob="true">Collect now</button>
+<button type="submit" id="refresh-now" hx-swap-oob="true">Refresh phone book</button>{% endif %}

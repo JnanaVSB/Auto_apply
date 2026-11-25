@@ -24,10 +24,10 @@ STOP_WAIT_SECONDS = 5  # how long closing the dashboard waits for a collection t
 START_WAIT_SECONDS = 10  # how long "Collect now" waits to hear whether the collection got its lock
 CANCELLED = "Stopped because the dashboard was closed. Everything finished before that is saved."
 STOPPED = (
-    "Stopped. Everything finished before that is saved. Nothing starts again by itself until you press Collect now "
-    "or Refresh phone book, or restart the dashboard."
+    "Stopped. Everything finished before that is saved. No collection or phone-book refresh starts again by itself "
+    "until you press Collect now or Refresh phone book, or restart the dashboard."
 )
-STOPPING = "The last run is still stopping (it stops at its next request). Press the button again in a moment."
+STOPPING = "The last run is still stopping. Press the button again in a moment."
 RESUMED = "The collection has finished; the phone-book refresh continues."
 log = logging.getLogger("app.web")
 
@@ -96,13 +96,15 @@ class Collector:
                 answer["ready"].set()
 
         try:
-            with ExitStack() as held:  # the locks are taken here, since they must be released by the same thread
+            with ExitStack() as locks:  # the locks are taken here, since they must be released by the same thread
                 try:
                     if task == "refresh":
-                        held.enter_context(closing(collect.lock(self.data_dir, collect.REFRESH_LOCK)))
+                        locks.enter_context(closing(collect.lock(self.data_dir, collect.REFRESH_LOCK)))
                         shared = collect.lock(self.data_dir)
                     else:
-                        shared = collect.lock_for_collection(self.data_dir, lambda: begin(collect.PAUSING))
+                        shared = collect.lock_for_collection(
+                            self.data_dir, lambda: begin(collect.PAUSING), self._check_stop
+                        )
                 except (OSError, sqlite3.Error) as error:  # e.g. a read-only data folder or a full disk
                     reason = getattr(error, "strerror", None) or error  # never a path: those include the user's name
                     raise collect.CollectError(f"The collection lock file could not be created ({reason}).") from None
@@ -129,6 +131,8 @@ class Collector:
                 self.progress.ended = datetime.now(UTC)
             if self.collection_wanted:  # asked for, never run (a Stop or an error came first): its pause request too
                 (self.data_dir / collect.PAUSE_FILE).unlink(missing_ok=True)
+            if self.state != "cancelled":  # a run that ended by itself (even with Stop pressed at its very end)
+                self.held = False  # holds no schedule
             self.collection_wanted = self.refresh_paused = False
             answer["ready"].set()
 
@@ -146,7 +150,7 @@ class Collector:
             self.lines.append(f"The collection did not run: {error} The phone-book refresh continues.")
             (self.data_dir / collect.PAUSE_FILE).unlink(missing_ok=True)  # the pause it asked for, answered
             return False
-        self._collect(config, fetcher, collect.lock_for_collection(self.data_dir))
+        self._collect(config, fetcher, collect.lock_for_collection(self.data_dir, check=self._check_stop))
         return True
 
     def _refresh(self, config: Config, fetcher: Guarded, shared: sqlite3.Connection) -> None:
@@ -185,7 +189,9 @@ class Collector:
     def cancel(self) -> None:
         """The Stop button: the run stops at its next request (a collection inside a paused refresh stops both);
         everything finished stays saved, and the schedules start nothing until a button here is pressed. Nothing
-        running: nothing happens."""
+        running: nothing happens. No `_starting` lock: start, cancel and tick all run on the server's one event-loop
+        thread, so they never interleave, and start holds that lock up to START_WAIT_SECONDS, which Stop must not wait
+        for."""
         if self.running:
             self.held = True
             self._stop.set()

@@ -98,21 +98,38 @@ def test_the_sign_in_card_wears_the_panes_edge_and_its_field_has_no_tint():
 
 def test_the_ring_catches_light_at_two_corners_and_shows_on_a_pale_picture():
     rim = CSS[CSS.index("  --rim: ") : CSS.index(";", CSS.index("  --rim: "))]
-    assert "radial-gradient(220px 150px at 0 0, #ffffff" in rim  # the top-left arc, white
-    assert "radial-gradient(200px 130px at 100% 100%, light-dark(#ffffff" in rim  # the bottom-right arc
-    assert "linear-gradient(light-dark(rgb(30 40 50 / 30%), rgb(255 255 255 / 22%)) 0 0)" in rim  # grey base in light
+    layers = re.findall(r"(radial|linear)-gradient\((\S+ \S+ at [^,]+|light-dark)", rim)
+    assert [kind for kind, _ in layers] == ["radial", "radial", "linear"]  # two arcs over a flat base
+    assert [where for _, where in layers[:2]] == ["220px 150px at 0 0", "200px 130px at 100% 100%"]  # the two corners
+    assert layers[2][1] == "light-dark"  # the base differs in light (grey, so white shows on a pale picture)
     css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
-    rings = re.findall(r"inset: -1px; padding: (\d)px;[^}]*background: var\(--rim\); opacity: ([\d.]+);", css)
-    assert rings == [("2", "0.92"), ("2", "0.92")]  # every ring (the edge-light rule and the panels'): 2 px, strong
+    rings = re.findall(r"padding: (\d)px;[^}]*background: var\(--rim\);", css)
+    assert rings == ["2"]  # one rule draws every ring (the panels' too), 2 px wide
+    ring = css[css.index("background: var(--rim)") :]
+    assert "transition" not in ring[: ring.index("}")]  # no hover brightening to animate on every passing card
     for token in ("--shadow:", "--shadow-raised:"):  # the dark companion line just outside the white corners
-        body = css[css.index(token) : css.index(";", css.index(token))]
-        assert "0 0 0 1px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 30%))" in body, token
+        assert "var(--pane-outline)" in css[css.index(token) : css.index(";", css.index(token))], token
 
 
-def test_no_square_or_solid_pieces_in_the_glass():
+def test_the_bend_on_the_large_panes_needs_a_pointer_and_a_wide_window_and_stays_few():
     css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
-    rules = dict((" ".join(head.split()), body) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css))
-    assert "border-radius: var(--radius-s)" in rules[".stacked > fieldset"]  # not the browser's square groove
-    assert "box-shadow: var(--pane-edge)" in rules[".stacked > fieldset"]
-    assert "background: var(--lift)" in rules["button:disabled"] and "--sunken" not in rules["button:disabled"]
-    assert "box-shadow: var(--pane-edge)" in rules[".rows li:hover"]
+    gate = "@media (width >= 70rem) and (hover: hover) {\n  .summary-page .panel, :is(.settings, .grouped) > section,"
+    assert gate in css  # phones and touch screens: the ring alone, like the cards
+    # measured with these counts (phase-19-G1.md): measure again before raising either
+    assert (WEB / "templates" / "settings.html").read_text().count("<section") <= 15
+    panels = re.findall(r'class="panel[ "]', (WEB / "templates" / "summary.html").read_text())
+    assert len(panels) <= 6  # five panes and the figure tile (drawn four times)
+
+
+def test_no_square_or_solid_pieces_and_both_stop_forms_share_their_layout():
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    rules = {}
+    for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css):
+        rules.setdefault(" ".join(head.split()), []).append(body)
+    assert "border-radius: var(--radius-s)" in rules[".stacked > fieldset"][0]  # not the browser's square groove
+    assert any("background: var(--lift)" in body for body in rules["button:disabled"])  # a clear capsule
+    assert not any("--sunken" in body for body in rules["button:disabled"])
+    assert "box-shadow: var(--pill-edge)" in rules[".rows li:hover"][0]  # a short row: the small pieces' edge
+    assert "display: flex" in rules[".run > form"][0] and "#score-progress > form" not in css  # Collect's Stop too
+    assert "color: var(--ink-muted)" in rules[".run > form button:disabled"][0]  # "Stopping…" stays readable
+    assert "box-shadow: inset" in rules[".run-bar"][0]  # the track's recess on the element: every engine

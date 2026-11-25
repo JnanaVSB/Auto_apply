@@ -265,3 +265,16 @@ def test_stop_scoring_form_keeps_its_token(client):
     set_run(client, "scorer", "running", running=True)
     box = poll(client, "scorer")
     assert f'name="csrf_token" value="{csrf(client)}"' in box and "Stop scoring" in box
+
+
+@pytest.mark.parametrize(
+    ("which", "buttons"), [("collector", ("collect-now", "refresh-now")), ("scorer", ("score-now",))]
+)
+def test_a_box_whose_run_ended_brings_back_the_start_buttons(client, which, buttons):
+    set_run(client, which, "running", running=True)
+    running = poll(client, which)
+    assert not any(f'id="{button}"' in running for button in buttons)  # still running: they stay greyed
+    set_run(client, which, "done", seconds=60)
+    ended, page = poll(client, which), client.get("/collect").text
+    for button in buttons:  # the box's last poll: enabled again without a reload, by the page's own ids
+        assert f'<button type="submit" id="{button}" hx-swap-oob="true">' in ended and f'id="{button}"' in page

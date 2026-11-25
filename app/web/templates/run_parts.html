@@ -13,13 +13,13 @@
 {% macro count(done, total, more="") %}{% if total or done %}<p class="run-count"><strong>{{ "{:,}".format(done) }}</strong>{% if total %} of {{ "{:,}".format(total) }}{% else %} so far{% endif %}{{ more }}</p>{% endif %}{% endmacro %}
 {# What sits beside a box. The full page has every line in the Details fold and the screen-reader sentence; a poll
    answer appends only the lines after the first `seen` (a leading blank line, since a pre drops its first newline),
-   or, for a box that shows another run (fresh), replaces the whole list, and once the run has ended sets the
-   sentence. #}
+   or, for a box that shows another run (fresh), replaces the whole list, and sets the sentence while the run stops
+   and once it has ended. #}
 {% macro tail(id, lines, seen, running, said, oob, fresh) %}
 {% if oob %}
 {% if fresh %}<pre id="{{ id }}-lines" class="lines" hx-swap-oob="true">{{ lines | join("\n") }}</pre>
 {% elif lines[seen:] %}<pre id="{{ id }}-lines" class="lines" hx-swap-oob="beforeend">{{ "\n\n" if seen }}{{ lines[seen:] | join("\n") }}</pre>{% endif %}
-{% if not running %}<p id="{{ id }}-said" hx-swap-oob="innerHTML">{{ said }}</p>{% endif %}
+{% if not running or said %}<p id="{{ id }}-said" hx-swap-oob="innerHTML">{{ said }}</p>{% endif %}
 {% else %}
 {% if lines or running %}
 <details class="run-details" id="{{ id }}-details"><summary>Details</summary><pre id="{{ id }}-lines" class="lines">{{ lines | join("\n") }}</pre></details>

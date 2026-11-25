@@ -40,11 +40,11 @@ Simplify category of your own field (the setup step **What jobs** asks for them;
 none) and at least one job list or board in Settings (the settings file made at setup already has some). The Collect
 page says up front what is missing. Collecting is free: it reads public job lists.
 
-**Stop collecting** on the Collect page stops a collection at its next request; everything finished stays saved, and
-nothing starts again by itself until you press a button there or restart the dashboard. Collections run on their own
-only if you turn on **Automatic collection** in Settings (off at setup).
+**Stop collecting** (or **Stop refreshing**) on the Collect page stops it, usually within seconds; everything finished
+stays saved, and no collection or phone-book refresh starts again by itself until you press a button there or restart
+the dashboard. Collections run on their own only if you turn on **Automatic collection** in Settings (off at setup).
 
-After that, **scoring** runs by itself while the dashboard is open, if automatic scoring is on in Settings. Otherwise
+After a collection, **scoring** runs by itself while the dashboard is open, if automatic scoring is on in Settings. Otherwise
 press **Score now** on the Collect page. Scoring needs three things, and the Summary names any that is missing:
 - **Your resume**, written in LaTeX and saved as `data/resume.tex` (the data folder in the project folder). The
   Setup step **Your resume** saves it for you.

@@ -624,3 +624,14 @@ def test_progress_follows_the_run_and_the_printed_lines_stay_the_same(conn, data
     assert boards[1:] == ("Reading company boards", 2, 2, 1, 1)  # the Simplify job, then the board's update
     assert (progress.step, progress.done, progress.total) == ("Reading job feeds", len(FEEDS), len(FEEDS))
     assert (progress.new, progress.updated) == (1, 1)  # the Total line's numbers
+
+
+@pytest.mark.usefixtures("quick_pause")
+def test_a_collection_waiting_for_a_refresh_stops_when_asked(data_dir):
+    def stop():
+        raise KeyboardInterrupt
+
+    with closing(collect.lock(data_dir, collect.REFRESH_LOCK)), closing(collect.lock(data_dir)):  # a refresh runs
+        with pytest.raises(KeyboardInterrupt):
+            collect.lock_for_collection(data_dir, check=stop)
+    assert not (data_dir / collect.PAUSE_FILE).exists()  # its request to pause goes with it

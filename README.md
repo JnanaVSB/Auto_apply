@@ -43,7 +43,7 @@ over: [docs/first-setup.md](docs/first-setup.md).
    ```
 2. Create your private settings file (the `data/` folder is never committed). It starts with no roles: the
    dashboard's setup step **What jobs** (or Settings → Roles) asks for the keywords and Simplify categories of your
-   own field, and nothing is collected until they are saved:
+   own field, and nothing is collected until you press **Collect now**:
    ```bash
    mkdir -p data && cp config.example.yaml data/config.yaml
    ```
@@ -186,7 +186,9 @@ then the Setup steps follow. To type the password in the terminal instead, run `
   started from a terminal, except that a collection always goes first: a refresh pauses for it and continues
   afterwards. While the dashboard is open, it can collect every few hours and start a new phone-book round every few
   days (monthly unless you change it; see Settings), counted from when the last round began. A round that was paused
-  or stopped continues at the next chance; one that a failing site left unfinished continues the next day.
+  continues at the next chance; one that a failing site left unfinished continues the next day. "Stop collecting" (or
+  "Stop refreshing") stops a run, usually within seconds, and keeps everything finished; after it, no collection or
+  phone-book refresh starts by itself until you press a button there or restart the dashboard.
 - **Settings:** roles, Simplify lists, extra boards, phone-book lists, Hacker News' hiring threads, job feeds, the
   automatic collection and phone-book refresh, and requests per second to each job site. Saving checks them with the
   same rules as the file and rewrites `data/config.yaml` (comments in that file are not kept).

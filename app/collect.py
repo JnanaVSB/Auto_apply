@@ -168,9 +168,12 @@ def ask_refresh_to_pause(data_dir: Path) -> None:
     (data_dir / PAUSE_FILE).touch()
 
 
-def lock_for_collection(data_dir: Path, waiting: Callable[[], None] = lambda: None) -> sqlite3.Connection:
+def lock_for_collection(
+    data_dir: Path, waiting: Callable[[], None] = lambda: None, check: Callable[[], None] = lambda: None
+) -> sqlite3.Connection:
     """The shared lock for a collection, which always goes first: a phone-book refresh holding it is asked to pause
-    (`waiting` is told), and the lock is taken as soon as it does. Another collection holding it means BUSY."""
+    (`waiting` is told), and the lock is taken as soon as it does. Another collection holding it means BUSY.
+    `check` is called while waiting and raises to stop (the dashboard's Stop); the request to pause goes either way."""
     try:
         return _taken(data_dir)
     except CollectError:
@@ -181,6 +184,7 @@ def lock_for_collection(data_dir: Path, waiting: Callable[[], None] = lambda: No
     deadline = time.monotonic() + PAUSE_WAIT_SECONDS
     try:
         while time.monotonic() < deadline:
+            check()
             time.sleep(PAUSE_POLL_SECONDS)
             with suppress(CollectError):
                 return _taken(data_dir)
