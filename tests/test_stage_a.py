@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from helpers import add_job
 
+from app.collect import Progress
 from app.config import ScoringSettings
 from app.resume import Resume
 from app.scoring import stage_a
@@ -183,3 +184,26 @@ def test_the_resume_text_is_never_saved(conn):
     stage_a.run(conn, checker(), "fp", SETTINGS, out=lambda line: None)
     stored = json.dumps(conn.execute("SELECT * FROM stage_a").fetchall())
     assert "Trained" not in stored and "R&D" not in stored
+
+
+def test_run_fills_in_the_progress_per_batch_and_prints_the_same_lines(conn, monkeypatch):
+    monkeypatch.setattr(stage_a, "BATCH", 2)
+    for number in range(3):
+        add_job(conn, f"Robot Engineer {number}", description="PyTorch for robots.")
+    progress, with_progress, without = Progress(), [], []
+    seen = []
+    stage_a.run(
+        conn,
+        checker(),
+        "fp",
+        SETTINGS,
+        stop=lambda: seen.append(progress.done),
+        out=with_progress.append,
+        progress=progress,
+    )
+    assert seen == [0, 2]  # counted after each batch
+    assert (progress.step, progress.done, progress.total) == ("Quick check", 3, 3)
+    with conn:
+        conn.execute("DELETE FROM stage_a")
+    stage_a.run(conn, checker(), "fp", SETTINGS, out=without.append)
+    assert with_progress == without

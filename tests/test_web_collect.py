@@ -64,7 +64,7 @@ def test_collect_now_runs_the_command_and_shows_its_summary(client, conn):
     collect_now(client)
     assert finish(client).state == "done"
     progress = client.get("/collect/progress").text
-    assert "Finished." in progress and "Total: 1 new, 1 updated, 0 no longer available." in progress
+    assert "Collection finished" in progress and "Total: 1 new, 1 updated, 0 no longer available." in progress
     assert "hx-trigger" not in progress  # nothing running: the box stops refreshing
     assert conn.execute("SELECT title FROM jobs").fetchall() == [("ML Intern",)]
     page = client.get("/collect").text
@@ -76,7 +76,7 @@ def held(monkeypatch):
     """Make the collection wait until released, as a long run would."""
     release = threading.Event()
 
-    def slow(conn, config, fetcher, out):
+    def slow(conn, config, fetcher, out, progress):
         out("Reading 672 company boards one at a time (about 23 minutes)...")
         release.wait(10)
 
@@ -137,7 +137,7 @@ def test_closing_the_dashboard_stops_a_collection_and_keeps_finished_sources(cli
 def test_leaving_the_dashboard_stops_its_collection(data_dir, clock, config, web, monkeypatch, held):
     monkeypatch.setattr(collector, "load_config", lambda: config["config"])
 
-    def until_stopped(conn, config, fetcher, out):
+    def until_stopped(conn, config, fetcher, out, progress):
         while True:
             fetcher.get_json(LIST)
 
@@ -399,3 +399,22 @@ def test_the_first_collection_waits_for_roles_and_sources(data_dir, conn):
     assert worker.first_due(conn, empty) is False
     worker.collection_wanted = True  # a collection already asked for, waiting for a refresh to pause
     assert worker.first_due(conn, ready) is False
+
+
+def test_each_run_starts_with_fresh_counters_and_times(client, monkeypatch):
+    worker = client.app.state.collector
+    assert worker.seconds is None and worker.started is None
+
+    def counting(conn, config, fetcher, out, progress):
+        progress.step, progress.done, progress.total = "Reading company boards", 3, 4
+        assert progress is worker.progress
+
+    monkeypatch.setattr(collector.collect, "collect", counting)
+    collect_now(client)
+    finish(client)
+    first, started = worker.progress, worker.started
+    assert (first.done, first.total) == (3, 4) and worker.ended >= started and worker.seconds >= 0
+    monkeypatch.setattr(collector.collect, "collect", lambda conn, config, fetcher, out, progress: None)
+    collect_now(client)
+    finish(client)
+    assert worker.progress is not first and worker.progress.done == 0 and worker.started >= started

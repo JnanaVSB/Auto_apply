@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import threading
 import time
 from contextlib import closing
@@ -11,8 +12,9 @@ import pytest
 import sqlcipher3
 from helpers import ACME, ACME_JOB, LIST, FakeWeb, add_job, board_job, entry, one, settings
 
-from app import collect, fetch, jobs
+from app import collect, db, fetch, jobs
 from app.config import Config
+from app.sources.feeds import FEEDS
 
 pytestmark = pytest.mark.usefixtures("no_waiting")  # downloads never really wait
 
@@ -600,3 +602,24 @@ def test_a_304_for_a_board_is_refused_as_a_source_error_not_a_crash():
     web = FakeWeb({collect.BOARDS["greenhouse"].api_url("acme"): 304})
     with closing(fetch.Fetcher(httpx.MockTransport(web))) as fetcher, pytest.raises(collect.SourceError):
         collect.read_board(fetcher, "greenhouse", "acme")
+
+
+def test_progress_follows_the_run_and_the_printed_lines_stay_the_same(conn, data_dir, tmp_path):
+    shutil.copytree(data_dir, tmp_path / "twin")  # the same start for a run without progress
+    progress, seen, plain = collect.Progress(), [], []
+
+    def say(line):
+        seen.append((line, progress.step, progress.done, progress.total, progress.new, progress.updated))
+
+    def collect_into(connection, out, *extra):
+        with closing(fetch.Fetcher(httpx.MockTransport(FakeWeb(PAGES | {GLOBEX: []})))) as fetcher:
+            collect.collect(connection, settings(data_dir, ["lever:globex"]), fetcher, out, *extra)
+
+    collect_into(conn, say, progress)
+    with closing(db.connect(tmp_path / "twin")) as twin:
+        collect_into(twin, plain.append)
+    assert [line for line, *_ in seen] == plain
+    boards = next(row for row in seen if row[0].startswith("Company boards:"))
+    assert boards[1:] == ("Reading company boards", 2, 2, 1, 1)  # the Simplify job, then the board's update
+    assert (progress.step, progress.done, progress.total) == ("Reading job feeds", len(FEEDS), len(FEEDS))
+    assert (progress.new, progress.updated) == (1, 1)  # the Total line's numbers

@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import sqlcipher3
 
 from app import llm, questionnaire
+from app.collect import Progress
 from app.config import AIRole, Config
 from app.council import spending
 from app.documents import privacy, tile_sets
@@ -94,14 +95,19 @@ def collection_running(conn: sqlcipher3.Connection) -> bool:
     return conn.execute(RUNNING, (since,)).fetchone() is not None
 
 
-def wait_for_collections(conn: sqlcipher3.Connection, stop: Callable[[], None], out: Output) -> None:
+def wait_for_collections(
+    conn: sqlcipher3.Connection, stop: Callable[[], None], out: Output, progress: Progress | None = None
+) -> None:
     """Collections go first: while one runs, wait; `stop` is called while waiting and raises to stop."""
     if not collection_running(conn):
         return
+    progress = progress or Progress()
+    progress.paused = True
     out("Paused: a collection is running; scoring continues when it finishes.")
     while collection_running(conn):
         stop()
         time.sleep(PAUSE_CHECK_SECONDS)
+    progress.paused = False
     out("The collection has finished; scoring continues.")
 
 
@@ -116,6 +122,7 @@ def run(
     stop: Callable[[], None] = lambda: None,
     out: Output = print,
     call: Callable[..., llm.Reply] = llm.call,
+    progress: Progress | None = None,
 ) -> Tally:
     """The quick check on every open job that needs it, then the AI score.
 
@@ -127,9 +134,11 @@ def run(
     service's limit for today is reached, the run ends there: that job stays waiting, and so does automatic scoring.
     """
 
+    progress = progress or Progress()
+
     def pause_or_stop() -> None:
         stop()
-        wait_for_collections(conn, stop, out)
+        wait_for_collections(conn, stop, out, progress)
 
     settings, role = config.scoring, config.ai.evaluator
     _left_over(conn, out)
@@ -137,7 +146,7 @@ def run(
         shield, ask = None, lambda *found, **options: call(*found, **options).text
     else:
         shield, ask = _shield(conn, config), _counted(conn, config, call)
-    stage_a.run(conn, checker, setup, settings, pause_or_stop, out, only=job_ids)
+    stage_a.run(conn, checker, setup, settings, pause_or_stop, out, only=job_ids, progress=progress)
     ids = waiting(conn, role.model, setup, resume.fingerprint) if job_ids is None else job_ids
     daily = job_ids is None  # the queue's own run: its time counts towards the scoring time per day
     limit = settings.minutes_per_day * 60
@@ -145,7 +154,9 @@ def run(
     score = partial(stage_b.score_job, role, resume.text, settings=settings, ask=ask, shield=shield)
     if ids:
         out(f"AI scoring with {role.model}: {len(ids):,} jobs waiting...")
+    progress.step, progress.total = "AI scoring", len(ids)
     for number, job_id in enumerate(ids, 1):
+        progress.done = number - 1
         pause_or_stop()
         if daily and used_today(conn) + _seconds(held) >= limit:  # held failures' time counts too
             out(f"Today's scoring time ({_clock(limit)}) is used up; scoring continues tomorrow.")
@@ -186,6 +197,7 @@ def run(
         else:
             _save(conn, [(job_id, result)], role.model, resume.fingerprint, daily)
         tally = _count(tally, result, settings.ready_threshold)
+        progress.done = number
         if number % PROGRESS_EVERY == 0:
             out(f"  {number:,} of {len(ids):,} scored")
     _save(conn, held, role.model, resume.fingerprint, daily)

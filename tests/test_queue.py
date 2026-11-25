@@ -12,6 +12,7 @@ from test_stage_a import RESUME, FakeMeaning
 from test_tiles import RESUME_CLS
 
 from app import db, llm, questionnaire
+from app.collect import Progress
 from app.config import AIRole, AISettings, Config, ScoringSettings, SpendingSettings
 from app.council import spending
 from app.documents import privacy, tile_sets
@@ -506,3 +507,21 @@ def test_scoring_on_this_computer_counts_no_money(conn):
     add_job(conn, "RL Robot Engineer", description="Robots.", date_posted=posted(1))
     tally, _ = run(conn, FakeAI(), usage=USED)
     assert tally.scored == 1 and one(conn, MONEY) == (0, 0, 0, 0, 0, 0, 0) and spending.history(conn, "day") == []
+
+
+def test_progress_counts_the_scored_jobs_and_shows_the_pause_for_a_collection(conn, monkeypatch):
+    add_job(conn, "RL Intern", description="Taxes.", date_posted=posted(1))
+    add_job(conn, "RL Lead", description="Taxes.", date_posted=posted(2))
+    with conn:
+        conn.execute("INSERT INTO collect_runs (started_at) VALUES (?)", (datetime.now(UTC).isoformat(),))
+    progress, paused = Progress(), []
+
+    def finish_collection(seconds):
+        paused.append(progress.paused)
+        with conn:
+            conn.execute("UPDATE collect_runs SET finished_at = 'now'")
+
+    monkeypatch.setattr(queue.time, "sleep", finish_collection)
+    run(conn, FakeAI(), progress=progress)
+    assert paused == [True] and progress.paused is False  # waiting, then not
+    assert (progress.step, progress.done, progress.total) == ("AI scoring", 2, 2)

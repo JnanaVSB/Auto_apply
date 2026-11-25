@@ -294,7 +294,7 @@ def create_app(
 
     @app.get("/score/progress")
     async def score_progress(request: Request) -> Response:
-        return _page(request, "score_progress.html", scorer=request.app.state.scorer)
+        return _page(request, "score_progress.html", scorer=request.app.state.scorer, oob=True)
 
     @app.get("/answer-key")
     async def answer_key_page(request: Request) -> Response:
@@ -445,7 +445,7 @@ def create_app(
 
     @app.get("/collect/progress")
     async def collect_progress(request: Request) -> Response:
-        return _page(request, "collect_progress.html", collector=request.app.state.collector)
+        return _page(request, "collect_progress.html", collector=request.app.state.collector, oob=True)
 
     @app.get("/settings")
     async def settings_page(request: Request) -> Response:

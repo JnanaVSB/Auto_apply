@@ -50,6 +50,21 @@ STOPPED_HIRING_AFTER = 3  # runs in a row a board that listed jobs sends none be
 SKIP_SITE_AFTER = 5  # boards in a row with no answer at all before the rest of that site is skipped this run
 IN_FLIGHT = 3  # downloads open at once per site for each request per second allowed, as replies often take 2-3 s
 Output = Callable[[str], None]
+
+
+@dataclass
+class Progress:
+    """What a running collection, phone-book refresh or scoring has done so far, for the dashboard's progress view.
+    Fixed wording from the code only; the command line passes none and prints exactly as before."""
+
+    step: str = ""  # plain words, e.g. "Reading company boards"
+    done: int = 0
+    total: int = 0  # 0: no total known
+    new: int = 0  # a collection's new and updated jobs so far
+    updated: int = 0
+    paused: bool = False  # scoring waits for a collection
+
+
 Download = tuple[list[Job], int] | BaseException  # a board's jobs and skipped entries, or why it failed
 # A source first saved here is one you set or added: a Simplify list, extra_boards, Add job or Add company.
 SAVE_SOURCE = """INSERT INTO sources (name, etag, last_ok, found_by) VALUES (?, ?, ?, 'you') ON CONFLICT (name)
@@ -219,6 +234,7 @@ class _Run:
     fetcher: Fetcher
     roles: jobs.Roles
     out: Output
+    progress: Progress = field(default_factory=Progress)
     total: jobs.Counts = field(default_factory=jobs.Counts)
     failed: list[str] = field(default_factory=list)  # could not be downloaded
     investigate: list[str] = field(default_factory=list)  # downloaded, but the data looks wrong; nothing changed
@@ -226,6 +242,12 @@ class _Run:
     stopped_hiring: list[str] = field(default_factory=list)
     unreachable: set[str] = field(default_factory=set)  # sites skipped for the rest of this run
     skipped: Counter = field(default_factory=Counter)  # sources skipped, per unreachable site
+
+    def advance(self, step: str, done: int, total: int, part: jobs.Counts | None = None) -> None:
+        """Show where the run is; part is a source group's counts not yet added to the run's total."""
+        part = part or jobs.Counts()
+        self.progress.step, self.progress.done, self.progress.total = step, done, total
+        self.progress.new, self.progress.updated = self.total.new + part.new, self.total.updated + part.updated
 
     def check_internet(self) -> None:
         self.unreachable = {host for host in sorted(COLLECT_HOSTS) if not self.fetcher.reachable(host)}
@@ -309,12 +331,14 @@ class _Run:
         minutes = _plural(busiest // (60 * self.fetcher.per_second) + 1, "minute")
         self.out(f"Reading {_plural(len(boards), 'company board')}, all sites at the same time (about {minutes})...")
         counts, read = jobs.Counts(), 0
+        self.advance("Reading company boards", 0, len(boards))
         with closing(download_boards(self.fetcher, boards, self.unreachable)) as downloads:
             for number, (site, board, download) in enumerate(downloads, 1):
                 if download is None:
                     self.skipped[site] += 1
                 else:
                     read += self._read_board(board, download, board in extra_boards, counts) == "read"
+                self.advance("Reading company boards", number, len(boards), counts)
                 if number % PROGRESS_EVERY == 0:
                     self.out(f"  {number:,} of {len(boards):,} boards done")
         _add_up(self.total, counts)
@@ -464,22 +488,34 @@ def _next(results: Queue) -> tuple:
             return results.get(timeout=1)
 
 
-def collect(conn: sqlcipher3.Connection, config: Config, fetcher: Fetcher, out: Output = print) -> None:
+def collect(
+    conn: sqlcipher3.Connection,
+    config: Config,
+    fetcher: Fetcher,
+    out: Output = print,
+    progress: Progress | None = None,
+) -> None:
     """Read Simplify's lists, every board with all sites at once, then the feeds; each source all-or-nothing."""
-    run = _Run(conn, fetcher, jobs.Roles.from_settings(config.roles), out)
+    progress = progress or Progress()
+    run = _Run(conn, fetcher, jobs.Roles.from_settings(config.roles), out, progress)
     run.check_internet()
     with conn:
         run_id = conn.execute("INSERT INTO collect_runs (started_at) VALUES (?)", (now(),)).lastrowid
     outcome = "stopped"
     try:
-        for listing in config.sources.simplify_lists:
+        lists = config.sources.simplify_lists
+        for number, listing in enumerate(lists):
+            run.advance("Reading Simplify's lists", number, len(lists))
             run.read_simplify(listing)
+        run.advance("Reading Simplify's lists", len(lists), len(lists))
         run.read_boards(config.sources.extra_boards)
-        for name in FEEDS:  # after the boards, so a board's job is known first
+        for number, name in enumerate(FEEDS):  # after the boards, so a board's job is known first
+            run.advance("Reading job feeds", number, len(FEEDS))
             if name in config.sources.feeds:
                 run.read_feed(name, config.roles.keywords)
             else:
                 run.switch_off(name)
+        run.advance("Reading job feeds", len(FEEDS), len(FEEDS))
         outcome = "done"
     except KeyboardInterrupt:
         outcome = "cancelled"

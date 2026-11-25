@@ -15,6 +15,7 @@ from pathlib import Path
 import sqlcipher3
 
 from app import collect, db, phonebook
+from app.collect import Progress
 from app.config import Config, ConfigError, load_config
 from app.fetch import Fetcher, Guarded
 from app.keychain import KeychainError
@@ -40,6 +41,9 @@ class Collector:
     collection_wanted: bool = False  # asked for while a refresh runs: it runs as soon as the refresh pauses
     refresh_paused: bool = False  # a collection runs inside a paused refresh
     notice: str | None = None  # why the last "Collect now" did not start; shown once on the Collect page
+    progress: Progress = field(default_factory=Progress)
+    started: datetime | None = None
+    ended: datetime | None = None
     first: bool = False  # this dashboard started the first collection by itself; the Summary shows how it goes
     _thread: threading.Thread | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
@@ -48,6 +52,13 @@ class Collector:
     @property
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
+
+    @property
+    def seconds(self) -> int | None:
+        """Whole seconds the run took, or has taken so far; None before any run."""
+        if self.started is None:
+            return None
+        return int(((self.ended or datetime.now(UTC)) - self.started).total_seconds())
 
     def start(self, task: str = "collect") -> str | None:
         """Start a collection, or with task "refresh" a phone-book refresh; returns why it could not start, or None."""
@@ -76,6 +87,7 @@ class Collector:
         def begin(*lines: str) -> None:  # the run has its lock (or waits for a refresh to pause): say so at once
             if not answer["ready"].is_set():
                 self.task, self.lines, self.state = task, list(lines), "running"
+                self.progress, self.started, self.ended = Progress(), datetime.now(UTC), None
                 answer["ready"].set()
 
         try:
@@ -108,22 +120,28 @@ class Collector:
             log.error("Unexpected error in a collection: %s", type(error).__name__)
             self._end(answer, f"something went wrong ({type(error).__name__}). Try again; the command shows more.")
         finally:
+            if "refused" not in answer:  # a refused start leaves the last run's times alone
+                self.ended = datetime.now(UTC)
             self.collection_wanted = self.refresh_paused = False
             answer["ready"].set()
 
     def _collect(self, config: Config, fetcher: Guarded, shared: sqlite3.Connection) -> None:
         with closing(shared), closing(db.connect(self.data_dir)) as conn:
-            collect.collect(conn, config, fetcher, self.lines.append)
+            collect.collect(conn, config, fetcher, self.lines.append, self.progress)
 
     def _refresh(self, config: Config, fetcher: Guarded, shared: sqlite3.Connection) -> None:
         """A refresh that pauses for collections: one asked for here runs in this thread, one from a terminal is
         waited for; then the refresh continues where it stopped."""
         while True:
             with closing(shared), closing(db.connect(self.data_dir)) as conn:
-                outcome = phonebook.refresh(conn, config, fetcher, self.lines.append)
+                outcome = phonebook.refresh(conn, config, fetcher, self.lines.append, self.progress)
             if self.collection_wanted:  # also when the refresh ended just before it could pause
                 self.collection_wanted, self.refresh_paused, self.task = False, True, "collect"
-                self._collect(config, fetcher, collect.lock_for_collection(self.data_dir))
+                refreshing, self.progress = self.progress, Progress()  # the page shows the collection's numbers
+                try:
+                    self._collect(config, fetcher, collect.lock_for_collection(self.data_dir))
+                finally:
+                    self.progress = refreshing
                 self.refresh_paused, self.task = False, "refresh"
                 if outcome == "paused":
                     self.lines.append(RESUMED)

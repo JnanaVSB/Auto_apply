@@ -32,7 +32,7 @@ class FakeRun:
         if not hold:
             self.release.set()
 
-    def __call__(self, conn, config, checker, setup, resume, *, job_ids=None, stop, out):
+    def __call__(self, conn, config, checker, setup, resume, *, job_ids=None, stop, out, progress):
         self.calls.append({"job_ids": job_ids, "model": config.ai.evaluator.model})
         out("AI scoring with the stand-in...")
         while not self.release.wait(0.01):
@@ -75,7 +75,7 @@ def test_score_now_runs_beside_the_dashboard_and_shows_its_lines(client, run, da
     assert reply.headers["location"] == "/collect#scoring"
     wait_until_idle(app_scorer(client))
     text = client.get("/collect").text
-    assert "AI scoring with the stand-in..." in text and "Finished." in text
+    assert "AI scoring with the stand-in..." in text and "Scoring finished" in text
     assert run.calls == [{"job_ids": None, "model": settings(data_dir).ai.evaluator.model}]
 
 
@@ -123,7 +123,7 @@ def test_a_failed_run_says_why_and_pauses_automatic_scoring(client, run, data_di
     client.post("/score", data={"csrf_token": csrf(client)})
     wait_until_idle(app_scorer(client))
     text = client.get("/collect").text
-    assert "Error: Ollama isn&#39;t running: start it with `ollama serve`." in text and "Could not finish." in text
+    assert "Error: Ollama isn&#39;t running: start it with `ollama serve`." in text and "Could not finish<" in text
     assert "waits 30 minutes before trying again" in text
     assert app_scorer(client).failed_at is not None
 
@@ -133,7 +133,7 @@ def test_a_database_error_in_a_run_is_said_plainly_like_the_terminal_does(client
     client.post("/score", data={"csrf_token": csrf(client)})
     wait_until_idle(app_scorer(client))
     text = client.get("/collect").text
-    assert "Could not finish." in text and "something went wrong" not in text
+    assert "Could not finish<" in text and "something went wrong" not in text
 
 
 def test_ollama_text_in_a_stopped_run_is_shown_as_plain_text(client, run):
@@ -403,3 +403,31 @@ def test_stop_works_while_scoring_has_let_go_of_the_card(client, conn, run, read
     client.post("/score/stop", data={"csrf_token": csrf(client)})
     wait_until_idle(state)
     assert state.state == "stopped" and not state.holding
+
+
+def test_each_scoring_run_starts_with_fresh_counters_and_times(client, run):
+    state = app_scorer(client)
+    assert state.seconds is None and state.started is None
+    state.start()
+    wait_until_idle(state)
+    first, started = state.progress, state.started
+    first.done = 5
+    assert state.ended >= started and state.seconds >= 0
+    state.start()
+    wait_until_idle(state)
+    assert state.progress is not first and state.progress.done == 0 and state.started >= started
+
+
+def test_scoring_shows_paused_while_it_has_let_go_of_the_card(client, conn, run, ready, monkeypatch):
+    monkeypatch.setattr(scorer.queue, "PAUSE_CHECK_SECONDS", 0.01)
+    state = app_scorer(client)
+    run.release.clear()
+    state.start()
+    wait_for(lambda: state.holding)
+    assert not state.progress.paused
+    collection(conn)
+    wait_for(lambda: state.progress.paused)
+    collection(conn, finished=True)
+    wait_for(lambda: state.holding and not state.progress.paused)
+    run.release.set()
+    wait_until_idle(state)

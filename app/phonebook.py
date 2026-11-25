@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 import sqlcipher3
 
 from app import collect, db, jobs
-from app.collect import CollectError, Download, Output, now
+from app.collect import CollectError, Download, Output, Progress, now
 from app.config import Config, load_config
 from app.fetch import COLLECT_HOSTS, COMMON_CRAWL, Fetcher, FetchError, Guarded, NotFound, Unreachable
 from app.sources import BOARD_HOSTS, SourceError, board_of, hn, simplify, untagged_json
@@ -141,13 +141,16 @@ def _names(text: str) -> tuple[set[str], int, int]:
     return names, read, damaged
 
 
-def read_common_crawl(conn: sqlcipher3.Connection, fetcher: Fetcher, out: Output) -> tuple[int, int, int]:
+def read_common_crawl(
+    conn: sqlcipher3.Connection, fetcher: Fetcher, out: Output, progress: Progress | None = None
+) -> tuple[int, int, int]:
     """Take board names from the newest crawls' index, one page at a time, each page saved as it is read.
 
     A site whose part fails is skipped until the next refresh, and said at once; after OVERLOADED_AFTER failed parts
     in a row, or when the index stops answering, the rest waits for the next refresh (each failure already took
     minutes of retries). Returns new names, damaged index lines, and how many parts failed.
     """
+    progress = progress or Progress()
     new = damaged = failed = in_a_row = 0
     for crawl in _newest_crawls(untagged_json(fetcher, CRAWLS)):
         for host in BOARD_HOSTS:
@@ -157,7 +160,7 @@ def read_common_crawl(conn: sqlcipher3.Connection, fetcher: Fetcher, out: Output
             if not new and not damaged and not failed:  # said once, before the first part to read
                 out(READING)
             try:
-                found, bad = _read_part(conn, fetcher, crawl, host, part, out)
+                found, bad = _read_part(conn, fetcher, crawl, host, part, out, progress)
             except Unreachable:
                 raise
             except (FetchError, SourceError) as error:
@@ -175,7 +178,7 @@ def read_common_crawl(conn: sqlcipher3.Connection, fetcher: Fetcher, out: Output
 
 
 def _read_part(
-    conn: sqlcipher3.Connection, fetcher: Fetcher, crawl: str, host: str, part: str, out: Output
+    conn: sqlcipher3.Connection, fetcher: Fetcher, crawl: str, host: str, part: str, out: Output, progress: Progress
 ) -> tuple[int, int]:
     """One site's pages in one crawl; "not found" means the index has nothing there. New names and damaged lines."""
     query = f"https://{COMMON_CRAWL}/{crawl}-index?url={host}/*&output=json&fl=url"
@@ -188,7 +191,9 @@ def _read_part(
         raise SourceError("its page count looks different from usual")
     new = damaged = 0
     out(f"Common Crawl {crawl}, {host}: {count:,} index page{'' if count == 1 else 's'} to read")
+    progress.step, progress.total = "Reading Common Crawl", count
     for page in range(count):
+        progress.done = page + 1
         if _done(conn, f"{part}:{page}"):
             continue
         if page and page % PAGES_NOTE_EVERY == 0:
@@ -207,25 +212,31 @@ def _read_part(
     return new, damaged
 
 
-def read_lists(conn: sqlcipher3.Connection, fetcher: Fetcher, config: Config, out: Output) -> list[str]:
+def read_lists(
+    conn: sqlcipher3.Connection, fetcher: Fetcher, config: Config, out: Output, progress: Progress | None = None
+) -> list[str]:
     """Take board names from every job-board link in Simplify's lists and in your phone-book lists.
 
     Returns a line for each list that could not be read.
     """
     lists = [(listing.url, "simplify") for listing in config.sources.simplify_lists]
     lists += [(url, "list:" + "/".join(urlsplit(url).path.split("/")[1:3])) for url in config.sources.phonebook_lists]
+    progress = progress or Progress()
+    progress.step, progress.done, progress.total = "Reading job lists", 0, len(lists)
     failed = []
-    for url, found_by in lists:  # found_by names the list, e.g. list:vanshb03/New-Grad-2027
+    for number, (url, found_by) in enumerate(lists, 1):  # found_by names the list, e.g. list:vanshb03/New-Grad-2027
         label = collect.source_label(simplify.source_name(url)) if found_by == "simplify" else found_by[5:]
         try:
             text = fetcher.get_text(url)
         except FetchError as error:
             failed.append(f"{label} could not be read ({error}); try again later.")
+            progress.done = number
             continue
         names = {board for board in map(board_of, LINK.findall(text)) if board}
         with conn:
             found = _add_names(conn, names, found_by)
         out(f"{label}: {len(names):,} boards linked, {found:,} new names")
+        progress.done = number
     return failed
 
 
@@ -243,13 +254,17 @@ def _hiring_threads(fetcher: Fetcher | Guarded) -> list[dict]:
     return threads
 
 
-def read_hn(conn: sqlcipher3.Connection, fetcher: Fetcher | Guarded, out: Output) -> tuple[int, int, int]:
+def read_hn(
+    conn: sqlcipher3.Connection, fetcher: Fetcher | Guarded, out: Output, progress: Progress | None = None
+) -> tuple[int, int, int]:
     """Take board names from the top-level comments not read yet, each comment saved as it is read.
 
     A thread grows all month, so each comment has its own "done" mark, and only names are kept from it. A comment
     that looks changed is asked again next time, and said once the others are saved. Returns the comments read, how
     many linked a board, and the new names.
     """
+    progress = progress or Progress()
+    progress.step, progress.done, progress.total = "Reading Hacker News", 0, 0
     read = linked = new = changed = 0
     for thread in _hiring_threads(fetcher):
         for number in hn.comments_of(thread):
@@ -268,6 +283,7 @@ def read_hn(conn: sqlcipher3.Connection, fetcher: Fetcher | Guarded, out: Output
                 new += _add_names(conn, boards, "hackernews")
                 conn.execute(DONE, (part, now()))
             read, linked = read + 1, linked + bool(boards)
+            progress.done = read
             if read % PROGRESS_EVERY == 0:
                 out(f"  {read:,} Hacker News comments read")
     if changed:
@@ -336,11 +352,14 @@ def _check(
     return result
 
 
-def check_names(conn: sqlcipher3.Connection, fetcher: Fetcher, roles: jobs.Roles, out: Output) -> Counter:
+def check_names(
+    conn: sqlcipher3.Connection, fetcher: Fetcher, roles: jobs.Roles, out: Output, progress: Progress | None = None
+) -> Counter:
     """Ask each site's API about every name not checked yet, all sites at the same time.
 
     Then once more for the names the cross-check added meanwhile; a name is asked at most once per refresh.
     """
+    progress = progress or Progress()
     results, titles, asked = Counter(), {}, set()  # titles: each board's job titles, for the cross-check
     round_start = _round(conn)[0]
     for _ in range(2):
@@ -350,20 +369,29 @@ def check_names(conn: sqlcipher3.Connection, fetcher: Fetcher, roles: jobs.Roles
         if not names:
             break
         out(f"Checking {len(names):,} names with each site's own API...")
+        progress.step, progress.done, progress.total = "Checking names", 0, len(names)
         with closing(collect.download_boards(fetcher, list(names), set())) as downloads:
             for number, (_, board, download) in enumerate(downloads, 1):
                 results[_check(conn, board, names[board], download, titles, roles)] += 1
+                progress.done = number
                 if number % PROGRESS_EVERY == 0:
                     out(f"  {number:,} of {len(names):,} checked")
     return results
 
 
-def refresh(conn: sqlcipher3.Connection, config: Config, fetcher: Fetcher | Guarded, out: Output = print) -> str:
+def refresh(
+    conn: sqlcipher3.Connection,
+    config: Config,
+    fetcher: Fetcher | Guarded,
+    out: Output = print,
+    progress: Progress | None = None,
+) -> str:
     """Find new board names, check them, and record the refresh; what is done is kept if it stops midway.
 
     Returns the outcome: done, partial (a source failed), or paused (a collection is waiting; the next refresh
     continues the same round).
     """
+    progress = progress or Progress()
     if not any(fetcher.reachable(site) for site in sorted(COLLECT_HOSTS)):
         raise CollectError("No internet connection: none of the job sites could be reached. Check it and try again.")
     fetcher = Guarded(fetcher, lambda: _pause_if_asked(config))
@@ -379,13 +407,13 @@ def refresh(conn: sqlcipher3.Connection, config: Config, fetcher: Fetcher | Guar
         out(line)
 
     try:
-        failed = read_lists(conn, fetcher, config, say)
+        failed = read_lists(conn, fetcher, config, say, progress)
         for line in failed:
             say(line)
         complete = not failed
         if config.sources.hacker_news:
             try:
-                read, linked, new = read_hn(conn, fetcher, say)
+                read, linked, new = read_hn(conn, fetcher, say, progress)
                 say(
                     f"Hacker News: {read:,} new comments read, {linked:,} with a readable board link, {new:,} new names"
                 )
@@ -393,13 +421,14 @@ def refresh(conn: sqlcipher3.Connection, config: Config, fetcher: Fetcher | Guar
                 complete = False
                 say(f"Hacker News could not be read ({error}). Names found so far are kept; tried again next time.")
         try:
-            new, damaged, failed = read_common_crawl(conn, fetcher, say)  # failed parts are said as they happen
+            # failed parts are said as they happen
+            new, damaged, failed = read_common_crawl(conn, fetcher, say, progress)
             complete = complete and not failed
             say(f"Common Crawl: {new:,} new names" + (f" ({damaged:,} damaged index lines skipped)" if damaged else ""))
         except (FetchError, SourceError) as error:
             complete = False
             say(f"Common Crawl's index could not be read ({error}). Names found so far are kept; try again later.")
-        results = check_names(conn, fetcher, jobs.Roles.from_settings(config.roles), say)
+        results = check_names(conn, fetcher, jobs.Roles.from_settings(config.roles), say, progress)
         checked = (
             f"Checked {results.total():,} names: {results['added']:,} added (read on every collection from now on), "
             f"{results['empty']:,} with no jobs yet (asked again next round), {results['not found']:,} not found, "

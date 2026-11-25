@@ -1,6 +1,7 @@
 """The phone-book refresh, with a made-up Common Crawl index, a fake web and a throwaway database."""
 
 import json
+import shutil
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
@@ -8,7 +9,8 @@ import httpx
 import pytest
 from helpers import ACME_JOB, LIST, FakeWeb, add_job, ashby_job, board_job, entry, one, settings
 
-from app import collect, fetch, phonebook
+from app import collect, db, fetch, phonebook
+from app.collect import Progress
 from app.config import SimplifyList, SourceSettings
 from app.sources import BOARD_HOSTS
 
@@ -418,3 +420,41 @@ def test_the_cross_check_compares_job_titles(conn, data_dir):
     ashby = {"jobs": [ashby_job(id=f"a-{n}", title=title) for n, title in enumerate(TITLES)]}
     refresh(conn, data_dir, crawl_pages(LEVER_URLS) | {LEVER_ACME: lever_jobs, LEVER_GONE: 404, ASHBY_ACME: ashby})
     assert results(conn)["ashby:acme"] == "to confirm"
+
+
+def watched(conn, data_dir, pages, sources=NO_LISTS):
+    """One refresh with a Progress; returns each printed line with the progress (step, done, total) at that moment."""
+    progress, seen = Progress(), []
+    config = settings(data_dir).model_copy(update={"sources": sources})
+    with closing(fetch.Fetcher(httpx.MockTransport(FakeWeb(pages)))) as fetcher:
+        phonebook.refresh(conn, config, fetcher, lambda line: seen.append((line, *vars(progress).values())), progress)
+    return seen, progress
+
+
+def test_progress_follows_the_index_pages_and_the_names_checked(conn, data_dir):
+    host = "jobs.lever.co"
+    pages = crawl_pages(LEVER_URLS) | BOARDS_PAGES | {INDEX.format(host) + "&showNumPages=true": {"pages": 12}}
+    pages |= {INDEX.format(host) + f"&page={page}": index_page() for page in range(1, 12)}
+    seen, progress = watched(conn, data_dir, pages)
+    page_line = next(row for row in seen if row[0] == "  page 11 of 12")
+    assert page_line[1:4] == ("Reading Common Crawl", 11, 12)
+    assert progress.step == "Checking names" and progress.done == progress.total > 0
+
+
+def test_progress_follows_the_lists(conn, data_dir):
+    other = httpx.Response(200, text="| Acme | [Apply](https://jobs.ashbyhq.com/MdCo/123) | https://acme.example |")
+    seen, progress = watched(conn, data_dir, crawl_pages() | {LIST: [entry(url=ACME_JOB)], OTHER_LIST: other}, LISTS)
+    assert [row[1:4] for row in seen[:2]] == [
+        ("Reading job lists", 0, 2),
+        ("Reading job lists", 1, 2),
+    ]  # said, then counted
+    assert progress.paused is False and progress.new == progress.updated == 0  # a collection's numbers only
+
+
+def test_the_printed_lines_are_the_same_without_a_progress(conn, data_dir, tmp_path):
+    other = tmp_path / "other"
+    shutil.copytree(data_dir, other)  # the same start for both runs
+    seen, _ = watched(conn, data_dir, crawl_pages(LEVER_URLS) | BOARDS_PAGES)
+    with closing(db.connect(other)) as twin:  # the same start, no Progress passed
+        lines, _ = refresh(twin, data_dir, crawl_pages(LEVER_URLS) | BOARDS_PAGES)
+    assert [row[0] for row in seen] == lines

@@ -13,6 +13,7 @@ import sqlcipher3
 from rapidfuzz import fuzz
 
 from app import db
+from app.collect import Progress
 from app.config import ScoringSettings
 from app.resume import CONTROL, Resume
 from app.scoring.files import FILES, SKILLS
@@ -143,6 +144,7 @@ def run(
     stop: Callable[[], None] = lambda: None,
     out: Callable[[str], None] = print,
     only: list[int] | None = None,
+    progress: Progress | None = None,
 ) -> int:
     """Check every open job without an up-to-date check (or just those of `only`), newest first; returns how many
     were checked.
@@ -150,6 +152,7 @@ def run(
     Saved BATCH jobs at a time, all-or-nothing, so an interrupted run loses at most one batch. `stop` is called
     between batches and raises to stop.
     """
+    progress = progress or Progress()
     rule = {"min_shared": MIN_SHARED_SKILLS, "skills": settings.skills_threshold, "meaning": settings.meaning_threshold}
     with conn:  # the thresholds may have changed since the last run
         conn.execute(f"UPDATE stage_a SET passed = ({PASSES}) WHERE passed IS NOT ({PASSES})", rule)  # noqa: S608 (fixed SQL)
@@ -159,6 +162,7 @@ def run(
         ids = [job_id for job_id in ids if job_id in wanted]
     if ids:
         out(f"Quick check: {len(ids):,} jobs to check, newest first...")
+    progress.step, progress.done, progress.total = "Quick check", 0, len(ids)
     for start in range(0, len(ids), BATCH):
         stop()
         chosen = json.dumps(ids[start : start + BATCH])
@@ -176,7 +180,7 @@ def run(
                 f"UPDATE stage_a SET passed = ({PASSES}) WHERE job_id IN (SELECT value FROM json_each(:ids))",  # noqa: S608 (fixed SQL)
                 rule | {"ids": chosen},
             )
-        done = min(start + BATCH, len(ids))
+        done = progress.done = min(start + BATCH, len(ids))
         if done % PROGRESS_EVERY == 0 or done == len(ids):
             out(f"  {done:,} of {len(ids):,} checked")
     return len(ids)
