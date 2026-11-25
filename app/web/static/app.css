@@ -133,7 +133,7 @@
   --tap: 3rem;           /* 48 px touch targets below 64rem */
   --control: 2.5rem;     /* 40 px controls with a mouse */
   --rail: 4.25rem;       /* the icon rail, with the clear margin that lets it float */
-  --rail-open: 13.5rem;  /* the rail widened with its words, over the page */
+  --rail-open: 13.5rem;  /* the rail widened with its words, beside the page */
   --lane-min: 11rem;     /* Tracker: lanes share the width down to this, then the board scrolls inside its box */
   color-scheme: light dark;
 }
@@ -397,11 +397,8 @@ table { font-variant-numeric: tabular-nums; }
    could not show through it. Each piece below adds its own shape. */
 .skip, .rail::before, .topbar, .dock > summary { background: var(--glass); box-shadow: var(--glass-shadow); }
 .sheet, dialog.ask { background: var(--glass-over); box-shadow: var(--glass-shadow); }
-.rail::before, .dock > summary { backdrop-filter: var(--lens); -webkit-backdrop-filter: none; }
-/* The job card under the pointer bends the picture at its edges as the menu does, one card at a time (the bend on
-   every card cost 60-80 % of the scrolling frames, on one about 1-2 %). */
-:is(.list-cards .jobs tr, .tcard:not(.stale, .sortable-ghost)):hover { backdrop-filter: var(--lens);
-  -webkit-backdrop-filter: none; }
+.rail::before, .dock > summary, :is(.list-cards .jobs tr, .tcard:not(.stale, .sortable-ghost)):hover {
+  backdrop-filter: var(--lens); -webkit-backdrop-filter: none; }  /* ^ the job card under the pointer: one at a time */
 /* Edge light: the lit ring (--rim) on every pane and frame piece that has a plain rim, drawn by a layer over the
    border and clipped to a 1 px ring (two masks, the inner one excluded), so the body stays empty. Under the pointer
    the ring brightens; nothing moves or loops. Left out: the cost bar and the menu panel, which scroll inside
@@ -465,8 +462,8 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
 /* The rail: a slim pill of icons at the top of the window, only as tall as its items. Under the pointer or keyboard
    focus it widens and the page glides over beside it (below), and each item shows its words beside the icon; the item
    clips the words, so they are revealed as the rail grows, and they stay in the page for screen readers either way.
-   The rail itself is a clear column; its glass is a separate slab (::before) floating --inset in from its edges, with
-   a deep soft shadow, so the backdrop shows all round it. */
+   The rail itself is clear; its glass is a separate slab (::before) floating --inset in from its edges, with a deep
+   soft shadow, so the backdrop shows all round it. */
 .rail { --floor: 2.5rem; --inset: var(--space-3); position: sticky; top: env(safe-area-inset-top); z-index: 25;
   align-self: start; anchor-name: --rail;
   width: var(--rail); max-height: calc(100dvh - env(safe-area-inset-top)); overflow: hidden auto; display: flex;
@@ -477,8 +474,9 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
   left: calc(env(safe-area-inset-left) + var(--inset)); width: calc(var(--rail) - 2 * var(--inset));
   border-radius: var(--radius-float); }
 /* The slab ends where the rail's items end (anchored to the rail, so it stays put when a low window scrolls the
-   rail); a browser without anchor positioning drops these two lines and keeps the window-high slab above. */
-.rail::before, .rail::after { top: calc(anchor(--rail top) + var(--inset)); bottom: calc(anchor(--rail bottom) + var(--inset)); }
+   rail). A browser without anchor positioning drops the line and keeps the window-high slab above; one that cannot
+   resolve this anchor takes the fallback, the same window-high slab. */
+.rail::before, .rail::after { bottom: calc(anchor(--rail bottom, 0px) + var(--inset)); }
 .rail::before { border: 1px solid var(--glass-line); }  /* ::after is its lit ring (Edge light, above) */
 .rail:is(:hover, :focus-within) { width: var(--rail-open); }
 .rail:is(:hover, :focus-within)::before, .rail:is(:hover, :focus-within)::after {
@@ -488,19 +486,22 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
 }
 /* The open rail pushes the page instead of covering it: the page is always laid out --push narrower than its column
    (room kept free on the right) and slides into that room with the rail, in the rail's own timing. A slide moves the
-   page as one picture, so nothing re-flows and the glide stays smooth: widening the page's column instead re-flowed
-   every card on each frame (35-58 frames a second on the Jobs cards and the Tracker on a large window). The kept layer
-   (will-change) is what makes the slide cheap, but it would hold a question dialog (fixed, inside the page) to the
-   page instead of the window, and under the rail; so while one is open the page has no layer and moves by `left`,
-   which leaves the dialog on the window. */
-@media (width >= 40rem) {
+   page as one picture, so nothing re-flows and the glide stays smooth (widening the page's column instead re-flowed
+   every card on each frame, too slow on a large window). Only with a pointer that hovers and from 70rem, where the
+   Jobs table fits beside the room; on touch and narrower windows the rail covers the page and the page has its full
+   width. The kept layer (will-change) is what makes the slide cheap, but it would hold anything fixed inside the page
+   to the page instead of the window, and under the rail: a question dialog, and the copy a touch drag of a Tracker
+   card follows the finger with. While one is there the page has no layer and moves by `left`, which leaves them on
+   the window. */
+@media (width >= 70rem) and (hover: hover) {
   .app { --push: calc(var(--rail-open) - var(--rail)); overflow-x: clip; }
   .content { position: relative; left: 0; padding-right: calc(var(--push) + env(safe-area-inset-right)); }
-  .app:not(:has(dialog.ask[open])) > .content { will-change: translate; }
+  .app:not(:has(dialog.ask[open], .sortable-chosen)) > .content { will-change: translate; }
   .app:has(> .rail:is(:hover, :focus-within)) > .content { translate: var(--push) 0; }
-  .app:has(> .rail:is(:hover, :focus-within)):has(dialog.ask[open]) > .content { translate: none; left: var(--push); }
+  .app:has(> .rail:is(:hover, :focus-within)):has(dialog.ask[open], .sortable-chosen) > .content { translate: none;
+    left: var(--push); }
 }
-@media (width >= 40rem) and (prefers-reduced-motion: no-preference) {
+@media (width >= 70rem) and (hover: hover) and (prefers-reduced-motion: no-preference) {
   .content { transition: translate var(--settle) var(--ease-out), left var(--settle) var(--ease-out); }
 }
 .brand-mark { display: grid; place-items: center; width: 2rem; height: 2rem; margin: var(--space-1) auto var(--space-2);
@@ -709,8 +710,9 @@ select option { background: var(--slab); color: var(--text); }  /* the list itse
 .stacked > h2:first-of-type { margin-top: var(--space-2); }
 .login { display: grid; gap: var(--space-2); }
 /* The sign-in field is a clear inset like every field, no tint: a visible pale edge and an inner shade that sets it
-   into the glass; the typed dots carry the words' dark edge. */
-.login input { border-color: rgb(255 255 255 / 48%); box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%); }
+   into the glass; the typed dots take the words' dark edge (a field never inherits it by itself). */
+.login input { border-color: rgb(255 255 255 / 48%); box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%);
+  text-shadow: inherit; }
 /* A page's own form (Settings' pages, Add, Questionnaire …) is a clear pane; on Settings each section is one. */
 main > :is(form.stacked:not(.grouped), section:has(> form.stacked)), :is(.settings, .grouped) > section { position: relative;
   max-width: 44rem; padding: var(--space-5); border: 1px solid var(--pane-line); border-radius: var(--radius-l);
@@ -1334,15 +1336,16 @@ main:has(.board) { max-width: none; }
 .ring-track { stroke: var(--lift); }
 .ring-arc { stroke: var(--accent); stroke-linecap: round; }
 .ring .icon { width: 1.5rem; height: 1.5rem; color: var(--accent); }
-/* The page's width: all of it beside the rail up to 120rem, then centred there. A wide and tall window (80rem by
-   61rem, or 90rem by 58rem, and up) holds the whole page without scrolling: below the cost bar, the last two rows
+/* The page's width: all of it beside the rail up to 120rem, then centred there. A wide and tall window (89.25rem by
+   61rem, or 99.25rem by 58rem, and up: 80 and 90 plus the room the menu's push keeps, so the page itself is as wide
+   as before) holds the whole page without scrolling: below the cost bar, the last two rows
    share the height left. The chart, the gauge and the pipeline's stacks grow with their rows (down to 6rem and
    5rem), and the needs-attention list scrolls inside its pane, fading out at its foot. Where the browser can, the
    whole page then grows in proportion (zoom) until it meets the gutters beside the rail or below the cost bar;
    elsewhere it stops at 120rem by 75rem, centred. A window too short for every pane's least height scrolls as
    usual. */
 main:has(> .summary-page) { max-width: 120rem; margin-inline: auto; }
-@media (width >= 90rem) and (height >= 58rem), (width >= 80rem) and (height >= 61rem) {
+@media (width >= 99.25rem) and (height >= 58rem), (width >= 89.25rem) and (height >= 61rem) {
   .content:has(> main > .summary-page) { display: flex; flex-direction: column;
     height: calc(100dvh - env(safe-area-inset-top)); }
   main:has(> .summary-page) { flex: 1; min-height: 0; display: flex; flex-direction: column;

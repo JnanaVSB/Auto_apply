@@ -164,10 +164,11 @@ the next refresh continues where it stopped. Nothing is ever deleted.
 ```bash
 python -m app.web
 ```
-Opens the jobs dashboard in your browser at http://127.0.0.1:8765. It works on this computer only, unless you set up your phone or a second laptop: see [docs/phone-setup.md](docs/phone-setup.md) and [docs/second-laptop.md](docs/second-laptop.md). The first time,
-it opens a page where you choose a dashboard password (12+ characters; use a different one from your master
-password), using the setup code it prints in the terminal; then the Setup steps follow. To type the password in the
-terminal instead, run `python -m app.web --password-in-terminal`. Press Ctrl+C in the terminal to stop it.
+Opens the jobs dashboard in your browser at http://127.0.0.1:8765. It works on this computer only, unless you set
+up your phone or a second laptop: see [docs/phone-setup.md](docs/phone-setup.md) and
+[docs/second-laptop.md](docs/second-laptop.md). The first time, it opens a page where you choose a dashboard password
+(12+ characters; use a different one from your master password), using the setup code it prints in the terminal;
+then the Setup steps follow. To type the password in the terminal instead, run `python -m app.web --password-in-terminal`. Press Ctrl+C in the terminal to stop it.
 - **Jobs:** every saved job, 50 per page, with filters (source, level, US location, remote, date posted, role category,
   term, sponsorship, status and reason, added by you, not interested) and sorting. Filters stay in the page address, so
   you can bookmark a view. Search ignores capital letters only for English letters (A–Z): "société" does not find

@@ -71,15 +71,31 @@ def test_rail_items_carry_their_full_names(client):
     assert "title=" not in rail
 
 
-def test_the_open_rail_slides_the_page_over_and_keeps_a_dialog_on_the_window():
+PUSH = "@media (width >= 70rem) and (hover: hover) {"  # a pointer that hovers, a window the Jobs table fits
+
+
+def test_the_open_rail_slides_the_page_over_and_keeps_fixed_things_on_the_window():
     css = re.sub(r"/\*.*?\*/", "", (main.HERE / "static" / "app.css").read_text(), flags=re.S)
     rail = re.search(r"\n\.rail \{([^}]*)\}", css)[1]
     assert "max-height:" in rail and " height:" not in rail and "align-self: start" in rail  # only as tall as its items
-    push = css[css.index("@media (width >= 40rem) {\n  .app { --push") :]
-    push = push[: push.index("\n}\n")]  # the phone layout (below 40rem) has no rail and is left alone
-    assert ".app:has(> .rail:is(:hover, :focus-within)) > .content { translate: var(--push) 0; }" in push
-    assert ".app:not(:has(dialog.ask[open])) > .content { will-change: translate; }" in push  # no layer with a dialog
-    assert ":has(dialog.ask[open]) > .content { translate: none; left: var(--push); }" in push  # moved by left instead
-    assert "grid-template-columns" not in push and "transition" not in push  # no re-flow; motion only below
-    motion = re.search(r"@media \(width >= 40rem\) and \(prefers-reduced-motion: no-preference\) \{([^}]*)\}", css)[1]
-    assert "transition: translate var(--settle)" in motion  # reduced motion: an instant change
+    start = css.index(PUSH + "\n")
+    block = css[start : css.index("\n}\n", start)]
+    found = {
+        " ".join(head.split()): " ".join(body.split()) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", block)
+    }
+    has_fixed = ":has(dialog.ask[open], .sortable-chosen)"  # a question, a touch-dragged card's copy
+    assert found == {
+        ".app": "--push: calc(var(--rail-open) - var(--rail)); overflow-x: clip;",  # the room, no sideways scroll
+        ".content": "position: relative; left: 0; padding-right: calc(var(--push) + env(safe-area-inset-right));",
+        f".app:not({has_fixed}) > .content": "will-change: translate;",  # no layer holding fixed things to the page
+        ".app:has(> .rail:is(:hover, :focus-within)) > .content": "translate: var(--push) 0;",
+        f".app:has(> .rail:is(:hover, :focus-within)){has_fixed} > .content": "translate: none; left: var(--push);",
+    }
+    motion = re.search(re.escape(PUSH[:-2]) + r" and \(prefers-reduced-motion: no-preference\) \{([^}]*)\}", css)[1]
+    assert " ".join(motion.split()) == (  # reduced motion: an instant change
+        ".content { transition: translate var(--settle) var(--ease-out), left var(--settle) var(--ease-out);"
+    )
+    rest = css.replace(block, "").replace(motion, "")
+    for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", rest):  # nothing else moves the page
+        if head.strip().endswith(".content"):
+            assert not re.search(r"(?:^|;)\s*(?:translate|left|will-change)\s*:", body), head

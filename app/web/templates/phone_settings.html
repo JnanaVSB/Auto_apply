@@ -5,12 +5,12 @@
 <p><a href="/settings">Back to Settings</a></p>
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if restart %}<p class="result" role="status">Saved. Restart the dashboard to use it.</p>{% endif %}
-<p>Open the dashboard on your phone or another laptop of yours, through your own Tailscale network. Nothing outside it can
-  reach the dashboard, and it stays off until you save an address here (the guides: <code>docs/phone-setup.md</code>,
-  and <code>docs/second-laptop.md</code> for a laptop).</p>
+<p>Open the dashboard on your phone or another laptop of yours, through your own Tailscale network. Nothing outside
+  it can reach the dashboard, and it stays off until you save an address here (the guides:
+  <code>docs/phone-setup.md</code>, and <code>docs/second-laptop.md</code> for a laptop).</p>
 {% if remote %}
 <p>Phone address: <strong>{{ saved or "none saved" }}</strong></p>
-<p class="hint">Change it on the laptop.</p>
+<p class="hint">Change it on the main laptop.</p>
 {% else %}
 <form method="post" action="/settings/phone" class="stacked">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">

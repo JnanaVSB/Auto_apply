@@ -494,7 +494,7 @@ def test_the_phone_sees_the_address_but_cannot_change_it(phone, settings):
     before = settings.read_bytes()
     cookie, session = phone_login(phone)
     page = phone.get(SETTINGS, headers=cookie)
-    assert (page.status_code, PHONE in page.text, "Change it on the laptop" in page.text) == (200, True, True)
+    assert (page.status_code, PHONE in page.text, "Change it on the main laptop" in page.text) == (200, True, True)
     assert 'name="phone_address"' not in page.text and f'action="{SETTINGS}"' not in page.text
     for typed in ("", "https://other.tail0000.ts.net"):
         data = {"phone_address": typed, "csrf_token": session.csrf}

@@ -74,10 +74,11 @@ def test_panes_wear_the_drawn_edge_and_only_the_card_under_the_pointer_bends():
     assert "--shadow: var(--pane-edge)," in CSS and "--shadow-raised: var(--pane-edge)," in CSS  # every pane and tile
     css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
     rules = [(" ".join(head.split()), body) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css)]
-    bent = [head for head, body in rules if "backdrop-filter: var(--lens" in body]
-    assert [head for head in bent if "jobs tr" in head or "tcard" in head] == [
-        ":is(.list-cards .jobs tr, .tcard:not(.stale, .sortable-ghost)):hover"  # one card at a time, never all
-    ]
+    assert {head for head, body in rules if "backdrop-filter: var(--lens" in body} == {  # nothing else bends
+        ".rail::before, .dock > summary, :is(.list-cards .jobs tr, .tcard:not(.stale, .sortable-ghost)):hover",
+        ".topbar",
+        "body > main::after",
+    }  # (each with Safari's none after it: test_bend_always_has_the_safari_line_after_it)
     for card in (".jobs tr", ".tcard"):  # no shadow fade on cards passing under a resting pointer while scrolling
         moves = [body.split("transition:")[1] for head, body in rules if head == card and "transition:" in body]
         assert moves and not any("box-shadow" in move for move in moves), card
@@ -86,5 +87,6 @@ def test_panes_wear_the_drawn_edge_and_only_the_card_under_the_pointer_bends():
 def test_the_sign_in_card_wears_the_panes_edge_and_its_field_has_no_tint():
     assert "--glass-hero-shadow: var(--pane-edge)," in CSS  # the same lit edge as every pane
     css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
-    assert "background" not in re.search(r"\.login input \{([^}]*)\}", css)[1]  # clear, like every field
-    assert re.search(r"body > main button, body > main::before \{ text-shadow: none; \}", css)  # dots keep the edge
+    fields = re.findall(r"(?:^|\n)\.login input \{([^}]*)\}", css)
+    assert fields and not any("background" in field for field in fields)  # clear, like every field
+    assert any("text-shadow: inherit;" in field for field in fields)  # the dots take the words' edge (no inheriting)

@@ -18,12 +18,12 @@ copied to the other laptop, and nothing outside your Tailscale network can reach
 
 The main laptop must stay **on, awake and running the dashboard** the whole time. If it is asleep, off, or the dashboard
 isn't running, the other laptop shows a plain browser error or "502" and no page: wake the main laptop, start the
-dashboard, and reload. Nothing is lost; your data never left the main laptop.
+dashboard, and reload. Nothing is lost.
 
 ## What works there, and what doesn't
 The dashboard treats the other laptop exactly like a phone, so it has the phone's limits:
-- **Works:** jobs, filters, Ready to Apply, the Tracker, Add, E-mails to check, Settings, uploading your resume or a
-  background picture, and Gmail's Sync and Disconnect.
+- **Works:** jobs, filters, Ready to Apply, the Tracker (a long lane shows 100 cards at a time), Add, E-mails to
+  check, Settings, uploading your resume or a background picture, and Gmail's Sync and Disconnect.
 - **Only on the main laptop:**
   - **Filling forms with the browser plugin.** The plugin only talks to a dashboard on its own computer, so installed
     on the other laptop it would find nothing. On a job, press **Do this on a computer**: Ready to Apply lists it under
@@ -32,16 +32,17 @@ The dashboard treats the other laptop exactly like a phone, so it has the phone'
   - **Export to a folder.** It writes files on the main laptop's disk, without encryption.
   - **Changing the phone address**, and the first-password page of a fresh install.
 
-A long Tracker lane comes 100 cards at a time there.
-
 ## Safety
 - Same rules as the phone guide's section 3: never `tailscale funnel`, and nothing else in front of the dashboard.
   It is never opened to the internet.
 - Keep your Tailscale network to your own devices. Every device in it can reach the login page.
-- You're logged out after 30 minutes without use and after 12 hours at most. Five wrong passwords lock login for
-  15 minutes everywhere: main laptop, other laptop and phone together.
+- You're logged out after 30 minutes without use and after 12 hours at most. Five wrong passwords in a row lock
+  login for 15 minutes everywhere: main laptop, other laptop and phone together.
+- Use only a laptop that is yours. If other people use it too, press **Log out** when you're done, and don't let its
+  browser save the password.
 - **Lost or sold the other laptop:** first remove it in Tailscale's admin page (**Machines**). Then, on the main laptop,
-  open **Settings → Phone** and press **Log out all devices**.
+  open **Settings → Phone** and press **Log out all devices**. It also removes every browser in **Settings → Browser
+  plugin**, so the main laptop's plugin needs a new key.
 
 ## Stop using it
 Remove the other laptop from Tailscale's admin page. Nothing needs to change on the main laptop. To turn off remote
