@@ -70,15 +70,18 @@ def test_the_floor_layer_is_on_the_pieces_words_pass_under():
     }
 
 
-def test_panes_wear_the_drawn_edge_and_only_the_card_under_the_pointer_bends():
+def test_panes_wear_the_drawn_edge_and_only_the_few_large_panes_and_the_card_under_the_pointer_bend():
     assert "--shadow: var(--pane-edge)," in CSS and "--shadow-raised: var(--pane-edge)," in CSS  # every pane and tile
     css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
     rules = [(" ".join(head.split()), body) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css)]
     assert {head for head, body in rules if "backdrop-filter: var(--lens" in body} == {  # nothing else bends
         ".rail::before, .dock > summary, :is(.list-cards .jobs tr, .tcard:not(.stale, .sortable-ghost)):hover",
+        ".summary-page .panel, :is(.settings, .grouped) > section, section.found::before",  # few panes, measured
         ".topbar",
         "body > main::after",
     }  # (each with Safari's none after it: test_bend_always_has_the_safari_line_after_it)
+    found = [body for head, body in rules if head == ".found"]  # the job page's box itself never bends: it would
+    assert found and not any("backdrop-filter" in body for body in found)  # trap the fixed dialog inside it
     for card in (".jobs tr", ".tcard"):  # no shadow fade on cards passing under a resting pointer while scrolling
         moves = [body.split("transition:")[1] for head, body in rules if head == card and "transition:" in body]
         assert moves and not any("box-shadow" in move for move in moves), card
@@ -91,3 +94,25 @@ def test_the_sign_in_card_wears_the_panes_edge_and_its_field_has_no_tint():
     assert fields and not any("background" in field for field in fields)  # clear, like every field
     assert any("text-shadow: inherit;" in field for field in fields)  # the dots take the words' edge (no inheriting)
     assert re.search(r"body > main \{ text-shadow: 0 0 1px rgb\(0 0 0", css)  # the card's words have one to give
+
+
+def test_the_ring_catches_light_at_two_corners_and_shows_on_a_pale_picture():
+    rim = CSS[CSS.index("  --rim: ") : CSS.index(";", CSS.index("  --rim: "))]
+    assert "radial-gradient(220px 150px at 0 0, #ffffff" in rim  # the top-left arc, white
+    assert "radial-gradient(200px 130px at 100% 100%, light-dark(#ffffff" in rim  # the bottom-right arc
+    assert "linear-gradient(light-dark(rgb(30 40 50 / 30%), rgb(255 255 255 / 22%)) 0 0)" in rim  # grey base in light
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    rings = re.findall(r"inset: -1px; padding: (\d)px;[^}]*background: var\(--rim\); opacity: ([\d.]+);", css)
+    assert rings == [("2", "0.92"), ("2", "0.92")]  # every ring (the edge-light rule and the panels'): 2 px, strong
+    for token in ("--shadow:", "--shadow-raised:"):  # the dark companion line just outside the white corners
+        body = css[css.index(token) : css.index(";", css.index(token))]
+        assert "0 0 0 1px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 30%))" in body, token
+
+
+def test_no_square_or_solid_pieces_in_the_glass():
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    rules = dict((" ".join(head.split()), body) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css))
+    assert "border-radius: var(--radius-s)" in rules[".stacked > fieldset"]  # not the browser's square groove
+    assert "box-shadow: var(--pane-edge)" in rules[".stacked > fieldset"]
+    assert "background: var(--lift)" in rules["button:disabled"] and "--sunken" not in rules["button:disabled"]
+    assert "box-shadow: var(--pane-edge)" in rules[".rows li:hover"]

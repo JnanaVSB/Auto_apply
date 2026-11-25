@@ -78,32 +78,32 @@
   --control-line: light-dark(rgb(0 0 0 / 42%), rgb(255 255 255 / 50%));      /* a clear capsule's or field's rim */
   --control-fill: transparent;                                                /* a field has no tint; its edge finds it */
   --lift: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 8%));                /* a faint fill: hover, the chosen view, loading bars */
-  /* The lit ring: brightest at the top left where a pane would catch the light, fading along the sides, a faint
-     dark line along the bottom and right (angles run clockwise from the top). Clipped to the rim; never a body. */
-  --rim: conic-gradient(from 0deg, light-dark(rgb(255 255 255 / 95%), rgb(255 255 255 / 75%)),
-    light-dark(rgb(255 255 255 / 40%), rgb(255 255 255 / 24%)) 75deg,
-    light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 50%)) 130deg 210deg,
-    light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 30%)) 265deg, #ffffff 318deg,
-    light-dark(rgb(255 255 255 / 95%), rgb(255 255 255 / 75%)));
+  /* The lit ring, 2 px: the light caught at the top-left and bottom-right corners, white arcs fading along the
+     sides over a base that is faint white in dark and grey in light (so on a pale picture the white corners have
+     something to stand against). Clipped to the rim; never a body. */
+  --rim: radial-gradient(220px 150px at 0 0, #ffffff, rgb(255 255 255 / 85%) 30%, rgb(255 255 255 / 0)),
+    radial-gradient(200px 130px at 100% 100%, light-dark(#ffffff, rgb(255 255 255 / 90%)), rgb(255 255 255 / 0)),
+    linear-gradient(light-dark(rgb(30 40 50 / 30%), rgb(255 255 255 / 22%)) 0 0);
   --rim-glow: inset 0 0 5px light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 14%));  /* light bending at the edge */
   /* Shadows: a thin top highlight, the inner glow, a faint dark edge, a soft depth; deeper under the floating frame. */
   --glass-shadow: inset 0 1px 0 light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 26%)),
     inset 0 -1px 0 light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 30%)), var(--rim-glow),
     0 0 0 1px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 16%)), 0 1px 4px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 18%)),
     0 24px 56px -24px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 50%));
-  /* A pane's edge drawn as thick glass catching light from the top left, with no filter (a real bend on every tile
+  /* A pane's edge drawn as thick glass catching light at its corners, with no filter (a real bend on every tile
      cost 60-80 % of the scrolling frames): a bright line along the top and left, a dark one along the bottom and
-     right, light gathered just inside the top-left edge, a shade inside the bottom-right, and a soft glow from the
-     top-left corner. Tiles and panes all wear it through --shadow and --shadow-raised. */
-  --pane-edge: inset 1px 1px 0 light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 55%)),
+     right, light gathered just inside the top-left edge and, fainter, inside the bottom-right, and a soft glow from
+     the top-left corner. Tiles and panes all wear it through --shadow and --shadow-raised; the outer dark line is
+     the ring's companion, so the white corners show on a pale picture too. */
+  --pane-edge: inset 1px 1px 0 light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 60%)),
     inset -1px -1px 0 light-dark(rgb(0 0 0 / 14%), rgb(0 0 0 / 40%)),
-    inset 8px 8px 16px -12px light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 38%)),
-    inset -12px -12px 20px -14px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 55%)),
-    inset 48px 48px 64px -56px light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 16%));
-  --shadow: var(--pane-edge), var(--rim-glow), 0 0 0 1px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 20%)),
+    inset 12px 12px 22px -14px light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 45%)),
+    inset -12px -12px 22px -14px light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 22%)),
+    inset 70px 70px 90px -70px light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 20%));
+  --shadow: var(--pane-edge), var(--rim-glow), 0 0 0 1px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 30%)),
     0 14px 34px -20px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 60%));
   --shadow-raised: var(--pane-edge), inset 0 0 6px light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 20%)),
-    0 0 0 1px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 22%)), 0 2px 6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 28%)),
+    0 0 0 1px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 30%)), 0 2px 6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 28%)),
     0 24px 56px -20px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 65%));
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);  /* every movement: quick start, soft landing */
   /* One timing family for all motion: a press answers at once, hovers ease, things settle, surfaces arrive, and
@@ -399,8 +399,13 @@ table { font-variant-numeric: tabular-nums; }
 .sheet, dialog.ask { background: var(--glass-over); box-shadow: var(--glass-shadow); }
 .rail::before, .dock > summary, :is(.list-cards .jobs tr, .tcard:not(.stale, .sortable-ghost)):hover {
   backdrop-filter: var(--lens); -webkit-backdrop-filter: none; }  /* ^ the job card under the pointer: one at a time */
+/* The few large panes bend the picture at their edges like the menu: the Summary's, the Settings sections and the job
+   page's boxes (their glass layer, not the box, which would trap the fixed "Scoring is running" dialog). Measured at
+   400 or more frames in 4 s while scrolling and 240 or more while the menu glides; small repeated tiles never bend. */
+.summary-page .panel, :is(.settings, .grouped) > section, section.found::before {
+  backdrop-filter: var(--lens); -webkit-backdrop-filter: none; }
 /* Edge light: the lit ring (--rim) on every pane and frame piece that has a plain rim, drawn by a layer over the
-   border and clipped to a 1 px ring (two masks, the inner one excluded), so the body stays empty. Under the pointer
+   border and clipped to a 2 px ring (two masks, the inner one excluded), so the body stays empty. Under the pointer
    the ring brightens; nothing moves or loops. Left out: the cost bar and the menu panel, which scroll inside
    themselves (a layer past their edge would scroll with them), tables (their rows are the detail), the dashed cards,
    and the job page's loading placeholders, which already use both layers. Without mask support the plain rim stays.
@@ -410,8 +415,8 @@ table { font-variant-numeric: tabular-nums; }
     main > :where(form:not(.stacked, .view-switch, .filters, .score-these):has(> button):has(> .muted)), .filters,
     .filters-fold > summary, .dock > summary, dialog.ask, :is(.settings, .grouped) > section,
     :where(.run:not(:has(> .state))))::before, .found::after, .rail::after {
-    content: ""; position: absolute; inset: -1px; padding: 1px; border-radius: inherit; pointer-events: none;
-    background: var(--rim); opacity: 0.8;
+    content: ""; position: absolute; inset: -1px; padding: 2px; border-radius: inherit; pointer-events: none;
+    background: var(--rim); opacity: 0.92;
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
     transition: opacity var(--quick) var(--ease-out); }
@@ -674,7 +679,8 @@ button:active, .button:active { transform: scale(0.97, 0.94);  /* feedback the m
    bold, not colour alone. */
 button[aria-pressed="true"], .button[aria-current] { border-color: var(--accent);
   background-color: var(--accent-soft); color: var(--text); font-weight: 700; box-shadow: var(--pill-edge); }
-button:disabled { border-color: var(--line); background: var(--sunken); box-shadow: none; color: var(--muted);
+button:disabled { border-color: var(--hairline); background: var(--lift); box-shadow: none;
+  color: color-mix(in srgb, var(--ink-muted) 55%, transparent);
   cursor: not-allowed; transform: none; filter: none; }
 /* A field is a clear recess in the glass, the edge in miniature: a visible rim, a thin shade under its top edge, a
    light along its bottom edge inside and a lip outside; no tint, no blur, the picture stays as it is through it.
@@ -874,7 +880,8 @@ p.state { max-width: 60ch; margin: var(--space-2) 0 var(--space-4); color: var(-
   overflow-wrap: anywhere; }
 .run-bar { appearance: none; width: 100%; height: 0.375rem; border: none; border-radius: var(--radius-pill);
   background: var(--lift); overflow: hidden; }
-.run-bar::-webkit-progress-bar { background: var(--lift); border-radius: var(--radius-pill); }
+.run-bar::-webkit-progress-bar { background: var(--lift); border-radius: var(--radius-pill);
+  box-shadow: inset 0 1px 2px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 45%)); }
 .run-bar::-webkit-progress-value { background: var(--accent); border-radius: var(--radius-pill); }
 .run-bar::-moz-progress-bar { background: var(--accent); border-radius: var(--radius-pill); }
 .run-bar:indeterminate { background: linear-gradient(90deg, transparent, var(--accent) 50%, transparent) -54% 0 / 35% 100%
@@ -905,6 +912,8 @@ dialog.ask form.inline { display: inline-block; margin-right: var(--space-2); }
   border: 1px solid var(--pane-line); border-radius: var(--radius-l); box-shadow: var(--shadow); }
 .filters p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4);
   margin: 0 0 var(--space-3); }
+.stacked > fieldset { margin: 0; padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--pane-line); border-radius: var(--radius-s); box-shadow: var(--pane-edge); }
 .filters fieldset { display: inline-block; min-width: 0; max-width: 100%; margin: 0 var(--space-2) var(--space-2) 0;
   padding: var(--space-1) var(--space-3) var(--space-2); border: 1px solid var(--pane-line); border-radius: 1.125rem;
   box-shadow: var(--pill-edge); }  /* clear chips */
@@ -1149,8 +1158,8 @@ main:has(.board) { max-width: none; }
   border-radius: var(--radius-l); background: var(--glass); box-shadow: var(--shadow); }
 @media (width < 40rem) { .panel { padding: var(--space-4); } }
 @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
-  .panel::before { content: ""; position: absolute; inset: -1px; padding: 1px; border-radius: inherit;
-    pointer-events: none; background: var(--rim); opacity: 0.8;
+  .panel::before { content: ""; position: absolute; inset: -1px; padding: 2px; border-radius: inherit;
+    pointer-events: none; background: var(--rim); opacity: 0.92;
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
     transition: opacity var(--quick) var(--ease-out); }
@@ -1314,7 +1323,7 @@ main:has(.board) { max-width: none; }
 .rows li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-3);
   padding: var(--space-2); border-top: 1px solid var(--hairline); border-radius: var(--radius-s);
   transition: background-color var(--quick) var(--ease-out), translate var(--quick) var(--ease-out); }
-.rows li:hover { background: var(--hover); }
+.rows li:hover { background: var(--hover); box-shadow: var(--pane-edge); }
 .rows a { color: var(--text); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .rows a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .rows a:hover { text-decoration: underline; }
