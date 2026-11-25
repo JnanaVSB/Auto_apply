@@ -81,3 +81,10 @@ def test_panes_wear_the_drawn_edge_and_only_the_card_under_the_pointer_bends():
     for card in (".jobs tr", ".tcard"):  # no shadow fade on cards passing under a resting pointer while scrolling
         moves = [body.split("transition:")[1] for head, body in rules if head == card and "transition:" in body]
         assert moves and not any("box-shadow" in move for move in moves), card
+
+
+def test_the_sign_in_card_wears_the_panes_edge_and_its_field_has_no_tint():
+    assert "--glass-hero-shadow: var(--pane-edge)," in CSS  # the same lit edge as every pane
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    assert "background" not in re.search(r"\.login input \{([^}]*)\}", css)[1]  # clear, like every field
+    assert re.search(r"body > main button, body > main::before \{ text-shadow: none; \}", css)  # dots keep the edge

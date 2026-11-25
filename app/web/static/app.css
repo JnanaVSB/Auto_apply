@@ -42,12 +42,12 @@
   --slab: light-dark(#ffffff, #0e171c);  /* the solid pane for reduce transparency and more contrast */
   /* The sign-in card is clear glass, Apple's clear variant: no fill, no blur, so the picture behind it shows through
      at the same tone as around it, bent at the card's edges. What makes it glass and not a hole: a hair-thin bright
-     rim, a faint dark outer edge, a thin highlight line along the top and a soft drop shadow. The words stay readable
+     rim, the panes' lit edge (--pane-edge), a faint dark outer edge and a soft drop shadow. The words stay readable
      by their own dark edge (the halo on the sign-in page, below). */
   --glass-hero: transparent;
   --glass-hero-line: rgb(255 255 255 / 42%);
-  --glass-hero-shadow: inset 0 1px 0 rgb(255 255 255 / 34%), 0 0 0 1px rgb(0 0 0 / 22%),
-    0 2px 6px rgb(0 0 0 / 25%), 0 28px 64px -20px rgb(0 0 0 / 60%);
+  --glass-hero-shadow: var(--pane-edge), 0 0 0 1px rgb(0 0 0 / 22%), 0 2px 6px rgb(0 0 0 / 25%),
+    0 28px 64px -20px rgb(0 0 0 / 60%);
   /* Ink over a photograph: dark words on the morning picture, white on the dusk one; grey, warning and error inks
      and links kept far from the middle, so they hold 4.5:1 on the picture's own pixels (measured, hand-over). Used
      for the whole page (set on body, below). Over a picture the letters also carry their own edge (--halo). */
@@ -444,9 +444,9 @@ body:has(> main)::before { background: url("login-ink.webp") center / cover no-r
   body:has(> main) { color-scheme: dark; --text: #ffffff; --ink-title: #ffffff; --ink-muted: #f1f4f6;
     --ink-danger: #ffd9d3; --link: color-mix(in srgb, var(--accent) 40%, #ffffff); }
   /* Over a picture the letters carry their own edge: a tight dark halo right against each letter and a softer
-     spread beyond, on the words only (not the button, the field or the mark). */
+     spread beyond, on the words only (not the button or the mark). */
   body > main { text-shadow: 0 0 1px rgb(0 0 0 / 85%), 0 1px 2px rgb(0 0 0 / 80%), 0 0 10px rgb(0 0 0 / 55%); }
-  body > main :is(button, input), body > main::before { text-shadow: none; }
+  body > main button, body > main::before { text-shadow: none; }
 }
 body > main { position: relative; width: min(27rem, 100%); margin: 0; padding: 2.25rem 2rem 2rem;
   border-radius: var(--radius-float); }
@@ -708,10 +708,9 @@ select option { background: var(--slab); color: var(--text); }  /* the list itse
 .stacked > h2 { margin: var(--space-5) 0 0; }
 .stacked > h2:first-of-type { margin-top: var(--space-2); }
 .login { display: grid; gap: var(--space-2); }
-/* The sign-in field is a clear inset: a faint dark tint, just enough for the typed dots and the caret, a visible
-   pale edge and an inner shade that sets it into the glass. */
-.login input { background: rgb(0 0 0 / 14%);
-  border-color: rgb(255 255 255 / 48%); box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%); }
+/* The sign-in field is a clear inset like every field, no tint: a visible pale edge and an inner shade that sets it
+   into the glass; the typed dots carry the words' dark edge. */
+.login input { border-color: rgb(255 255 255 / 48%); box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%); }
 /* A page's own form (Settings' pages, Add, Questionnaire …) is a clear pane; on Settings each section is one. */
 main > :is(form.stacked:not(.grouped), section:has(> form.stacked)), :is(.settings, .grouped) > section { position: relative;
   max-width: 44rem; padding: var(--space-5); border: 1px solid var(--pane-line); border-radius: var(--radius-l);
