@@ -1,4 +1,5 @@
-"""The liquid-glass bend: one filter on every page, no inline style or script in a template, and the CSS fallbacks."""
+"""The liquid-glass bend: one filter on every page, no inline style or script in a template, nothing blurs, and the CSS
+fallbacks."""
 
 import re
 from pathlib import Path
@@ -28,7 +29,7 @@ def test_templates_have_no_inline_style_or_script():
 
 def test_bend_always_has_the_safari_line_after_it():
     rules = [r for r in re.findall(r"\{([^{}]*)\}", CSS) if "backdrop-filter: var(--lens" in r]
-    assert len(rules) >= 4  # the grouped deep and clear rules, the cost bar, the hero
+    assert len(rules) >= 3  # the grouped clear pieces, the cost bar, the sign-in card
     for rule in rules:
         assert rule.index("-webkit-backdrop-filter") > rule.index("backdrop-filter: var(--lens")
 
@@ -40,5 +41,15 @@ def test_fallbacks_reset_the_bend():
         "@supports (-moz-appearance",
     ):
         block = CSS[CSS.rindex(opener) :]
-        for token in ("--lens-deep:", "--lens-clear:", "--lens-hero:"):
+        for token in ("--lens-clear:", "--lens-hero:"):
             assert token in block[: block.index("\n}\n")], (opener, token)
+
+
+def test_nothing_blurs_and_the_floor_layer_turns_solid_where_glass_is_off():
+    assert re.findall(r"blur\([^)]*\)", CSS) == ["blur(1px)", "blur(1px)"]  # only the support check (Phase 17)
+    for opener in (
+        "@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {",
+        "@supports not (color: light-dark",
+    ):
+        block = CSS[CSS.rindex(opener) :]
+        assert re.search(r"--glass-over: (var\(--slab\)|#ffffff);", block[: block.index("\n}\n")]), opener

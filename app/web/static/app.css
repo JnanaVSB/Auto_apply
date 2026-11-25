@@ -40,16 +40,14 @@
      pictures a browser can choose on Settings (data-field, below); the pines are what it gets until it chooses. */
   --field: url("mountains-morning.webp"); --field-floor: #c9d6df;
   --slab: light-dark(#ffffff, #0e171c);  /* the solid pane for reduce transparency, more contrast and no blur */
-  /* The sign-in card is clear glass, Apple's clear variant: no fill at all, neither white nor dark, only a slight
-     blur and a mild saturation lift, so the picture behind it shows through at the same tone as around it. What
-     makes it glass and not a hole: a hair-thin bright rim, a faint dark outer edge, a thin highlight line along the
-     top, a soft drop shadow, and a bevelled edge (a ring just inside the rim) that softens what passes under it.
-     The words stay readable by their own dark edge (the halo on the sign-in page, below). */
+  /* The sign-in card is clear glass, Apple's clear variant: no fill, no blur, so the picture behind it shows through
+     at the same tone as around it, bent at the card's edges. What makes it glass and not a hole: a hair-thin bright
+     rim, a faint dark outer edge, a thin highlight line along the top and a soft drop shadow. The words stay readable
+     by their own dark edge (the halo on the sign-in page, below). */
   --glass-hero: transparent;
   --glass-hero-line: rgb(255 255 255 / 42%);
-  --glass-hero-blur: blur(2px) saturate(120%);
-  --lens-hero: var(--glass-hero-blur) var(--lens);
-  --glass-hero-rim: blur(8px) saturate(130%);
+  --glass-hero-blur: none;
+  --lens-hero: var(--lens);
   --glass-hero-shadow: inset 0 1px 0 rgb(255 255 255 / 34%), 0 0 0 1px rgb(0 0 0 / 22%),
     0 2px 6px rgb(0 0 0 / 25%), 0 28px 64px -20px rgb(0 0 0 / 60%);
   /* Ink over a photograph: dark words on the morning picture, white on the dusk one; grey, warning and error inks
@@ -65,21 +63,21 @@
   /* Clear glass: no fill, no tint and no blur anywhere in a pane's body, so the picture inside it is the picture
      beside it. The glass lives at the edge: a hair-thin ring lit from the top left (--rim, drawn once per pane in
      "Edge light" below), a soft glow a few pixels wide just inside it (--rim-glow), a faint dark line along the
-     bottom and right so the slab has thickness, and a soft shadow outside so it floats. A blur stays only on the
-     three layers that open over other words (the phone's menu panel, the dialog, the job table's floating header
-     row). Frame pieces carry a brighter rim than content panes, so the two layers read apart without a fill. */
-  --glass: light-dark(transparent, rgb(0 0 0 / 18%));  /* dark: a faint tint, so words over bright mist stay readable */
+     bottom and right so the slab has thickness, and a soft shadow outside so it floats. Nothing blurs: the pieces
+     other words pass under carry the floor colour instead (--glass-over). Panes carry the frame's bright rim. */
+  --glass: light-dark(transparent, rgb(0 0 0 / 9%));  /* dark: a faint tint, so words over bright mist stay readable */
   --scrim: light-dark(transparent, rgb(0 0 0 / 16%));   /* dark: the picture itself a little dimmer, for words on it */
   --glass-blur: none;
-  --glass-blur-deep: blur(16px) saturate(130%);
-  /* Refraction runs after today's blur, so the middle of every piece reads as today and only its edges bend. */
-  /* Each piece sets `backdrop-filter` (with the bend) first and `-webkit-backdrop-filter` (today's blur only) after:
-     Safari reads both and the later one must win, so keep that order. */
+  /* A clear piece that other words pass under (the cost bar, the job list's header row, the chart's tip, the phone's
+     menu panel, the dialog): no blur, the picture's own floor colour laid over them at 96 %, so what passes beneath
+     is gone behind the words (85 % still let a row read through). */
+  --glass-over: color-mix(in srgb, var(--field-floor) 96%, transparent);
+  /* The bend at a piece's edges. Each piece sets `backdrop-filter` (the bend) first and `-webkit-backdrop-filter`
+     (none: Safari has no bend) after: Safari reads both and the later one must win, so keep that order. */
   --lens: url(#lens);
-  --lens-deep: var(--glass-blur-deep) var(--lens);  /* a floating piece that blurs today: the same blur, then the bend */
-  --lens-clear: var(--lens);                        /* a clear frame piece (no blur today): the bend only */
+  --lens-clear: var(--lens);  /* a clear piece: the bend only */
   --glass-line: light-dark(rgb(255 255 255 / 80%), rgb(255 255 255 / 34%));  /* the frame's rim */
-  --pane-line: light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 16%));   /* a content pane's rim */
+  --pane-line: var(--glass-line);                                             /* a content pane's rim: the frame's */
   --hairline: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%));          /* a divider drawn on glass */
   --control-line: light-dark(rgb(0 0 0 / 42%), rgb(255 255 255 / 50%));      /* a clear capsule's or field's rim */
   --control-fill: transparent;                                                /* a field has no tint; its edge finds it */
@@ -135,9 +133,9 @@
   --lane-min: 11rem;     /* Tracker: lanes share the width down to this, then the board scrolls inside its box */
   color-scheme: light dark;
 }
-/* Firefox may not draw an SVG filter as a backdrop: it keeps today's look. */
+/* Firefox may not draw an SVG filter as a backdrop: it gets the same pieces without the bend. */
 @supports (-moz-appearance: none) {
-  :root, :root[data-palette] { --lens-deep: var(--glass-blur-deep); --lens-clear: none; --lens-hero: var(--glass-hero-blur); }
+  :root, :root[data-palette] { --lens-clear: none; --lens-hero: none; }
 }
 @media (width < 64rem) { :root { --control: var(--tap); } }
 /* The mountains' dusk picture for dark mode, chosen as the colours are: by the device unless a mode is set on
@@ -330,10 +328,10 @@ main > p.credit-corner { margin: var(--space-6) 0 0; text-align: right; max-widt
     --hover: rgb(27 33 40 / 7%); --hairline: #e1e5ea; --pane-line: #e1e5ea; --control-line: #7e8894;
     --control-fill: #ffffff; --lift: #ebeef2; --field: none; --field-floor: #f3f5f7; --slab: #ffffff; --halo: none;
     --rim: none;
-    --glass-hero: #ffffff; --glass-hero-line: #e1e5ea; --glass-hero-blur: none; --glass-hero-rim: none;
+    --glass-hero: #ffffff; --glass-hero-line: #e1e5ea; --glass-hero-blur: none;
     --glass-hero-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 10px 30px -6px rgb(0 0 0 / 12%);
     --ink-muted: #56606b; --ink-danger: #b3261e; --ink-warn: #8a4f00; --link: #0f6a80; --ink-title: #1b2128;
-    --glass: #ffffff; --glass-blur: none; --glass-blur-deep: none; --lens-deep: none; --lens-clear: none; --lens-hero: none;
+    --glass: #ffffff; --glass-over: #ffffff; --glass-blur: none; --lens-clear: none; --lens-hero: none;
     --glass-line: #e1e5ea;
     --gloss: none; --gloss-tint: none; --pill-edge: inset 0 1px 0 #ffffff;
     --glass-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 10px 30px -6px rgb(0 0 0 / 12%);
@@ -390,11 +388,11 @@ table { font-variant-numeric: tabular-nums; }
 /* ---------- Frame: icon rail (40rem and wider), bottom bar and menu panel (phones) ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lens-defs { position: absolute; width: 0; height: 0; overflow: hidden; }  /* not display: none, which stops a filter */
-/* Clear glass for the frame: no fill, no blur, a bright rim and a soft shadow (the rail and the phone bar bend the
-   picture at their edges). The menu panel and the dialog open over the page's words, so they alone keep a blur. Each piece below adds its own shape. */
-.skip, .rail::before, .topbar, .dock > summary, .sheet, dialog.ask { background: var(--glass); box-shadow: var(--glass-shadow); }
-.sheet, dialog.ask, .tip { backdrop-filter: var(--lens-deep); -webkit-backdrop-filter: var(--glass-blur-deep); }
-.rail::before, .dock > summary { backdrop-filter: var(--lens-clear); -webkit-backdrop-filter: none; }
+/* Clear glass for the frame: no blur, a bright rim and a soft shadow, the picture bent at the edges. The menu panel
+   and the dialog open over the page's words, so they carry the floor colour (--glass-over). Each piece below adds its own shape. */
+.skip, .rail::before, .topbar, .dock > summary { background: var(--glass); box-shadow: var(--glass-shadow); }
+.sheet, dialog.ask { background: var(--glass-over); box-shadow: var(--glass-shadow); }
+.rail::before, .dock > summary, .sheet, dialog.ask { backdrop-filter: var(--lens-clear); -webkit-backdrop-filter: none; }
 /* Edge light: the lit ring (--rim) on every pane and frame piece that has a plain rim, drawn by a layer over the
    border and clipped to a 1 px ring (two masks, the inner one excluded), so the body stays empty. Under the pointer
    the ring brightens; nothing moves or loops. Left out: the cost bar and the menu panel, which scroll inside
@@ -443,18 +441,12 @@ body:has(> main)::before { background: url("login-ink.webp") center / cover no-r
 }
 body > main { position: relative; width: min(27rem, 100%); margin: 0; padding: 2.25rem 2rem 2rem;
   border-radius: var(--radius-float); }
-/* The glass is a slab behind the content (::after) and its bevelled rim a ring behind that (the last paragraph's
-   ::after, so the problem page has it too): the words keep their full ink, and the rim can bend what the slab has
-   already softened (a blur inside a blurred box sees nothing behind it). Both sit under the card, above the picture. */
-body > main::after, body > main > :last-child::after { content: ""; position: absolute; inset: 0; z-index: -1;
-  border-radius: var(--radius-float); pointer-events: none; }
-body > main::after { border: 1px solid var(--glass-hero-line); background: var(--glass-hero);
+/* The glass is a slab behind the content (::after), so the words keep their full ink; it sits under the card, above
+   the picture. */
+body > main::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: var(--radius-float);
+  pointer-events: none; border: 1px solid var(--glass-hero-line); background: var(--glass-hero);
   backdrop-filter: var(--lens-hero); -webkit-backdrop-filter: var(--glass-hero-blur);
   box-shadow: var(--glass-hero-shadow); }
-body > main > :last-child::after { padding: var(--space-3);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
-  -webkit-backdrop-filter: var(--glass-hero-rim); backdrop-filter: var(--glass-hero-rim); }
 /* The app's mark at the top of the card ("aa", hidden from screen readers like the rail's). */
 body > main::before { content: "aa" / ""; display: grid; place-items: center; width: 2.75rem; height: 2.75rem;
   margin-bottom: var(--space-4); border-radius: 0.875rem; background: var(--gloss-tint), var(--text);
@@ -533,14 +525,23 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
   font-size: var(--text-ui); line-height: var(--leading-ui); color: var(--ink-muted); }
 @media (width >= 40rem) {
   .topbar { position: sticky; top: calc(env(safe-area-inset-top) + var(--space-3)); z-index: 20;
-    max-height: calc(100dvh - 6rem); overflow-y: auto;
-    backdrop-filter: var(--lens-deep); -webkit-backdrop-filter: var(--glass-blur-deep); }
-  /* ^ what scrolls under the bar is blurred (its glass tint dims it) */
-  /* The strip above the stuck bar blurs what passes there, so no card shows sharp over the bar's edge (clear when
-     nothing is under it; no height of its own). */
+    max-height: calc(100dvh - 6rem); overflow-y: auto; background: var(--glass-over);
+    backdrop-filter: var(--lens-clear); -webkit-backdrop-filter: none; }
+  /* ^ clear, bent at its edges; what scrolls under it is a faint shape behind its words (--glass-over) */
+  /* The strip above the stuck bar fades what passes there into the floor colour, so no card shows sharp over the
+     bar's edge (no height of its own). */
   .content:has(> .topbar)::before { content: ""; display: block; position: sticky;
     top: env(safe-area-inset-top); z-index: 19; height: var(--space-3); margin-bottom: calc(-1 * var(--space-3));
-    backdrop-filter: var(--glass-blur-deep); -webkit-backdrop-filter: var(--glass-blur-deep); }
+    background: linear-gradient(var(--glass-over), transparent); }
+  /* Where the browser can tell (Chrome 133+), the bar is as clear as the rail until it sticks over the page, and
+     takes the floor colour only then; others keep it all the time. */
+  @supports (container-type: scroll-state) {
+    .topbar { container-type: scroll-state; background: var(--glass); }
+    @container scroll-state(stuck: top) {
+      .topbar::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+        background: var(--glass-over); }
+    }
+  }
 }
 /* The job list's header row stays in view just under the floating cost bar (one line from 64rem). */
 @media (width >= 64rem) { .content:has(> .topbar) table.jobs th { top: 3.75rem; } }
@@ -583,8 +584,7 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
   overflow-y: auto; padding: var(--space-4); border: 1px solid var(--glass-line); border-radius: var(--radius-float);
   transform-origin: calc(100% - 3rem) 100%; animation: sheet-in var(--enter) var(--ease-out); }
 @keyframes sheet-in {
-  from { opacity: 0; transform: translateY(0.75rem) scale(0.94);
-    -webkit-backdrop-filter: blur(0) saturate(100%) brightness(1); }
+  from { opacity: 0; transform: translateY(0.75rem) scale(0.94); }
 }
 .sheet .nav-group + .nav-group { margin-top: var(--space-3); }
 .sheet .nav-group ul { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--space-2); }
@@ -677,9 +677,9 @@ select option { background: var(--slab); color: var(--text); }  /* the list itse
 .stacked > h2 { margin: var(--space-5) 0 0; }
 .stacked > h2:first-of-type { margin-top: var(--space-2); }
 .login { display: grid; gap: var(--space-2); }
-/* The sign-in field is a clear inset: a faint dark tint, just enough for the typed dots and the caret, its own slight
-   blur, a visible pale edge and an inner shade that sets it into the glass. */
-.login input { background: rgb(0 0 0 / 14%); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+/* The sign-in field is a clear inset: a faint dark tint, just enough for the typed dots and the caret, a visible
+   pale edge and an inner shade that sets it into the glass. */
+.login input { background: rgb(0 0 0 / 14%);
   border-color: rgb(255 255 255 / 48%); box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%); }
 /* A page's own form (Settings' pages, Add, Questionnaire …) is a clear pane; on Settings each section is one. */
 main > :is(form.stacked:not(.grouped), section:has(> form.stacked)), :is(.settings, .grouped) > section { position: relative;
@@ -760,10 +760,9 @@ main tr:last-child td:first-child { border-bottom-left-radius: calc(var(--radius
 main tr:last-child td:last-child { border-bottom-right-radius: calc(var(--radius) - 1px); }
 main tbody tr { transition: background-color var(--quick) var(--ease-out); }
 main tbody tr:hover { background: var(--hover); }
-/* The job list's header row floats over the rows scrolling beneath it: the one content piece with a blur (words
-   would otherwise collide), still no fill. */
-table.jobs th { position: sticky; top: 0; z-index: 1; background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur-deep); backdrop-filter: var(--glass-blur-deep); }
+/* The job list's header row floats over the rows scrolling beneath it: no blur and no bend (ten cells would cost
+   frames), the floor-colour layer instead, so a row passing under it is a faint shape behind the words. */
+table.jobs th { position: sticky; top: 0; z-index: 1; background: var(--glass-over); }
 .num .muted { font-size: var(--text-small); font-weight: 400; }
 table.jobs td.date { white-space: nowrap; }
 table.jobs .reasons { font-size: var(--text-ui); color: var(--muted); }
@@ -1202,10 +1201,10 @@ main:has(.board) { max-width: none; }
   transition: opacity var(--quick) var(--ease-out); }
 .chart .days .dots path { stroke: var(--series); stroke-width: 9; stroke-linecap: round; }
 .chart .days li:is(:hover, :focus-visible) .dots { opacity: 1; }
-/* The tip opens over the chart's words, so it alone has a blur (a solid slab where blur is off). */
+/* The tip opens over the chart's words: the floor-colour layer under its own words, no blur. */
 .tip { position: absolute; bottom: calc(100% + var(--space-2)); left: 50%; z-index: 3; display: grid; width: max-content;
   padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-line); border-radius: var(--radius-s);
-  box-shadow: var(--shadow-raised); font-size: var(--text-small); line-height: var(--leading-small);
+  background: var(--glass-over); box-shadow: var(--shadow-raised); font-size: var(--text-small); line-height: var(--leading-small);
   font-variant-numeric: tabular-nums; translate: -50% 0; opacity: 0; pointer-events: none;
   transition: opacity var(--quick) var(--ease-out); }
 .tip > :is(.collected, .sent)::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem;
@@ -1343,8 +1342,6 @@ main:has(> .summary-page) { max-width: 120rem; margin-inline: auto; }
   }
 }
 /* Reduce transparency, more contrast and no blur: the chart's tip is a solid slab. */
-@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) { .tip { background: var(--slab); } }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .tip { background: var(--slab); } }
 
 /* ---------- Motion ---------- */
 /* Short (350 ms at most), ease-out, and only transform, opacity and blur. Glass materialises: the phone menu and the
@@ -1430,25 +1427,21 @@ main:has(> .summary-page) { max-width: 120rem; margin-inline: auto; }
       animation: count var(--draw) var(--ease-out) var(--arrive) backwards; }
   }
 }
-/* The sign-in card materialises once as the page opens: the words fade in as the card settles into place, and in
-   Safari (the only place `-webkit-backdrop-filter` is the property in use) the slab's blur arrives with them. A card holding an error (a wrong password) appears at once instead. The fade is on the slab,
-   its rim and the words, never on the card itself: a fading parent would switch the slab's blur off until it ends. */
+/* The sign-in card materialises once as the page opens: the slab and the words fade in as the card settles into
+   place. A card holding an error (a wrong password) appears at once instead. The fade is on the slab and the words,
+   never on the card itself: a fading parent would switch the slab's bend off until it ends. */
 @keyframes card-in { from { transform: translateY(0.5rem) scale(0.96); } }
-@keyframes slab-in {
-  from { opacity: 0; -webkit-backdrop-filter: blur(0) saturate(100%) brightness(1); }
-}
+@keyframes slab-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {
   body > main:not(:has(.error)) { animation: card-in var(--enter) var(--ease-out) backwards; }
   body > main:not(:has(.error))::after { animation: slab-in var(--enter) var(--ease-out) backwards; }
-  body > main:not(:has(.error)) > *, body > main:not(:has(.error))::before,
-  body > main:not(:has(.error)) > :last-child::after { animation: fade-in var(--enter) var(--ease-out) backwards; }
+  body > main:not(:has(.error)) > *, body > main:not(:has(.error))::before { animation: fade-in var(--enter) var(--ease-out) backwards; }
 }
 @media (prefers-reduced-motion: no-preference) and (width >= 40rem) {
   .rail .nav-group a[aria-current="page"] { view-transition-name: current-page; }  /* the rail only: one per page */
 }
 @keyframes pane-in {
-  from { opacity: 0; transform: translateY(-0.375rem) scale(0.98);
-    -webkit-backdrop-filter: blur(0) saturate(100%); backdrop-filter: blur(0) saturate(100%); }
+  from { opacity: 0; transform: translateY(-0.375rem) scale(0.98); }
 }
 @media (prefers-reduced-motion: no-preference) {
   :root { interpolate-size: allow-keywords; }
@@ -1458,10 +1451,9 @@ main:has(> .summary-page) { max-width: 120rem; margin-inline: auto; }
   :is(.topbar, .filters-fold, main details:not(.lane))[open]::details-content { block-size: auto; }
   .filters-fold[open] .filters { transform-origin: top center; animation: pane-in var(--enter) var(--ease-out); }
   /* The "Scoring is running" question materialises where it appears (HTMX inserts it once per press). */
-  dialog.ask { transition: opacity var(--enter) var(--ease-out), transform var(--enter) var(--ease-out),
-    -webkit-backdrop-filter var(--enter) var(--ease-out); }
+  dialog.ask { transition: opacity var(--enter) var(--ease-out), transform var(--enter) var(--ease-out); }
   @starting-style {
-    dialog.ask { opacity: 0; transform: scale(0.94); -webkit-backdrop-filter: blur(0); }
+    dialog.ask { opacity: 0; transform: scale(0.94); }
   }
 }
 @media (prefers-reduced-motion: no-preference) and (width < 40rem) {
@@ -1471,10 +1463,9 @@ main:has(> .summary-page) { max-width: 120rem; margin-inline: auto; }
 }
 
 /* ---------- Preferences and fallbacks ---------- */
-/* Browsers without backdrop blur: the four layers that open over words get the solid slab; the rest is clear
-   anyway. */
+/* Browsers without backdrop filters: nothing needs one to read (the pieces words pass under carry --glass-over);
+   the sign-in card, which has no fill, gets the surface. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .sheet, dialog.ask, .topbar, table.jobs th { background-color: var(--slab); }
   :root, :root[data-palette] { --glass-hero: var(--surface); }
 }
 /* More contrast and reduce transparency: a plain page in the field's floor tone, solid panes, no blur, no picture,
@@ -1483,9 +1474,9 @@ main:has(> .summary-page) { max-width: 120rem; margin-inline: auto; }
   /* every picture rule above, the chosen and own ones included, is outranked here: same specificity, later */
   :root:not([data-theme]), :root[data-theme], :root[data-palette],
   :root:is([data-field], [data-own-field])[data-ink] {
-    --glass: var(--slab); --glass-blur: none; --glass-blur-deep: none; --lens-deep: none; --lens-clear: none; --lens-hero: none; --halo: none; --rim: none; --rim-glow: none;
+    --glass: var(--slab); --glass-over: var(--slab); --glass-blur: none; --lens-clear: none; --lens-hero: none; --halo: none; --rim: none; --rim-glow: none;
     --field: none; --field-floor: var(--bg); --control-fill: var(--slab); --glass-hero: var(--surface);
-    --glass-hero-blur: none; --glass-hero-rim: none; }
+    --glass-hero-blur: none; }
   body:has(> main)::before { background: var(--bg); }  /* the sign-in page: a plain colour, no picture */
   main > [hx-get][hx-trigger="load"]:empty, .tcard { background-color: var(--slab); }
   .tcard { background-image: none; }
