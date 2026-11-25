@@ -61,7 +61,8 @@ SOURCE_LABELS = {
     "simplify": "Simplify lists", **{kind: kind.title() for kind in BOARDS}, "feed": "Job feeds",
     "manual": "Added by link",
 }  # fmt: skip
-# Only columns of the jobs_list index, so listing never reads the long descriptions.
+# Columns of the jobs_list index. The score columns added to them (SCORE_COLUMNS) are not all in it, so a listing
+# still reads each job's row.
 LIST_COLUMNS = """id, title, company, locations, level, remote, us_location, check_location, date_posted, status,
     status_reason, added_by_you, not_interested"""
 # Every jobs query joins each job's quick check, its score from the chosen model and a failed new try (when a new
@@ -322,7 +323,7 @@ def list_jobs(conn: sqlcipher3.Connection, view: Filters, scoring: Scoring = DEF
         job["locations"], job["reasons"] = json.loads(job["locations"]), json.loads(job["reasons"] or "[]")
         _resume_marks(job, scoring)
     page = Page(found, total, number, pages)
-    if view.status:
+    if view.status and not view.at_ready:  # Ready to Apply holds open jobs only and never shows this number
         where, values = _where(view, status=False)
         everything = conn.execute(f"{count} WHERE {where}", scoring.values() + values).fetchone()[0]  # noqa: S608
         page.other_statuses = everything - total

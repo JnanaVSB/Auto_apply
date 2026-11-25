@@ -119,6 +119,15 @@ def test_ready_lists_the_marked_jobs_still_to_do_on_both_addresses(both, conn):
         assert listed.count("<li>") == 2  # skipped, personal, closed, gone and unmarked jobs left out
 
 
+def test_a_marked_job_is_back_on_the_list_after_undo_of_apply_personally(both, conn):
+    laptop, _ = both
+    with conn:
+        job = add_job(conn, "ML Intern", for_computer=1)
+    for value, listed in (("1", False), ("0", True)):
+        laptop.post(f"/jobs/{job}/personal", data={"value": value, "csrf_token": laptop.token}, follow_redirects=False)
+        assert (LIST in words(laptop.get("/ready"))) == listed
+
+
 def test_take_it_off_on_ready_works_from_both_addresses(both, conn):
     with conn:
         job = add_job(conn, "ML Intern", for_computer=1)

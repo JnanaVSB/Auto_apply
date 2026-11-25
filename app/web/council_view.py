@@ -88,7 +88,8 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], scoring: Callabl
 
     @app.post("/jobs/{job_id:int}/continue")
     async def continue_anyway(request: Request, job_id: int) -> Response:
-        """A version stopped because the job closed or you skipped it carries on from its saved steps."""
+        """A version stopped because the job closed, or you skipped it or marked it "Apply personally", carries on from
+        its saved steps."""
         conn = request.app.state.conn
         kind = runs.LETTER if request.state.form.get("kind") == runs.LETTER else runs.KIND
         latest = runs.latest(conn, queries.known(job_id), kind)

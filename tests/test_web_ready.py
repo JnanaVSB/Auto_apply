@@ -12,7 +12,7 @@ from app.documents import tile_sets, uploads, writer_sources
 from app.documents.tiles import read_tiles
 from app.scoring import ready
 from app.submit import preview
-from app.web import main, preparer
+from app.web import main, preparer, queries
 
 
 @pytest.fixture
@@ -372,6 +372,18 @@ def test_the_jobs_link_on_ready_keeps_working_and_never_carries_at_ready(client,
     link = "/?f=1&amp;status=open&amp;scoring=ready"
     assert f'href="{link}"' in text and "at_ready" not in text
     assert ">Fresh</a>" in client.get(link.replace("&amp;", "&")).text
+
+
+def test_ready_to_apply_counts_no_other_statuses_and_a_closed_or_personal_ready_job_changes_nothing(conn, jobs):
+    view = queries.Filters(scoring=("ready",), at_ready=True)
+    before = queries.list_jobs(conn, view, CHOSEN)
+    with conn:
+        personal = add_job(conn, "Mine", personal=1)
+        scored(conn, personal, score=90)
+    after = queries.list_jobs(conn, view, CHOSEN)  # the closed job "Gone" is in `jobs` already
+    assert [job["title"] for job in after.jobs] == [job["title"] for job in before.jobs]
+    assert (after.total, after.pages) == (before.total, before.pages)
+    assert before.other_statuses == after.other_statuses == 0
 
 
 def test_at_ready_in_the_address_changes_nothing_on_the_jobs_page(client, conn, jobs):

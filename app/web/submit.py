@@ -48,6 +48,10 @@ EMPTY = "Type an answer, or press Leave it empty"
 MARKER = "That text is one the app keeps for itself: write your answer another way"
 INVISIBLE = "The answer holds an invisible character: type it again"
 NOT_A_CHOICE_SAID = "Choose from the form's own choices"
+PERSONAL_JOB = (
+    'This job is marked "Apply personally", so the Writer drafts nothing for it. '
+    "Undo on the job's page brings Write answers back."
+)
 REQUIRED = "This form requires it: decide in the window, or skip this job"
 NOT_OPTIONAL = "This question is required: answer it, or do it in the window"
 NO_YES = "This consent has no single yes choice: decide in the window"
@@ -220,6 +224,8 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
     async def write(request: Request, job_id: int) -> Response:
         """Write answers: the Writer drafts the form's long questions, in the background."""
         conn, job = request.app.state.conn, _job(request, job_id)
+        if job["personal"]:  # set aside: refused before a version is made
+            return _part(request, job, failed=PERSONAL_JOB)
         if not writer_chosen(settings()):
             return _part(request, job, failed=NO_WRITER_YET)
         if runs.writing(conn, job_id):
@@ -367,7 +373,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
             longs=longs, own_words=found is not None and found.no_writer,
             writing=latest is not None and latest["status"] == "writing",
             stopped=latest["problem"] if latest and latest["status"] in runs.FAILED else None, mine=MINE, writer=WRITER,
-            max_line=MAX_LINE, max_long=MAX_LONG,
+            max_line=MAX_LINE, max_long=MAX_LONG, personal_job=PERSONAL_JOB,
             fill_address=fill_address, fill_reason=fill_reason, last_fill=fill_words.latest(conn, job_id),
             read_address=read_address, read_reason=read_reason,
             markable=request.state.remote and queries.listable(conn, job_id),

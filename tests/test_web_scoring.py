@@ -139,6 +139,24 @@ def test_high_score_tab_lists_the_ready_jobs_highest_first_with_reasons(client, 
     assert "Quick" not in rows and "Failed" not in rows
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        "/?f=1&status=open&scoring=ready",  # the Jobs page's "ready" link, and Ready to Apply's "Filter or sort these"
+        "/?f=1&status=closed&scoring=ready&sort=score",
+        "/?f=1&status=open&scoring=ready&sort=score&hidden=only",
+        "/?f=1&status=open&scoring=ready&sort=title",
+    ],
+)
+def test_only_the_high_score_tabs_own_view_is_headed_high_score(client, five, address):
+    text = client.get(address).text
+    assert "<h1>Jobs</h1>" in text and "<h1>High score</h1>" not in text
+
+
+def test_the_high_score_tab_on_a_later_page_is_still_headed_high_score(client, five):
+    assert "<h1>High score</h1>" in client.get(f"{main.HIGH_SCORE}&page=2").text
+
+
 def test_low_score_list_shows_reasons_and_prepare_anyway(client, conn, five):
     text = client.get(main.LOW_SCORE).text
     assert "<h1>Low score</h1>" in text and "Different field." in text and "Prepare anyway" in text

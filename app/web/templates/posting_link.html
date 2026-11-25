@@ -1,0 +1,10 @@
+{# The way to a job's posting: a link only for a plain web address; simplify.jobs is never made a link #}
+  {% if job.open_manually_only %}
+  <span class="mark warn">open manually only</span> <code class="address">{{ job.apply_url }}</code><br>
+  <span class="muted">simplify.jobs: copy this into your browser yourself; the app never opens this site.</span>
+  {% elif job.apply_url.startswith(("https://", "http://")) %}
+  <a href="{{ job.apply_url }}" target="_blank" rel="noopener noreferrer">Open the job posting</a>
+  <span class="muted">(new tab)</span>
+  {% else %}
+  <code class="address">{{ job.apply_url }}</code>
+  {% endif %}

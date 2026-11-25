@@ -256,6 +256,8 @@ On the dashboard:
   up to 500 jobs of the current list (any age; it does not use up the day's time). **High score** in the menu lists the
   ready jobs, highest score first, with their reasons. The "low score" link on the Jobs page lists the jobs the quick
   check or the AI turned down, with a "Prepare anyway" button.
+- **Personal:** the jobs you marked "Apply personally" on their pages. You apply to them yourself, so the app prepares
+  nothing for them by itself and leaves them off Ready to Apply; Undo brings them back, and nothing is deleted.
 - **A job's page:** the score, its reasons, the quick-check details, "Score this job", and the answer-key marks.
 - **Answer key:** mark about 40 jobs yes, maybe or no on their pages. This page then shows how often each AI model
   and each quick-check threshold agrees with your marks, lets you score your marked jobs with another downloaded
@@ -291,7 +293,7 @@ wording.
 **Preparing a job.** On a ready job's page, **Prepare** runs the Writer and the council. **Resume only** runs the
 Writer alone, without reviewers. **Now, normal price** sends the rest of that one job at once, at the full price.
 The job's page shows a status line while it works, then the council's notes, with the Truth checker first. A job
-that closes, or that you mark not interested, stops; **Continue anyway** carries on from the saved steps.
+that closes, or that you mark not interested or "Apply personally", stops; **Continue anyway** carries on from the saved steps.
 
 **Running the council.** It runs while the dashboard is open, or from a terminal:
 ```bash

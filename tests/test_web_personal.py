@@ -87,22 +87,50 @@ def test_a_press_while_the_database_is_busy_says_so_and_stores_nothing(client, c
     assert one(conn, MARK, job) == (0,)
 
 
-def test_the_personal_page_lists_every_marked_job_newest_first(client, conn, job):
+@pytest.fixture
+def marked(conn, job):
+    """Three marked jobs: the scored one, a closed one with a simplify.jobs link, a skipped one with a script link."""
     with conn:
         closed = add_job(conn, "Closed Intern", status="closed", apply_url="https://simplify.jobs/p/1")
         skipped = add_job(conn, "<b>Skipped</b> Intern", not_interested=1, apply_url="javascript:alert(1)")
         add_job(conn, "Unmarked Intern")
         conn.execute("UPDATE jobs SET personal = 1 WHERE id IN (?, ?, ?)", (job, closed, skipped))
+
+
+def test_the_personal_page_lists_every_marked_job_newest_first_with_score_and_undo(client, job, marked):
     text = client.get("/personal").text
     order = [text.index(words) for words in ("&lt;b&gt;Skipped&lt;/b&gt; Intern", ">Closed Intern</a>", ">Robotics")]
     assert order == sorted(order) and "Unmarked Intern" not in text and "<b>Skipped" not in text
-    link = one(conn, "SELECT apply_url FROM jobs WHERE id = ?", job)[0]
     assert f'<a href="/jobs/{job}">Robotics Intern</a>' in text and 'data-label="Score">85</td>' in text
-    assert f'<a href="{link}" target="_blank" rel="noopener noreferrer">' in text and "ready for preparation" in text
-    assert '<code class="address">https://simplify.jobs/p/1</code>' in text and 'href="https://simplify' not in text
-    assert '<code class="address">javascript:alert(1)</code>' in text and 'href="javascript' not in text
     assert 'data-label="Status">closed</td>' in text and 'data-label="Score">–</td>' in text
     assert text.count('name="to" value="personal"') == 3
+    assert 'Jobs you marked "Apply personally"' in text.replace("&#34;", '"')
+
+
+def test_the_posting_link_is_a_link_only_for_a_plain_web_address_never_simplify_jobs_or_a_script(
+    client, conn, job, marked
+):
+    text = client.get("/personal").text
+    link = one(conn, "SELECT apply_url FROM jobs WHERE id = ?", job)[0]
+    assert f'<a href="{link}" target="_blank" rel="noopener noreferrer">' in text
+    assert '<code class="address">https://simplify.jobs/p/1</code>' in text and 'href="https://simplify' not in text
+    assert '<code class="address">javascript:alert(1)</code>' in text and 'href="javascript' not in text
+
+
+def test_a_ready_personal_job_shows_set_aside_never_ready_for_preparation(client, conn, job):
+    with conn:
+        conn.execute("UPDATE jobs SET personal = 1")
+    text = client.get("/personal").text
+    assert 'data-label="Score">85</td>' in text and 'data-label="Scoring">set aside</td>' in text
+    assert "ready for preparation" not in text
+
+
+def test_a_personal_job_in_another_scoring_state_keeps_that_states_words(client, conn):
+    with conn:
+        waiting = add_job(conn, "Waiting Intern", personal=1)
+        scored(conn, waiting)
+    text = client.get("/personal").text
+    assert f'data-label="Scoring">{queries.SCORING_LABELS["waiting"]}</td>' in text
 
 
 def test_the_page_reads_only_the_marked_jobs(conn):
@@ -114,6 +142,7 @@ def test_with_no_marked_job_the_page_says_how_one_gets_there(client, job):
     text = client.get("/personal").text
     assert 'No personal jobs yet. "Apply personally" on a job\'s page puts the job here' in text.replace("&#34;", '"')
     assert ">Robotics Intern</a>" not in text
+    assert 'Jobs you marked "Apply personally"' not in text.replace("&#34;", '"')  # the hint comes with the jobs
 
 
 def test_the_mark_shows_on_the_job_page_and_in_the_jobs_lists(client, job):

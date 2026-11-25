@@ -239,8 +239,10 @@ def create_app(
     async def jobs_list(request: Request) -> Response:
         conn, view, scoring = request.app.state.conn, queries.Filters.from_address(request.url.query), _scoring()
         page, choices = queries.list_jobs(conn, view, scoring), queries.choices(conn)
-        low = bool(view.scoring) and set(view.scoring) <= {"low", "quick"}  # both lists show the reasons
-        high = view.scoring == ("ready",)
+        # the Low score list: its heading, reasons and "Prepare anyway" buttons
+        low = bool(view.scoring) and set(view.scoring) <= {"low", "quick"}
+        # the High score tab's own view only: its heading, reasons and the menu's current page
+        high = view.address(page=1) == HIGH_SCORE
         return _page(
             request, "jobs.html", view=view, page=page, choices=choices, options=queries.OPTIONS, low=low, high=high,
             counts=queries.counts(conn, scoring), toolbar_fills=fill_words.toolbar_fills(conn),
@@ -588,7 +590,7 @@ async def _checked(request: Request, call_next) -> Response:
             name = None
         if name not in LOCAL_HOSTS:  # stops "DNS rebinding" by other websites
             raise HTTPException(400, UNKNOWN_PHONE if (name or "").endswith(".ts.net") else NOT_ALLOWED)
-        if any(mark in request.headers for mark in SERVE_MARKS):  # through Serve with a made-up Host
+        if any(mark in request.headers for mark in SERVE_MARKS):  # through a proxy with a made-up Host
             raise HTTPException(403, NOT_TAILNET)
     if request.scope["path"].startswith(plugin.PREFIX):  # its own check: a key, not a login, and no form to read
         request.state.session = None

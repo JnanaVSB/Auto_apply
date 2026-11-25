@@ -24,6 +24,7 @@ def marked(text):
         ("/", "/"),
         (main.LOW_SCORE, "/"),  # the Low score list has no entry of its own: it is the Jobs page
         (main.HIGH_SCORE, main.HIGH_SCORE.replace("&", "&amp;")),
+        ("/?f=1&status=open&scoring=ready", "/"),  # the Jobs page's "ready" link: not the High score tab's own view
         ("/jobs/{job}", "/"),
         ("/add", "/add"),
         ("/collect", "/collect"),

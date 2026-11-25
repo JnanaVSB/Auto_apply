@@ -136,6 +136,14 @@ def test_each_active_stage_counts_once_and_the_others_not(conn, stage, active):
     assert gather(conn)["active"] == active
 
 
+def test_a_personal_job_leaves_the_open_and_scored_figures(conn):
+    with conn:
+        scored(conn, add_job(conn, "Mine", personal=1), score=85)
+        scored(conn, add_job(conn, "Other"), score=85)
+    counts = gather(conn)
+    assert (counts["open"], counts["scored"]) == (1, 1)
+
+
 def test_waiting_leaves_out_failed_scores_and_quick_check_turn_downs(conn):
     with conn:
         scored(conn, add_job(conn, "Waiting"))

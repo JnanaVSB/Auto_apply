@@ -666,6 +666,48 @@ def test_write_answers_starts_the_writer_unless_busy(client, conn, job, writer, 
     assert "The last Write answers stopped: Read the form first" in client.get(f"/jobs/{job}/form").text
 
 
+WRITE = 'action="/jobs/{}/form/write"'
+ANSWERS = "SELECT count(*) FROM preparations WHERE kind = 'answers'"
+
+
+@pytest.fixture
+def long_job(client, conn, job, writer, monkeypatch):
+    """The job with a form holding one long question, a Writer chosen, and the background Writer never woken."""
+    submit.save(conn, job, submit.Form((WHY,)), "api")
+    monkeypatch.setattr(client.app.state.preparer, "wake", lambda: None)
+    return job
+
+
+def test_a_job_not_marked_personal_has_the_write_answers_button_and_the_press_starts_a_version(client, conn, long_job):
+    text = client.get(f"/jobs/{long_job}/form").text
+    assert WRITE.format(long_job) in text and form_part.PERSONAL_JOB not in html.unescape(text)
+    assert press(client, long_job, "write").headers["hx-refresh"] == "true"
+    assert one(conn, ANSWERS) == (1,)
+
+
+def test_a_personal_job_has_no_write_answers_button_and_says_why(client, conn, long_job):
+    with conn:
+        conn.execute("UPDATE jobs SET personal = 1")
+    text = client.get(f"/jobs/{long_job}/form").text
+    assert WRITE.format(long_job) not in text and form_part.PERSONAL_JOB in html.unescape(text)
+
+
+def test_a_direct_write_press_on_a_personal_job_is_refused_and_starts_nothing(client, conn, long_job):
+    with conn:
+        conn.execute("UPDATE jobs SET personal = 1")
+    text = press(client, long_job, "write").text
+    assert form_part.PERSONAL_JOB in html.unescape(text)
+    assert one(conn, ANSWERS) == (0,)
+
+
+def test_undo_brings_the_write_answers_button_back(client, conn, long_job):
+    with conn:
+        conn.execute("UPDATE jobs SET personal = 1")
+    client.post(f"/jobs/{long_job}/personal", data={"value": "0", "csrf_token": csrf(client)})
+    text = client.get(f"/jobs/{long_job}/form").text
+    assert WRITE.format(long_job) in text and form_part.PERSONAL_JOB not in html.unescape(text)
+
+
 def test_write_answers_on_a_form_that_wants_your_own_words_says_so(client, conn, data_dir, writer):
     job = made_up_job(conn, data_dir)
     own = submit.Field("question_1", "Why Acme?", "long_text", True, "company", help="Answers must be your own.")

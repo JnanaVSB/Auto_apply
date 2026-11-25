@@ -114,6 +114,7 @@
   <h3>Long questions</h3>
   {% if own_words %}<p class="muted">Write these answers yourself: this form has a rule about AI.</p>
   {% elif writing %}{{ writing_line() }}
+  {% elif job.personal %}<p class="muted">{{ personal_job }}</p>
   {% else %}{{ post("write", "Write answers") }}{% endif %}
   {% if stopped and not writing %}<p class="error">The last Write answers stopped: {{ stopped }}</p>{% endif %}
   {% for line, limit, numbers, over in longs %}
