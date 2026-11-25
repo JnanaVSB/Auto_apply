@@ -3,8 +3,9 @@
    a screen reader hears; the full page puts the details and that sentence beside the box, so their state survives
    every reload. Shared parts: run_parts.html. #}
 {% from "run_parts.html" import clock, head, bar, count, tail %}
-{% set p = collector.progress %}
-{% set state = collector.state %}
+{% set p = progress if progress is defined else collector.progress %}
+{% set state = state if state is defined else collector.state %}
+{% set running = running if running is defined else collector.running %}
 {% set all = lines if lines is defined else collector.lines | list %}
 {% set skip = seen if seen is defined else 0 %}
 {% set refresh = collector.task == "refresh" %}
@@ -12,11 +13,15 @@
 {% set done = ([p.done, p.total] | min) if p.total else p.done %}
 {% set last = all[-1] if all else "" %}
 {% set reason = last[7:] if last.startswith("Error: ") else last %}
-{# a failed-sources heading ends in "failed:"; the latest line alone would be a bullet without it #}
-{% set trouble = state in ("done", "cancelled") and "failed:\n" in (all | join("\n")) %}
+{# the summary's headings start at the left edge and its bullets are indented; the latest line alone would be a
+   bullet without its heading #}
+{% set found = namespace(trouble=false) %}
+{% for h in all if h and h[0] != " " and (h[0] in "0123456789" and h.endswith("failed:") or h.startswith("Needs investigation")) %}{% set found.trouble = true %}{% endfor %}
+{% set trouble = state in ("done", "cancelled") and found.trouble %}
+{% set set_aside = state in ("done", "cancelled") and last.startswith("  - ") %}
 {% set tally = "" if refresh else "{:,} new jobs, {:,} updated".format(p.new, p.updated) %}
 {% set said = {"done": name ~ " finished" ~ (": " ~ tally if tally else "") ~ ".", "cancelled": name ~ " stopped" ~ (": " ~ tally if tally else "") ~ ".", "failed": "Could not finish: " ~ reason}[state] if state in ("done", "cancelled", "failed") else "" %}
-<div id="progress" class="run"{% if collector.running %} hx-get="/collect/progress?seen={{ all | length }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div id="progress" class="run"{% if running %} hx-get="/collect/progress?run={{ p.run }}&seen={{ all | length }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if state == "idle" %}
   <p class="state">Nothing has run since the dashboard opened.</p>
   {% elif state == "running" %}
@@ -32,9 +37,10 @@
   {% if state == "failed" %}<p class="run-reason">{{ reason }}</p>
   {% else %}
   {% if not refresh %}<p class="run-count"><strong>{{ "{:,}".format(p.new) }}</strong> new jobs · {{ "{:,}".format(p.updated) }} updated</p>{% endif %}
-  {% if trouble %}<p class="run-latest">Some sources could not be read: Details lists them.</p>
+  {% if trouble %}<p class="run-latest">Some sources had problems: Details lists them.</p>
+  {% elif set_aside %}<p class="run-latest">Some boards were set aside or stopped hiring: Details lists them.</p>
   {% elif last %}<p class="run-latest">{{ last }}</p>{% endif %}
   {% endif %}
   {% endif %}
 </div>
-{{ tail("progress", all, skip, collector.running, said, oob) }}
+{{ tail("progress", all, skip, running, said, oob, fresh) }}

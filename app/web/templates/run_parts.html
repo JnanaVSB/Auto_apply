@@ -12,11 +12,13 @@
   {% else %}<progress class="run-bar" id="{{ sweep_id }}" aria-label="Progress" hx-preserve></progress>{% endif %}{% endmacro %}
 {% macro count(done, total, more="") %}{% if total or done %}<p class="run-count"><strong>{{ "{:,}".format(done) }}</strong>{% if total %} of {{ "{:,}".format(total) }}{% else %} so far{% endif %}{{ more }}</p>{% endif %}{% endmacro %}
 {# What sits beside a box. The full page has every line in the Details fold and the screen-reader sentence; a poll
-   answer appends only the lines after the first `seen` (a leading blank line, since a pre drops its first newline)
-   and, once the run has ended, sets the sentence. #}
-{% macro tail(id, lines, seen, running, said, oob) %}
+   answer appends only the lines after the first `seen` (a leading blank line, since a pre drops its first newline),
+   or, for a box that shows another run (fresh), replaces the whole list, and once the run has ended sets the
+   sentence. #}
+{% macro tail(id, lines, seen, running, said, oob, fresh) %}
 {% if oob %}
-{% if lines[seen:] %}<pre id="{{ id }}-lines" class="lines" hx-swap-oob="beforeend">{{ "\n\n" if seen }}{{ lines[seen:] | join("\n") }}</pre>{% endif %}
+{% if fresh %}<pre id="{{ id }}-lines" class="lines" hx-swap-oob="true">{{ lines | join("\n") }}</pre>
+{% elif lines[seen:] %}<pre id="{{ id }}-lines" class="lines" hx-swap-oob="beforeend">{{ "\n\n" if seen }}{{ lines[seen:] | join("\n") }}</pre>{% endif %}
 {% if not running %}<p id="{{ id }}-said" hx-swap-oob="innerHTML">{{ said }}</p>{% endif %}
 {% else %}
 {% if lines or running %}

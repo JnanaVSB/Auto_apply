@@ -22,6 +22,8 @@ def test_templates_have_no_inline_style_or_script():
         assert not re.search(r"<script(?![^>]*\ssrc=)", text), page.name
         assert not re.search(r"\son[a-z]+\s*=", text), page.name  # no event attribute
         assert not re.search(r"\|\s*safe\b", text), page.name
+        assert not re.search(r"\shx-on", text), page.name  # hx-on:... runs script too
+        assert not re.search(r"\{%-?\s*autoescape\s+false", text), page.name
 
 
 def test_bend_always_has_the_safari_line_after_it():

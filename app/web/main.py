@@ -295,7 +295,7 @@ def create_app(
     @app.get("/score/progress")
     async def score_progress(request: Request) -> Response:
         scorer = request.app.state.scorer
-        return _page(request, "score_progress.html", scorer=scorer, oob=True, **_seen(request, scorer.lines))
+        return _page(request, "score_progress.html", scorer=scorer, oob=True, **_seen(request, scorer))
 
     @app.get("/answer-key")
     async def answer_key_page(request: Request) -> Response:
@@ -447,7 +447,7 @@ def create_app(
     @app.get("/collect/progress")
     async def collect_progress(request: Request) -> Response:
         collector = request.app.state.collector
-        return _page(request, "collect_progress.html", collector=collector, oob=True, **_seen(request, collector.lines))
+        return _page(request, "collect_progress.html", collector=collector, oob=True, **_seen(request, collector))
 
     @app.get("/settings")
     async def settings_page(request: Request) -> Response:
@@ -714,11 +714,23 @@ def _shared_link(request: Request) -> str:
     return found[0][:MAX_SHARED_LINK] if found else ""
 
 
-def _seen(request: Request, run_lines: list[str]) -> dict:
-    """One snapshot of a run's lines and how many of them the polling box already shows (?seen=; anything but a
-    whole number counts as none, a number too big as all)."""
-    lines, seen = list(run_lines), request.query_params.get("seen", "")
-    return {"lines": lines, "seen": min(int(seen[:9]), len(lines)) if seen.isascii() and seen.isdigit() else 0}
+def _seen(request: Request, worker) -> dict:
+    """What a polling box needs of a collector or scorer: whether it runs and its state (read first, so a last line
+    is never missed), one snapshot of its lines, and how many of them the box already shows (?seen=). A box that
+    shows another run (?run=) has seen none and gets the whole list. Anything but a whole number counts as none or
+    another run, a seen number too big as all."""
+    # the run (Progress) before its lines: a run that starts in between sets its lines first, so at worst this answer
+    # pairs the old run's number with new lines, and the next poll sees the change and replaces the whole list
+    running, state, progress = worker.running, worker.state, worker.progress
+    lines, params = list(worker.lines), request.query_params
+
+    def whole(name: str) -> int:
+        text = params.get(name, "")
+        return int(text[:9]) if text.isascii() and text.isdigit() else -1
+
+    fresh = whole("run") != progress.run
+    seen = 0 if fresh else min(max(whole("seen"), 0), len(lines))
+    return {"running": running, "state": state, "progress": progress, "lines": lines, "seen": seen, "fresh": fresh}
 
 
 def _page(request: Request, name: str, status: int = 200, **values) -> HTMLResponse:

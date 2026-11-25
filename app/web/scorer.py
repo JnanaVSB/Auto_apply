@@ -97,6 +97,7 @@ class Scorer:
             self._failed(f"Error: something went wrong ({type(error).__name__}). The terminal command shows more.")
         finally:
             self.progress.ended = datetime.now(UTC)
+            self.progress.paused = False  # whatever ended the run, it is not "paused"
 
     def _failed(self, line: str) -> None:
         self.lines.append(line)
@@ -110,7 +111,6 @@ class Scorer:
                 self.lines.append(GAVE_WAY)
                 self._stop.set()
             if self._stop.is_set():
-                self.progress.paused = False  # a stopped run is not "paused"
                 raise KeyboardInterrupt  # what Ctrl+C does to the command: what is finished stays saved
             collecting = queue.collection_running(conn)
             if self.holding and not collecting:

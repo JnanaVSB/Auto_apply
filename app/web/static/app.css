@@ -1430,8 +1430,8 @@ main:has(> .summary-page) { max-width: 120rem; margin-inline: auto; }
       animation: count var(--draw) var(--ease-out) var(--arrive) backwards; }
   }
 }
-/* The sign-in card materialises once as the page opens: the slab's blur and the words arrive together as the card
-   settles into place. A card holding an error (a wrong password) appears at once instead. The fade is on the slab,
+/* The sign-in card materialises once as the page opens: the words fade in as the card settles into place, and in
+   Safari (the only place `-webkit-backdrop-filter` is the property in use) the slab's blur arrives with them. A card holding an error (a wrong password) appears at once instead. The fade is on the slab,
    its rim and the words, never on the card itself: a fading parent would switch the slab's blur off until it ends. */
 @keyframes card-in { from { transform: translateY(0.5rem) scale(0.96); } }
 @keyframes slab-in {

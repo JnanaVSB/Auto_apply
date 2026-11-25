@@ -90,7 +90,7 @@ def test_only_one_collection_at_a_time_and_the_box_refreshes_while_it_runs(clien
     wait_for(lambda: client.app.state.collector.lines)
     progress = client.get("/collect/progress").text
     assert (
-        'hx-get="/collect/progress?seen=' in progress
+        'hx-get="/collect/progress?run=' in progress
         and 'hx-trigger="every 2s"' in progress
         and "Reading 672 company boards" in progress
     )

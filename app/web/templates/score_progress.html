@@ -1,8 +1,9 @@
 {# The scoring box; while scoring runs, HTMX reloads just this box every 2 seconds. See collect_progress.html for the
    parts that sit beside it. #}
 {% from "run_parts.html" import clock, head, bar, count, tail %}
-{% set p = scorer.progress %}
-{% set state = scorer.state %}
+{% set p = progress if progress is defined else scorer.progress %}
+{% set state = state if state is defined else scorer.state %}
+{% set running = running if running is defined else scorer.running %}
 {% set all = lines if lines is defined else scorer.lines | list %}
 {% set skip = seen if seen is defined else 0 %}
 {% set done = ([p.done, p.total] | min) if p.total else p.done %}
@@ -10,7 +11,7 @@
 {% set reason = last[7:] if last.startswith("Error: ") else last %}
 {% set tally = "{}: {:,} of {:,}".format(p.step, done, p.total) if p.step and p.total and state in ("done", "stopped") else "" %}
 {% set said = {"done": "Scoring finished." ~ (" " ~ tally ~ "." if tally else ""), "stopped": "Scoring stopped." ~ (" " ~ tally ~ "." if tally else ""), "failed": "Could not finish: " ~ reason}[state] if state in ("done", "stopped", "failed") else "" %}
-<div id="score-progress" class="run"{% if scorer.running %} hx-get="/score/progress?seen={{ all | length }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div id="score-progress" class="run"{% if running %} hx-get="/score/progress?run={{ p.run }}&seen={{ all | length }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if state == "idle" %}
   <p class="state">No scoring has run since the dashboard opened.</p>
   {% elif state == "running" %}
@@ -35,4 +36,4 @@
   {% endif %}
   {% endif %}
 </div>
-{{ tail("score", all, skip, scorer.running, said, oob) }}
+{{ tail("score", all, skip, running, said, oob, fresh) }}

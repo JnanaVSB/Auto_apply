@@ -84,7 +84,7 @@ def test_only_one_scoring_run_at_a_time(client, run):
     run.release.clear()
     client.post("/score", data={"csrf_token": csrf(client)})
     assert score.BUSY in client.post("/score", data={"csrf_token": csrf(client)}).text  # shown once, after the redirect
-    assert 'hx-get="/score/progress?seen=' in client.get("/collect").text  # the box refreshes while it runs
+    assert 'hx-get="/score/progress?run=' in client.get("/collect").text  # the box refreshes while it runs
     run.release.set()
     wait_until_idle(app_scorer(client))
 
@@ -405,6 +405,19 @@ def test_stop_works_while_scoring_has_let_go_of_the_card(client, conn, run, read
     wait_until_idle(state)
     assert not state.progress.paused
     assert state.state == "stopped" and not state.holding
+
+
+def test_a_run_that_fails_while_let_go_of_the_card_is_not_left_paused(client, conn, run, ready, monkeypatch):
+    monkeypatch.setattr(scorer.queue, "PAUSE_CHECK_SECONDS", 0.01)
+    state = app_scorer(client)
+    run.release.clear()
+    state.start()
+    wait_for(lambda: state.holding)
+    collection(conn)
+    wait_for(lambda: not state.holding and state.progress.paused)
+    monkeypatch.setattr(scorer.queue, "collection_running", lambda conn: 1 / 0)
+    wait_until_idle(state)
+    assert state.state == "failed" and not state.progress.paused
 
 
 def test_each_scoring_run_starts_with_fresh_counters_and_times(client, run):
