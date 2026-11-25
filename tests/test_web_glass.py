@@ -71,7 +71,7 @@ def test_the_floor_layer_is_on_the_pieces_words_pass_under():
 
 
 def test_panes_wear_the_drawn_edge_and_only_the_card_under_the_pointer_bends():
-    assert "--shadow: var(--edge)," in CSS and "--shadow-raised: var(--edge)," in CSS  # every pane and tile
+    assert "--shadow: var(--pane-edge)," in CSS and "--shadow-raised: var(--pane-edge)," in CSS  # every pane and tile
     css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
     rules = [(" ".join(head.split()), body) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css)]
     bent = [head for head, body in rules if "backdrop-filter: var(--lens" in body]

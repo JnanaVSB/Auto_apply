@@ -95,14 +95,14 @@
      cost 60-80 % of the scrolling frames): a bright line along the top and left, a dark one along the bottom and
      right, light gathered just inside the top-left edge, a shade inside the bottom-right, and a soft glow from the
      top-left corner. Tiles and panes all wear it through --shadow and --shadow-raised. */
-  --edge: inset 1px 1px 0 light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 55%)),
+  --pane-edge: inset 1px 1px 0 light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 55%)),
     inset -1px -1px 0 light-dark(rgb(0 0 0 / 14%), rgb(0 0 0 / 40%)),
     inset 8px 8px 16px -12px light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 38%)),
     inset -12px -12px 20px -14px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 55%)),
     inset 48px 48px 64px -56px light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 16%));
-  --shadow: var(--edge), var(--rim-glow), 0 0 0 1px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 20%)),
+  --shadow: var(--pane-edge), var(--rim-glow), 0 0 0 1px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 20%)),
     0 14px 34px -20px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 60%));
-  --shadow-raised: var(--edge), inset 0 0 6px light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 20%)),
+  --shadow-raised: var(--pane-edge), inset 0 0 6px light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 20%)),
     0 0 0 1px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 22%)), 0 2px 6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 28%)),
     0 24px 56px -20px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 65%));
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);  /* every movement: quick start, soft landing */
@@ -462,25 +462,46 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
   color: var(--surface); font-size: var(--text-ui); font-weight: 700;
   box-shadow: var(--lit), 0 6px 16px -6px light-dark(rgb(0 0 0 / 35%), rgb(0 0 0 / 60%)); }
 
-/* The rail: a slim column of icons, one block per group. Under the pointer or keyboard focus it widens over the page
-   (its grid column keeps --rail, so the page never moves) and each item shows its words beside the icon; the item
+/* The rail: a slim pill of icons at the top of the window, only as tall as its items. Under the pointer or keyboard
+   focus it widens and the page glides over beside it (below), and each item shows its words beside the icon; the item
    clips the words, so they are revealed as the rail grows, and they stay in the page for screen readers either way.
-   The rail itself is a clear column; its glass is a separate slab (::before) floating --inset in from the window's
-   edges, with a deep soft shadow, so the backdrop shows all round it. */
+   The rail itself is a clear column; its glass is a separate slab (::before) floating --inset in from its edges, with
+   a deep soft shadow, so the backdrop shows all round it. */
 .rail { --floor: 2.5rem; --inset: var(--space-3); position: sticky; top: env(safe-area-inset-top); z-index: 25;
-  width: var(--rail); height: calc(100dvh - env(safe-area-inset-top)); overflow: hidden auto; display: flex;
+  align-self: start; anchor-name: --rail;
+  width: var(--rail); max-height: calc(100dvh - env(safe-area-inset-top)); overflow: hidden auto; display: flex;
   flex-direction: column; gap: 2px; padding: calc(var(--inset) + var(--space-1)) var(--inset);
   margin-left: env(safe-area-inset-left); scrollbar-width: none; }
 .rail::before, .rail::after { content: ""; position: fixed; z-index: -1; pointer-events: none;
   top: calc(env(safe-area-inset-top) + var(--inset)); bottom: var(--inset);
   left: calc(env(safe-area-inset-left) + var(--inset)); width: calc(var(--rail) - 2 * var(--inset));
   border-radius: var(--radius-float); }
+/* The slab ends where the rail's items end (anchored to the rail, so it stays put when a low window scrolls the
+   rail); a browser without anchor positioning drops these two lines and keeps the window-high slab above. */
+.rail::before, .rail::after { top: calc(anchor(--rail top) + var(--inset)); bottom: calc(anchor(--rail bottom) + var(--inset)); }
 .rail::before { border: 1px solid var(--glass-line); }  /* ::after is its lit ring (Edge light, above) */
 .rail:is(:hover, :focus-within) { width: var(--rail-open); }
 .rail:is(:hover, :focus-within)::before, .rail:is(:hover, :focus-within)::after {
   width: calc(var(--rail-open) - 2 * var(--inset)); }
 @media (prefers-reduced-motion: no-preference) {
   .rail, .rail::before, .rail::after { transition: width var(--settle) var(--ease-out); }
+}
+/* The open rail pushes the page instead of covering it: the page is always laid out --push narrower than its column
+   (room kept free on the right) and slides into that room with the rail, in the rail's own timing. A slide moves the
+   page as one picture, so nothing re-flows and the glide stays smooth: widening the page's column instead re-flowed
+   every card on each frame (35-58 frames a second on the Jobs cards and the Tracker on a large window). The kept layer
+   (will-change) is what makes the slide cheap, but it would hold a question dialog (fixed, inside the page) to the
+   page instead of the window, and under the rail; so while one is open the page has no layer and moves by `left`,
+   which leaves the dialog on the window. */
+@media (width >= 40rem) {
+  .app { --push: calc(var(--rail-open) - var(--rail)); overflow-x: clip; }
+  .content { position: relative; left: 0; padding-right: calc(var(--push) + env(safe-area-inset-right)); }
+  .app:not(:has(dialog.ask[open])) > .content { will-change: translate; }
+  .app:has(> .rail:is(:hover, :focus-within)) > .content { translate: var(--push) 0; }
+  .app:has(> .rail:is(:hover, :focus-within)):has(dialog.ask[open]) > .content { translate: none; left: var(--push); }
+}
+@media (width >= 40rem) and (prefers-reduced-motion: no-preference) {
+  .content { transition: translate var(--settle) var(--ease-out), left var(--settle) var(--ease-out); }
 }
 .brand-mark { display: grid; place-items: center; width: 2rem; height: 2rem; margin: var(--space-1) auto var(--space-2);
   border-radius: var(--radius-s); background: var(--gloss-tint), var(--text); color: var(--field-floor);
@@ -503,9 +524,9 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
 .nav-group a[aria-current="page"] { background: var(--gloss), var(--accent-soft); color: var(--text);
   font-weight: 700; box-shadow: inset 0 0 0 1px var(--glass-line); }
 .nav-group a[aria-current="page"] .icon { color: var(--text); }
-/* The rail's items share the window's height: full size when there is room, shorter as the window gets lower, but
-   never below a floor of 40 px (44 on touch screens); only a window too low even for that scrolls the rail. The
-   group boxes step aside, so every item is one row of the rail's column; a line starts each group and Log out. */
+/* The rail's items: full size when the window has room, shorter as the window gets lower than the pill, but never
+   below a floor of 40 px (44 on touch screens); only a window too low even for that scrolls the rail. The group
+   boxes step aside, so every item is one row of the rail's column; a line starts each group and Log out. */
 .rail .nav-group, .rail .nav-group ul { display: contents; }
 .rail .nav-group li, .rail .logout { --edge: 0px; display: flex; flex: 0 1 calc(3rem + var(--edge));
   min-height: calc(var(--floor) + var(--edge)); }

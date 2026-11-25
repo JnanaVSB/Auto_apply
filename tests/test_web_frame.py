@@ -69,3 +69,17 @@ def test_rail_items_carry_their_full_names(client):
     assert {"Ready to Apply", "Questionnaire", "Answer key", "Log out"} <= set(labels)
     assert len(labels) == rail.count("<a href") + 1  # every link and Log out ("aa" has its own words)
     assert "title=" not in rail
+
+
+def test_the_open_rail_slides_the_page_over_and_keeps_a_dialog_on_the_window():
+    css = re.sub(r"/\*.*?\*/", "", (main.HERE / "static" / "app.css").read_text(), flags=re.S)
+    rail = re.search(r"\n\.rail \{([^}]*)\}", css)[1]
+    assert "max-height:" in rail and " height:" not in rail and "align-self: start" in rail  # only as tall as its items
+    push = css[css.index("@media (width >= 40rem) {\n  .app { --push") :]
+    push = push[: push.index("\n}\n")]  # the phone layout (below 40rem) has no rail and is left alone
+    assert ".app:has(> .rail:is(:hover, :focus-within)) > .content { translate: var(--push) 0; }" in push
+    assert ".app:not(:has(dialog.ask[open])) > .content { will-change: translate; }" in push  # no layer with a dialog
+    assert ":has(dialog.ask[open]) > .content { translate: none; left: var(--push); }" in push  # moved by left instead
+    assert "grid-template-columns" not in push and "transition" not in push  # no re-flow; motion only below
+    motion = re.search(r"@media \(width >= 40rem\) and \(prefers-reduced-motion: no-preference\) \{([^}]*)\}", css)[1]
+    assert "transition: translate var(--settle)" in motion  # reduced motion: an instant change
