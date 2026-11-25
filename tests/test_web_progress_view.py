@@ -278,3 +278,20 @@ def test_a_box_whose_run_ended_brings_back_the_start_buttons(client, which, butt
     ended, page = poll(client, which), client.get("/collect").text
     for button in buttons:  # the box's last poll: enabled again without a reload, by the page's own ids
         assert f'<button type="submit" id="{button}" hx-swap-oob="true">' in ended and f'id="{button}"' in page
+
+
+@pytest.mark.parametrize(("which", "sentence"), [("collector", "Stopping. Everything finished stays saved."),
+                                                  ("scorer", "Stopping after the current job.")])  # fmt: skip
+def test_the_stopping_sentence_is_sent_once_and_the_ended_one_still_arrives(client, which, sentence):
+    run = set_run(client, which, "running", running=True)
+    run._stop.set()  # Stop was pressed: the run is stopping
+    page = client.get("/collect").text
+    assert sentence not in page  # the page starts with the line empty, so filling it is news
+    first = poll(client, which)
+    assert sentence in first and "told=1" in first  # sent, and the next poll address says so
+    path = "/collect/progress" if which == "collector" else "/score/progress"
+    again = client.get(path, params={"run": run.progress.run, "seen": 0, "told": 1}).text
+    assert sentence not in again and "-said" not in again and "told=1" in again  # not repeated every 2 s
+    set_run(client, which, "stopped" if which == "scorer" else "cancelled", seconds=30)
+    ended = client.get(path, params={"run": run.progress.run, "seen": 0, "told": 1}).text
+    assert 'hx-swap-oob="innerHTML">' in ended and " stopped" in ended.split('hx-swap-oob="innerHTML">')[-1]

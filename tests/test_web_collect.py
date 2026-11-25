@@ -643,3 +643,19 @@ def test_stop_without_a_login_goes_to_the_login_and_stops_nothing(client, monkey
     assert worker.running and not worker.stopping
     worker.cancel()
     assert finish(client).state == "cancelled"
+
+
+def test_while_on_hold_the_page_promises_no_schedule(client, config, monkeypatch):
+    config["config"] = config["config"].model_copy(update={"collect_every_hours": 6, "phonebook_every_days": 30})
+    monkeypatch.setattr(collector.collect, "collect", until_stopped)
+    collect_now(client)
+    stop(client)
+    assert finish(client).state == "cancelled"
+    page = client.get("/collect").text
+    assert "Set to every 6 hours, waiting while on hold." in page and "Every 6 hours while" not in page
+    assert "Set to a new round every 30 days, waiting while on hold." in page and "next chance" not in page
+    monkeypatch.setattr(collector.collect, "collect", lambda *_: None)
+    collect_now(client)  # a button lifts the hold: the schedules read as before
+    finish(client)
+    page = client.get("/collect").text
+    assert "Every 6 hours while the dashboard is open" in page and "continues at the next chance" in page

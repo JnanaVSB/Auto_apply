@@ -11,8 +11,10 @@
 {% set reason = last[7:] if last.startswith("Error: ") else last %}
 {% set tally = "{}: {:,} of {:,}".format(p.step, done, p.total) if p.step and p.total and state in ("done", "stopped") else "" %}
 {% set said = {"done": "Scoring finished." ~ (" " ~ tally ~ "." if tally else ""), "stopped": "Scoring stopped." ~ (" " ~ tally ~ "." if tally else ""), "failed": "Could not finish: " ~ reason}[state] if state in ("done", "stopped", "failed") else "" %}
-{% if running and scorer.stopping %}{% set said = "Stopping after the current job. Everything finished stays saved." %}{% endif %}
-<div id="score-progress" class="run"{% if running %} hx-get="/score/progress?run={{ p.run }}&seen={{ all | length }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+{# Said once while stopping: see collect_progress.html #}
+{% set told = request.query_params.get("told") == "1" %}
+{% if running and scorer.stopping %}{% set said = "" if told or not oob else "Stopping after the current job. Everything finished stays saved." %}{% endif %}
+<div id="score-progress" class="run"{% if running %} hx-get="/score/progress?run={{ p.run }}&seen={{ all | length }}{{ "&told=1" if scorer.stopping and oob }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if state == "idle" %}
   <p class="state">No scoring has run since the dashboard opened.</p>
   {% elif state == "running" %}

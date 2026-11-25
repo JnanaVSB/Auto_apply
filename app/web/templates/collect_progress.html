@@ -21,9 +21,12 @@
 {% set set_aside = state in ("done", "cancelled") and last.startswith("  - ") %}
 {% set tally = "" if refresh else "{:,} new jobs, {:,} updated".format(p.new, p.updated) %}
 {% set said = {"done": name ~ " finished" ~ (": " ~ tally if tally else "") ~ ".", "cancelled": name ~ " stopped" ~ (": " ~ tally if tally else "") ~ ".", "failed": "Could not finish: " ~ reason}[state] if state in ("done", "cancelled", "failed") else "" %}
-{% if running and collector.stopping %}{% set said = "Stopping. Everything finished stays saved." %}{% endif %}
+{# While stopping, the screen reader hears it once: the first poll answer sends the sentence and marks the next poll
+   address (told=1), and answers to a marked poll leave it out; the page itself starts with the line empty. #}
+{% set told = request.query_params.get("told") == "1" %}
+{% if running and collector.stopping %}{% set said = "" if told or not oob else "Stopping. Everything finished stays saved." %}{% endif %}
 {% set stop = "Stopping…" if collector.stopping else "Stop refreshing" if refresh else "Stop collecting" %}
-<div id="progress" class="run"{% if running %} hx-get="/collect/progress?run={{ p.run }}&seen={{ all | length }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div id="progress" class="run"{% if running %} hx-get="/collect/progress?run={{ p.run }}&seen={{ all | length }}{{ "&told=1" if collector.stopping and oob }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if state == "idle" %}
   <p class="state">Nothing has run since the dashboard opened.</p>
   {% elif state == "running" %}
