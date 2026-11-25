@@ -222,8 +222,8 @@
 <form method="post" action="/look" class="stacked">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <p class="hint">Colours, light or dark, the picture behind every page and how dark the glass tiles are, kept in
-    this browser only (not in data/config.yaml). The sign-in page keeps its own picture; "reduce transparency" or "more contrast" on your
-    device switches every picture off.</p>
+    this browser only (not in data/config.yaml). The sign-in page keeps its own picture;
+    "reduce transparency" or "more contrast" on your device switches every picture off.</p>
   <label>Colours
     <select name="scheme">
       {% for value, words in SCHEMES.items() %}
@@ -245,7 +245,7 @@
       {% endfor %}
     </select>
   </label>
-  <label>Tile tint (dark mode only: in light mode the tiles stay clear)
+  <label>Tile tint (on the dark pictures and your own; the morning mountains in light mode keep clear tiles)
     <select name="tint">
       {% for value, words in TINTS.items() %}
       <option value="{{ value }}"{% if value == look[3] %} selected{% endif %}>{{ words }}</option>

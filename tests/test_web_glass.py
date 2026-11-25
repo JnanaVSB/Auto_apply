@@ -146,7 +146,8 @@ def test_a_panes_body_is_clear_with_no_white_wash_inside():
 def test_the_cost_bar_is_clear_glass_with_the_ring_until_it_sticks_over_the_page():
     css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
     ring = css[: css.index("background: var(--rim)")]
-    assert ".topbar,\n" in ring[ring.rindex(":is(") :]  # it wears the lit ring like every pane
+    assert ".topbar," in ring[ring.rindex("@supports (mask-composite") :]  # it wears the lit ring like every pane
+    assert re.search(r"\n\.topbar \{ position: relative;", css)  # below 40rem (not sticky) the ring sits on the bar
     clear = re.search(r"@supports \(container-type: scroll-state\) \{\s*\.topbar \{([^}]*)\}", css)[1]
     assert "background: var(--glass);" in clear  # clear (the tiles' tint), closed or open: no [open] fill any more
     assert ".topbar[open]" not in css
@@ -154,4 +155,4 @@ def test_the_cost_bar_is_clear_glass_with_the_ring_until_it_sticks_over_the_page
     assert "background: var(--glass-over);" in stuck  # the floor colour only once the page's words pass under it
     bar = re.search(r"\.topbar \{ position: sticky;([^}]*)\}", css)[1]
     assert "overflow" not in bar and "max-height" not in bar  # the bar does not scroll, so its ring stays on it...
-    assert re.search(r"\.topbar > table \{ max-height: [^;]+; overflow: auto; \}", css)  # ...its table does
+    assert re.search(r"\.topbar > table \{ max-height: [^;]+; overflow-y: auto; \}", css)  # ...its table does

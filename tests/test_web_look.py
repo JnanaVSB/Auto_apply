@@ -178,5 +178,13 @@ def test_each_tint_has_its_rule_and_the_fallbacks_still_win():
                      "strong": "light-dark(transparent, rgb(0 0 0 / 28%))"}  # fmt: skip
     assert set(rules) | {"faint"} == set(look.TINTS)  # faint is the stylesheet's own --glass
     assert "--glass: light-dark(transparent, rgb(0 0 0 / 9%));" in css
+    assert css.count(":root[data-tint") == 3  # no weightier variant could outrank the fallbacks unseen
     first = css.index(':root[data-tint="none"]')  # before every fallback that turns the glass solid
     assert first < css.index("--glass: #ffffff;") and first < css.index("--glass: var(--slab);")
+
+
+def test_a_two_part_cookie_gets_the_default_picture_and_tint(client):
+    client.cookies.set(look.LOOK_COOKIE, "E.dark")
+    page = client.get("/settings").text
+    assert f'<html lang="en" data-palette="E" data-theme="dark"{PINES}>' in page
+    assert '<option value="faint" selected>' in page

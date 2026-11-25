@@ -58,8 +58,8 @@
   --halo: 0 0 1px light-dark(rgb(255 255 255 / 90%), rgb(0 0 0 / 70%)), 0 1px 2px light-dark(rgb(255 255 255 / 80%), rgb(0 0 0 / 55%)),
     0 0 10px light-dark(rgb(255 255 255 / 60%), rgb(0 0 0 / 35%));
 
-  /* Clear glass: no fill, no tint and no blur anywhere in a pane's body, so the picture inside it is the picture
-     beside it. The glass lives at the edge: a 2 px ring that catches the light at the top-left and bottom-right
+  /* Clear glass: no fill and no blur in a pane's body, only the chosen tint (below), so the picture inside it is the
+     picture beside it. The glass lives at the edge: a 2 px ring that catches the light at the top-left and bottom-right
      corners (--rim, drawn once per pane in "Edge light" below), a 1 px bright and dark line and a 3 px glow just
      inside it (--pane-edge, --rim-glow; nothing white reaches the body or the words), a dark line just outside
      (--pane-outline), and a soft shadow outside so it floats. Nothing blurs: the pieces
@@ -136,8 +136,10 @@
   color-scheme: light dark;
 }
 /* The tile tint chosen on Settings (data-tint on <html>; Faint, today's, needs none): how dark the clear glass of
-   the tiles, panes and cost bar is in dark mode. Light mode stays clear at every step. The fallbacks further down
-   (old browsers, reduce transparency, more contrast) outrank these and keep their solid panes. */
+   the tiles, panes and cost bar is on a dark picture, whatever the Mode (a dark picture sets color-scheme: dark,
+   below; an own picture counts as dark); on the one light picture, the morning mountains in light mode, they stay
+   clear at every step. The fallbacks further down (old browsers, reduce transparency, more contrast) outrank these and keep their
+   solid panes. */
 :root[data-tint="none"] { --glass: transparent; }
 :root[data-tint="medium"] { --glass: light-dark(transparent, rgb(0 0 0 / 18%)); }
 :root[data-tint="strong"] { --glass: light-dark(transparent, rgb(0 0 0 / 28%)); }
@@ -571,8 +573,9 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
 @media (width >= 40rem) {
   .topbar { position: sticky; top: calc(env(safe-area-inset-top) + var(--space-3)); z-index: 20;
     background: var(--glass-over); backdrop-filter: var(--lens); -webkit-backdrop-filter: none; }
-  /* ^ bent at its edges; what scrolls under it is hidden behind its words (--glass-over) */
-  .topbar > table { max-height: calc(100dvh - 10rem); overflow: auto; }
+  /* ^ bent at its edges; what scrolls under it is hidden behind its words (--glass-over), in browsers that cannot
+     tell when it is stuck (see below) */
+  .topbar > table { max-height: calc(100dvh - 10rem); overflow-y: auto; }
   /* The strip above the stuck bar fades what passes there into the floor colour, so no card shows sharp over the
      bar's edge (no height of its own). */
   .content:has(> .topbar)::before { content: ""; display: block; position: sticky;
