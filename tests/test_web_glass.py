@@ -68,3 +68,16 @@ def test_the_floor_layer_is_on_the_pieces_words_pass_under():
         ".tip",
         ".sheet, dialog.ask",
     }
+
+
+def test_panes_wear_the_drawn_edge_and_only_the_card_under_the_pointer_bends():
+    assert "--shadow: var(--edge)," in CSS and "--shadow-raised: var(--edge)," in CSS  # every pane and tile
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    rules = [(" ".join(head.split()), body) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css)]
+    bent = [head for head, body in rules if "backdrop-filter: var(--lens" in body]
+    assert [head for head in bent if "jobs tr" in head or "tcard" in head] == [
+        ":is(.list-cards .jobs tr, .tcard:not(.stale, .sortable-ghost)):hover"  # one card at a time, never all
+    ]
+    for card in (".jobs tr", ".tcard"):  # no shadow fade on cards passing under a resting pointer while scrolling
+        moves = [body.split("transition:")[1] for head, body in rules if head == card and "transition:" in body]
+        assert moves and not any("box-shadow" in move for move in moves), card

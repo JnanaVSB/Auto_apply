@@ -91,10 +91,18 @@
     inset 0 -1px 0 light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 30%)), var(--rim-glow),
     0 0 0 1px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 16%)), 0 1px 4px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 18%)),
     0 24px 56px -24px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 50%));
-  --shadow: inset 0 1px 0 light-dark(rgb(255 255 255 / 80%), rgb(255 255 255 / 14%)), var(--rim-glow),
-    0 0 0 1px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 12%)), 0 12px 32px -20px light-dark(rgb(0 0 0 / 25%), rgb(0 0 0 / 45%));
-  --shadow-raised: inset 0 1px 0 light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 30%)),
-    inset 0 0 6px light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 20%)),
+  /* A pane's edge drawn as thick glass catching light from the top left, with no filter (a real bend on every tile
+     cost 60-80 % of the scrolling frames): a bright line along the top and left, a dark one along the bottom and
+     right, light gathered just inside the top-left edge, a shade inside the bottom-right, and a soft glow from the
+     top-left corner. Tiles and panes all wear it through --shadow and --shadow-raised. */
+  --edge: inset 1px 1px 0 light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 55%)),
+    inset -1px -1px 0 light-dark(rgb(0 0 0 / 14%), rgb(0 0 0 / 40%)),
+    inset 8px 8px 16px -12px light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 38%)),
+    inset -12px -12px 20px -14px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 55%)),
+    inset 48px 48px 64px -56px light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 16%));
+  --shadow: var(--edge), var(--rim-glow), 0 0 0 1px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 20%)),
+    0 14px 34px -20px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 60%));
+  --shadow-raised: var(--edge), inset 0 0 6px light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 20%)),
     0 0 0 1px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 22%)), 0 2px 6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 28%)),
     0 24px 56px -20px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 65%));
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);  /* every movement: quick start, soft landing */
@@ -390,6 +398,10 @@ table { font-variant-numeric: tabular-nums; }
 .skip, .rail::before, .topbar, .dock > summary { background: var(--glass); box-shadow: var(--glass-shadow); }
 .sheet, dialog.ask { background: var(--glass-over); box-shadow: var(--glass-shadow); }
 .rail::before, .dock > summary { backdrop-filter: var(--lens); -webkit-backdrop-filter: none; }
+/* The job card under the pointer bends the picture at its edges as the menu does, one card at a time (the bend on
+   every card cost 60-80 % of the scrolling frames, on one about 1-2 %). */
+:is(.list-cards .jobs tr, .tcard:not(.stale, .sortable-ghost)):hover { backdrop-filter: var(--lens);
+  -webkit-backdrop-filter: none; }
 /* Edge light: the lit ring (--rim) on every pane and frame piece that has a plain rim, drawn by a layer over the
    border and clipped to a 1 px ring (two masks, the inner one excluded), so the body stays empty. Under the pointer
    the ring brightens; nothing moves or loops. Left out: the cost bar and the menu panel, which scroll inside
@@ -964,7 +976,9 @@ main:has(.view-switch) > :is(.counts, .score-these) { margin-top: var(--space-2)
   .jobs tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; align-content: start;
     gap: var(--space-1) var(--space-3); padding: var(--space-4); border: 1px solid var(--pane-line);
     border-radius: var(--radius-l); background: var(--glass); box-shadow: var(--shadow);
-    transition: box-shadow var(--settle) var(--ease-out), border-color var(--settle) var(--ease-out); }
+    transition: border-color var(--settle) var(--ease-out); }
+  /* ^ the shadow changes at once: fading it on each card passing under a resting pointer cost a quarter of the
+     scrolling frames (the Tracker's cards the same) */
   .jobs tr:hover { box-shadow: var(--shadow-raised); border-color: var(--glass-line); }
   .jobs .hidden-job { box-shadow: none; }
   .jobs td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; }
@@ -1013,8 +1027,7 @@ main:has(.board) { max-width: none; }
    pointer its rim and shadow brighten (shadow only: SortableJS moves the card itself while dragging). */
 .tcard { position: relative; display: grid; gap: 0.125rem; padding: var(--space-3); border: 1px solid var(--pane-line);
   border-radius: var(--radius); background: var(--glass); box-shadow: var(--shadow);
-  transition: box-shadow var(--settle) var(--ease-out), border-color var(--settle) var(--ease-out),
-    outline-offset var(--press) var(--ease-out); }
+  transition: border-color var(--settle) var(--ease-out), outline-offset var(--press) var(--ease-out); }
 .tcard:not(.stale):hover { box-shadow: var(--shadow-raised); border-color: var(--glass-line); }
 .tcard p { margin: 0; }
 .tcard h3 { margin: 0; font-size: var(--text-compact); line-height: 1.35; overflow-wrap: anywhere; hyphens: auto; }
