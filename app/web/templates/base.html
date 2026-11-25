@@ -17,6 +17,7 @@
   <script src="/static/htmx.min.js" defer></script>
 </head>
 <body{% if csrf %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'{% endif %}>
+  {% include "glass_lens.html" %}
   {% set framed = csrf and not bare %}{# error.html sets bare: a problem page is a lone card #}
   {% if framed %}
   {# The menu, written once: rail on wider screens, panel on phones. `at`: the address's first word that marks a

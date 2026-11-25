@@ -48,6 +48,7 @@
   --glass-hero: transparent;
   --glass-hero-line: rgb(255 255 255 / 42%);
   --glass-hero-blur: blur(2px) saturate(120%);
+  --lens-hero: var(--glass-hero-blur) var(--lens);
   --glass-hero-rim: blur(8px) saturate(130%);
   --glass-hero-shadow: inset 0 1px 0 rgb(255 255 255 / 34%), 0 0 0 1px rgb(0 0 0 / 22%),
     0 2px 6px rgb(0 0 0 / 25%), 0 28px 64px -20px rgb(0 0 0 / 60%);
@@ -71,6 +72,10 @@
   --scrim: light-dark(transparent, rgb(0 0 0 / 16%));   /* dark: the picture itself a little dimmer, for words on it */
   --glass-blur: none;
   --glass-blur-deep: blur(16px) saturate(130%);
+  /* Refraction runs after today's blur, so the middle of every piece reads as today and only its edges bend. */
+  --lens: url(#lens);
+  --lens-deep: var(--glass-blur-deep) var(--lens);  /* a floating piece that blurs today: the same blur, then the bend */
+  --lens-clear: var(--lens);                        /* a clear frame piece (no blur today): the bend only */
   --glass-line: light-dark(rgb(255 255 255 / 80%), rgb(255 255 255 / 34%));  /* the frame's rim */
   --pane-line: light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 16%));   /* a content pane's rim */
   --hairline: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%));          /* a divider drawn on glass */
@@ -86,7 +91,8 @@
     light-dark(rgb(255 255 255 / 95%), rgb(255 255 255 / 75%)));
   --rim-glow: inset 0 0 5px light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 14%));  /* light bending at the edge */
   /* Shadows: a thin top highlight, the inner glow, a faint dark edge, a soft depth; deeper under the floating frame. */
-  --glass-shadow: inset 0 1px 0 light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 26%)), var(--rim-glow),
+  --glass-shadow: inset 0 1px 0 light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 26%)),
+    inset 0 -1px 0 light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 30%)), var(--rim-glow),
     0 0 0 1px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 16%)), 0 1px 4px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 18%)),
     0 24px 56px -24px light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 50%));
   --shadow: inset 0 1px 0 light-dark(rgb(255 255 255 / 80%), rgb(255 255 255 / 14%)), var(--rim-glow),
@@ -126,6 +132,10 @@
   --rail-open: 13.5rem;  /* the rail widened with its words, over the page */
   --lane-min: 11rem;     /* Tracker: lanes share the width down to this, then the board scrolls inside its box */
   color-scheme: light dark;
+}
+/* Firefox may not draw an SVG filter as a backdrop: it keeps today's look. */
+@supports (-moz-appearance: none) {
+  :root, :root[data-palette] { --lens-deep: var(--glass-blur-deep); --lens-clear: none; --lens-hero: var(--glass-hero-blur); }
 }
 @media (width < 64rem) { :root { --control: var(--tap); } }
 /* The mountains' dusk picture for dark mode, chosen as the colours are: by the device unless a mode is set on
@@ -296,7 +306,7 @@ main > p.credit-corner { margin: var(--space-6) 0 0; text-align: right; max-widt
      deepest colour stands as a block. Frame, not content; the content panes stay clear. Off-white words, the
      lit item a sage block with near-black words, the Menu button the same. Both modes. */
   .rail::before, .dock > summary { background: #1b2219; border-color: #2b342d;
-    box-shadow: 0 24px 56px -24px rgb(0 0 0 / 60%); }
+    box-shadow: 0 24px 56px -24px rgb(0 0 0 / 60%); backdrop-filter: none; }
   .rail :is(.nav-group a, .logout button), .dock-where { color: #efe9dd; text-shadow: none; }
   .rail .nav-group a:not([aria-current="page"]) .icon, .dock-where .caption { color: #bbb09c; }
   .rail :is(.nav-group li:first-child, .logout) { border-top-color: rgb(239 233 221 / 14%); }
@@ -321,7 +331,8 @@ main > p.credit-corner { margin: var(--space-6) 0 0; text-align: right; max-widt
     --glass-hero: #ffffff; --glass-hero-line: #e1e5ea; --glass-hero-blur: none; --glass-hero-rim: none;
     --glass-hero-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 10px 30px -6px rgb(0 0 0 / 12%);
     --ink-muted: #56606b; --ink-danger: #b3261e; --ink-warn: #8a4f00; --link: #0f6a80; --ink-title: #1b2128;
-    --glass: #ffffff; --glass-blur: none; --glass-blur-deep: none; --glass-line: #e1e5ea;
+    --glass: #ffffff; --glass-blur: none; --glass-blur-deep: none; --lens-deep: none; --lens-clear: none; --lens-hero: none;
+    --glass-line: #e1e5ea;
     --gloss: none; --gloss-tint: none; --pill-edge: inset 0 1px 0 #ffffff;
     --glass-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 10px 30px -6px rgb(0 0 0 / 12%);
     --shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 6px 18px -8px rgb(0 0 0 / 12%);
@@ -376,10 +387,11 @@ table { font-variant-numeric: tabular-nums; }
 
 /* ---------- Frame: icon rail (40rem and wider), bottom bar and menu panel (phones) ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.lens-defs { position: absolute; width: 0; height: 0; overflow: hidden; }  /* not display: none, which stops a filter */
 /* Clear glass for the frame: no fill, no blur, a bright rim and a soft shadow. The menu panel and the dialog open
    over the page's words, so they alone keep a blur. Each piece below adds its own shape. */
 .skip, .rail::before, .topbar, .dock > summary, .sheet, dialog.ask { background: var(--glass); box-shadow: var(--glass-shadow); }
-.sheet, dialog.ask { -webkit-backdrop-filter: var(--glass-blur-deep); backdrop-filter: var(--glass-blur-deep); }
+.sheet, dialog.ask { backdrop-filter: var(--lens-deep); -webkit-backdrop-filter: var(--glass-blur-deep); }
 /* Edge light: the lit ring (--rim) on every pane and frame piece that has a plain rim, drawn by a layer over the
    border and clipped to a 1 px ring (two masks, the inner one excluded), so the body stays empty. Under the pointer
    the ring brightens; nothing moves or loops. Left out: the cost bar and the menu panel, which scroll inside
@@ -434,7 +446,7 @@ body > main { position: relative; width: min(27rem, 100%); margin: 0; padding: 2
 body > main::after, body > main > :last-child::after { content: ""; position: absolute; inset: 0; z-index: -1;
   border-radius: var(--radius-float); pointer-events: none; }
 body > main::after { border: 1px solid var(--glass-hero-line); background: var(--glass-hero);
-  -webkit-backdrop-filter: var(--glass-hero-blur); backdrop-filter: var(--glass-hero-blur);
+  backdrop-filter: var(--lens-hero); -webkit-backdrop-filter: var(--glass-hero-blur);
   box-shadow: var(--glass-hero-shadow); }
 body > main > :last-child::after { padding: var(--space-3);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
@@ -459,7 +471,7 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
   top: calc(env(safe-area-inset-top) + var(--inset)); bottom: var(--inset);
   left: calc(env(safe-area-inset-left) + var(--inset)); width: calc(var(--rail) - 2 * var(--inset));
   border-radius: var(--radius-float); }
-.rail::before { border: 1px solid var(--glass-line); }  /* ::after is its lit ring (Edge light, above) */
+.rail::before { border: 1px solid var(--glass-line); backdrop-filter: var(--lens-clear); -webkit-backdrop-filter: none; }  /* ::after is its lit ring (Edge light, above) */
 .rail:is(:hover, :focus-within) { width: var(--rail-open); }
 .rail:is(:hover, :focus-within)::before, .rail:is(:hover, :focus-within)::after {
   width: calc(var(--rail-open) - 2 * var(--inset)); }
@@ -519,7 +531,7 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
 @media (width >= 40rem) {
   .topbar { position: sticky; top: calc(env(safe-area-inset-top) + var(--space-3)); z-index: 20;
     max-height: calc(100dvh - 6rem); overflow-y: auto;
-    backdrop-filter: var(--glass-blur-deep); -webkit-backdrop-filter: var(--glass-blur-deep); }
+    backdrop-filter: var(--lens-deep); -webkit-backdrop-filter: var(--glass-blur-deep); }
   /* ^ what scrolls under the bar is blurred (its glass tint dims it) */
   /* The strip above the stuck bar blurs what passes there, so no card shows sharp over the bar's edge (clear when
      nothing is under it; no height of its own). */
@@ -552,7 +564,7 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
 .dock > summary { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3);
   min-height: 3.5rem; padding: var(--space-1) var(--space-2) var(--space-1) 1.25rem;
   border: 1px solid var(--glass-line); border-radius: var(--radius-float); cursor: pointer;
-  box-shadow: var(--glass-shadow); }
+  box-shadow: var(--glass-shadow); backdrop-filter: var(--lens-clear); -webkit-backdrop-filter: none; }
 .dock-where { display: grid; flex: 1 1 auto; width: min-content; line-height: 1.25; }
 .dock-where .caption { font-size: var(--text-caption); letter-spacing: 0.01em; color: var(--ink-muted); }
 .dock-where strong { font-weight: 650; }
@@ -569,8 +581,7 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
   transform-origin: calc(100% - 3rem) 100%; animation: sheet-in var(--enter) var(--ease-out); }
 @keyframes sheet-in {
   from { opacity: 0; transform: translateY(0.75rem) scale(0.94);
-    -webkit-backdrop-filter: blur(0) saturate(100%) brightness(1);
-    backdrop-filter: blur(0) saturate(100%) brightness(1); }
+    -webkit-backdrop-filter: blur(0) saturate(100%) brightness(1); }
 }
 .sheet .nav-group + .nav-group { margin-top: var(--space-3); }
 .sheet .nav-group ul { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--space-2); }
@@ -1191,7 +1202,7 @@ main:has(.board) { max-width: none; }
 /* The tip opens over the chart's words, so it alone has a blur (a solid slab where blur is off). */
 .tip { position: absolute; bottom: calc(100% + var(--space-2)); left: 50%; z-index: 3; display: grid; width: max-content;
   padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-line); border-radius: var(--radius-s);
-  -webkit-backdrop-filter: var(--glass-blur-deep); backdrop-filter: var(--glass-blur-deep);
+  backdrop-filter: var(--lens-deep); -webkit-backdrop-filter: var(--glass-blur-deep);
   box-shadow: var(--shadow-raised); font-size: var(--text-small); line-height: var(--leading-small);
   font-variant-numeric: tabular-nums; translate: -50% 0; opacity: 0; pointer-events: none;
   transition: opacity var(--quick) var(--ease-out); }
@@ -1463,7 +1474,7 @@ main:has(> .summary-page) { max-width: 120rem; margin-inline: auto; }
    anyway. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .sheet, dialog.ask, table.jobs th { background-color: var(--slab); }
-  :root, :root[data-palette] { --glass-hero: var(--surface); }
+  :root, :root[data-palette] { --glass-hero: var(--surface); --lens-deep: none; --lens-clear: none; --lens-hero: none; }
 }
 /* More contrast and reduce transparency: a plain page in the field's floor tone, solid panes, no blur, no picture,
    no letter edge; more contrast adds defined borders. */
@@ -1471,7 +1482,7 @@ main:has(> .summary-page) { max-width: 120rem; margin-inline: auto; }
   /* every picture rule above, the chosen and own ones included, is outranked here: same specificity, later */
   :root:not([data-theme]), :root[data-theme], :root[data-palette],
   :root:is([data-field], [data-own-field])[data-ink] {
-    --glass: var(--slab); --glass-blur: none; --glass-blur-deep: none; --halo: none; --rim: none; --rim-glow: none;
+    --glass: var(--slab); --glass-blur: none; --glass-blur-deep: none; --lens-deep: none; --lens-clear: none; --lens-hero: none; --halo: none; --rim: none; --rim-glow: none;
     --field: none; --field-floor: var(--bg); --control-fill: var(--slab); --glass-hero: var(--surface);
     --glass-hero-blur: none; --glass-hero-rim: none; }
   body:has(> main)::before { background: var(--bg); }  /* the sign-in page: a plain colour, no picture */

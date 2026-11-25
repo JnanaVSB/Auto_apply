@@ -1,0 +1,14 @@
+{# The one bend map for the floating glass pieces: built from each piece's own box, so it fits any size; app.css's --lens token points here. #}
+<svg class="lens-defs" aria-hidden="true" focusable="false">
+  <filter id="lens" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+    <feFlood flood-color="#fff" result="box"/>
+    <feGaussianBlur in="box" stdDeviation="14" result="soft"/>
+    <feColorMatrix in="soft" values="0 0 0 1 0  0 0 0 1 0  0 0 0 0 0  0 0 0 0 1" result="depth"/>
+    <feConvolveMatrix in="depth" order="9 1" kernelMatrix="-1 0 0 0 0 0 0 0 1" divisor="1" bias="0.5" preserveAlpha="true" result="h"/>
+    <feConvolveMatrix in="depth" order="1 9" kernelMatrix="-1 0 0 0 0 0 0 0 1" divisor="1" bias="0.5" preserveAlpha="true" result="v"/>
+    <feColorMatrix in="h" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="hr"/>
+    <feColorMatrix in="v" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="vg"/>
+    <feComposite in="hr" in2="vg" operator="arithmetic" k2="1" k3="1" result="map"/>
+    <feDisplacementMap in="SourceGraphic" in2="map" scale="140" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
