@@ -24,7 +24,8 @@ collects and scores jobs by itself, and how to start again from an empty databas
    3. Your resume: choose your resume's `.tex` file or paste its LaTeX, then press **Save resume**. It is saved as
       `resume.tex` in the data folder, readable by you only. A resume already saved is replaced only if you tick the
       box that says so. The LaTeX is never run. No resume yet is fine: scoring waits for it.
-   4. What jobs: links to **Settings → Roles** and the job lists and boards to read.
+   4. What jobs: asks for the keywords and Simplify categories of your own field (one per line); **Next** saves
+      them, Back and Finish later do not. Links to the job lists and boards to read.
    5. Scoring: the scoring model and what scoring still needs (see section 2).
    6. Optional extras: Gmail, the browser plugin and the phone, each with a link. All can wait.
    7. Done: press **Finish and go to the Summary**.

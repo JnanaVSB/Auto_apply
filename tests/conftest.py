@@ -112,6 +112,17 @@ def conn(data_dir):
 
 
 @pytest.fixture
+def example(data_dir, tmp_path, monkeypatch):
+    """The shipped config.example.yaml as this test's settings file (no roles), with the test's data folder."""
+    path = tmp_path / "settings" / "config.yaml"
+    path.parent.mkdir()
+    text = (Path(__file__).parents[1] / "config.example.yaml").read_text(encoding="utf-8")
+    path.write_text(text.replace("\ndata_dir: data\n", f"\ndata_dir: {data_dir}\n", 1), encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_PATH", path)
+    return path
+
+
+@pytest.fixture
 def clock():
     return Clock()
 

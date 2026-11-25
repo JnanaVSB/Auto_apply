@@ -5,7 +5,6 @@ import threading
 import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import httpx
 import pytest
@@ -14,8 +13,7 @@ from helpers import ACME, ADDRESS, LIST, NO_HN_COMMENTS, FakeWeb, board_job, csr
 from test_web_welcome import DONE, store
 
 from app import collect, fetch, phonebook
-from app import config as settings_module
-from app.config import RoleSettings, SourceSettings, load_config
+from app.config import ConfigError, RoleSettings, SourceSettings, load_config
 from app.fetch import Fetcher
 from app.web import actions, collector, main, security
 
@@ -109,7 +107,7 @@ def test_a_collection_from_a_terminal_blocks_collect_now(client, data_dir):
     assert client.app.state.collector.state == "idle"
 
 
-def test_missing_settings_give_the_commands_message(client, config, data_dir):
+def test_missing_roles_are_refused_in_plain_words(client, config, data_dir):
     config["config"] = config["config"].model_copy(update={"roles": settings(data_dir).roles.model_copy(
         update={"simplify_categories": [], "keywords": []})})  # fmt: skip
     line = "No roles saved yet: set them in the setup step What jobs, or in Settings → Roles."
@@ -245,6 +243,80 @@ def test_collect_now_during_a_refresh_pauses_it_and_the_refresh_continues_afterw
         ("paused", 0), ("partial", 1)]  # fmt: skip
     assert one(conn, "SELECT count(*) FROM collect_runs") == (1,)
     assert not (data_dir / collect.PAUSE_FILE).exists()
+
+
+def hold_refresh(client, web):
+    """A phone-book refresh started from the page and held at its first list; `go` lets it continue."""
+    worker, reached, go = client.app.state.collector, threading.Event(), threading.Event()
+
+    def held(request):
+        if worker.task == "refresh" and str(request.url) == LIST and not reached.is_set():
+            reached.set()
+            go.wait(10)
+        return web(request)
+
+    worker.fetcher = Fetcher(httpx.MockTransport(held))
+    client.post("/phonebook/refresh", data={"csrf_token": csrf(client)})
+    assert reached.wait(10)
+    return worker, go
+
+
+def test_roles_saved_during_a_refresh_start_the_first_collection_with_them(client, conn, web, data_dir, config,
+                                                                            monkeypatch):  # fmt: skip
+    monkeypatch.setattr(collect, "PAUSE_POLL_SECONDS", 0.01)
+    store(data_dir, **DONE)
+    ready = config["config"].model_copy(update={"collect_every_hours": 0})
+    config["config"] = ready.model_copy(update={"roles": RoleSettings()})  # a fresh install: no roles yet
+    worker, go = hold_refresh(client, web)
+    config["config"] = ready  # the setup step saves roles while the refresh runs
+    worker.tick(conn)  # the dashboard's minute check
+    assert worker.first and worker.collection_wanted
+    go.set()
+    finish(client)
+    assert (worker.task, worker.state) == ("refresh", "done")
+    assert one(conn, "SELECT count(*) FROM collect_runs") == (1,)
+    assert one(conn, "SELECT count(*) FROM jobs") == (1,)  # the matching job, kept with the new roles
+
+
+def test_roles_gone_when_the_collection_would_run_inside_a_refresh(client, conn, web, data_dir, config,
+                                                                   monkeypatch):  # fmt: skip
+    monkeypatch.setattr(collect, "PAUSE_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(collect, "PAUSE_WAIT_SECONDS", 30)  # a skip must not leave the refresh waiting this long
+    store(data_dir, **DONE)
+    ready = config["config"].model_copy(update={"collect_every_hours": 0})
+    config["config"] = ready
+    worker, go = hold_refresh(client, web)
+    worker.tick(conn)
+    assert worker.first and worker.collection_wanted
+    config["config"] = ready.model_copy(update={"roles": RoleSettings()})  # roles removed by hand meanwhile
+    go.set()
+    started = time.monotonic()
+    finish(client)
+    assert time.monotonic() - started < 10 and (worker.task, worker.state) == ("refresh", "done")
+    line = "The collection did not run: No roles saved yet: set them in the setup step What jobs, or in Settings →"
+    assert any(text.startswith(line) for text in worker.lines) and collector.RESUMED not in worker.lines
+    assert one(conn, "SELECT count(*) FROM collect_runs") == (0,)
+    assert not worker.first and not (data_dir / collect.PAUSE_FILE).exists()  # it can still start later
+
+
+@pytest.mark.parametrize("broken", ["roles", "file"])
+def test_collect_now_during_a_refresh_is_checked_first(client, web, data_dir, config, broken, monkeypatch):
+    ready = config["config"]
+    worker, go = hold_refresh(client, web)
+    if broken == "roles":
+        config["config"] = ready.model_copy(update={"roles": RoleSettings()})
+        words = "No roles saved yet: set them in the setup step What jobs, or in Settings → Roles."
+    else:
+        words = "data/config.yaml is not valid YAML (line 1)."
+
+        def unreadable():
+            raise ConfigError(words)
+
+        monkeypatch.setattr(collector, "load_config", unreadable)
+    assert worker.start() == words  # the same words as without a refresh
+    assert not worker.collection_wanted and not (data_dir / collect.PAUSE_FILE).exists()
+    go.set()
+    finish(client)
 
 
 def test_a_collection_is_due_even_while_a_refresh_runs(data_dir, conn):
@@ -409,11 +481,8 @@ def test_the_first_collection_waits_for_roles_and_sources(data_dir, conn):
     assert worker.first_due(conn, ready) is False
 
 
-def test_the_shipped_example_starts_no_first_collection_until_roles_are_saved(data_dir, conn, tmp_path, monkeypatch):
+def test_the_shipped_example_starts_no_first_collection_until_roles_are_saved(data_dir, conn, example):
     store(data_dir, **DONE)
-    path = tmp_path / "config.yaml"
-    path.write_text((Path(__file__).parents[1] / "config.example.yaml").read_text(encoding="utf-8"), encoding="utf-8")
-    monkeypatch.setattr(settings_module, "CONFIG_PATH", path)
     worker = collector.Collector(data_dir, Fetcher())
     assert worker.first_due(conn, load_config()) is False  # the example ships no roles
     assert actions.save_roles({"keywords": "accounting"}) is None

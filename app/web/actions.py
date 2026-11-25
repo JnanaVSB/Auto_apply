@@ -404,6 +404,11 @@ def save_roles(form: dict[str, str]) -> str | None:
     roles = _roles(form)
     if not any(roles.values()):
         return NO_ROLES
+    try:
+        if load_config().roles.model_dump() == roles:
+            return None  # unchanged: the file, its comments included, stays as written
+    except ConfigError:
+        pass  # the save below reports the problem
     return update_settings(lambda old: old | {"roles": roles})
 
 

@@ -16,7 +16,6 @@ import yaml
 from helpers import csrf, log_in, post, settings
 from test_web_welcome import DONE, store
 
-from app import config as settings_module
 from app import db
 from app.config import AIRole, AISettings, RoleSettings, load_config
 from app.llm import ollama
@@ -30,7 +29,6 @@ NEXT = {"resume": "/setup/jobs", "jobs": "/setup/scoring", "scoring": "/setup/ex
         "done": "/summary"}  # fmt: skip
 BACK = {"resume": "/welcome/6", "jobs": "/setup/resume", "scoring": "/setup/jobs", "extras": "/setup/scoring",
         "done": "/setup/extras"}  # fmt: skip
-PROJECT = settings_module.CONFIG_PATH.parents[1]
 STATE = re.compile(r'<strong>([^<]+)</strong> <span class="mark[^"]*">([^<]+)</span>')
 
 
@@ -45,17 +43,6 @@ def chosen(data_dir, tmp_path, monkeypatch):
     config = {"config": settings(data_dir)}
     monkeypatch.setattr(setup_flow, "load_config", lambda: config["config"])
     return config
-
-
-@pytest.fixture
-def example(data_dir, tmp_path, monkeypatch):
-    """The shipped config.example.yaml as this test's settings file (no roles), with the test's data folder."""
-    path = tmp_path / "settings" / "config.yaml"
-    path.parent.mkdir()
-    text = (PROJECT / "config.example.yaml").read_text(encoding="utf-8")
-    path.write_text(text.replace("\ndata_dir: data\n", f"\ndata_dir: {data_dir}\n", 1), encoding="utf-8")
-    monkeypatch.setattr(settings_module, "CONFIG_PATH", path)
-    return path
 
 
 @pytest.fixture
@@ -412,6 +399,30 @@ def test_next_with_no_roles_saves_nothing_and_stays(client, conn, example, typed
     assert example.read_bytes() == before and mark(conn) is None
 
 
+def test_a_refusal_keeps_what_was_typed(client, example):
+    log_in(client)
+    answer = post(client, "/setup/jobs", go="next", keywords=" \n ", simplify_categories="\n\n")
+    assert '<textarea name="keywords" rows="5" spellcheck="false"> \n </textarea>' in answer.text
+    assert '<textarea name="simplify_categories" rows="3" spellcheck="false">\n\n</textarea>' in answer.text
+
+
+def test_next_with_unchanged_roles_leaves_the_file_as_written(client, conn, example):
+    log_in(client)
+    assert post(client, "/setup/jobs", go="next", keywords="audit\nCPA").status_code == 303
+    with example.open("a", encoding="utf-8") as file:
+        file.write("# a note written by hand\n")
+    before = example.read_bytes()
+    typed = {"keywords": " audit \n\nCPA\naudit\n", "simplify_categories": ""}  # cleans to the same roles
+    assert post(client, "/setup/jobs", go="next", **typed).headers["location"] == "/setup/scoring"
+    assert example.read_bytes() == before and mark(conn)[0] == 8
+
+
+def test_saving_roles_needs_a_login(client, example):
+    before = example.read_bytes()
+    answer = client.post("/setup/jobs", data={"go": "next", "keywords": "audit"}, follow_redirects=False)
+    assert answer.headers["location"] == "/login" and example.read_bytes() == before
+
+
 @pytest.mark.parametrize("go", ["later", "back"])
 def test_finish_later_and_back_save_nothing(client, conn, example, go):
     log_in(client)
@@ -471,4 +482,4 @@ def test_saving_roles_starts_no_collection(client, example, monkeypatch):
     worker, started = client.app.state.collector, []
     monkeypatch.setattr(worker, "start", lambda *args, **kwargs: started.append(args) or "")
     assert post(client, "/setup/jobs", go="next", keywords="audit").status_code == 303
-    assert started == [] and not worker.first and worker._thread is None
+    assert started == [] and not worker.first and not worker.running

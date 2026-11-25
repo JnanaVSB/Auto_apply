@@ -70,7 +70,7 @@ def states(conn: sqlcipher3.Connection, model_ready: bool | None = None) -> list
             lacks["resume"] = [str(error)]
         try:
             collect.check_settings(config)
-        except collect.CollectError:  # its words name the settings file; the screen links the Settings parts
+        except collect.CollectError:  # the step's own line; the Collect page gives the check's exact words
             lacks["jobs"] = [NO_JOBS]
         lacks["scoring"] = scoring_lacks(config, lacks.get("resume", []))  # the resume is read once
     if not (conn.execute("SELECT finished_on FROM welcome").fetchone() or (None,))[0]:
@@ -185,7 +185,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
             return RedirectResponse(f"/setup/{name}", 303)
         if name == "jobs":  # Next saves the roles first; a refusal saves nothing and keeps the mark where it is
             form = request.state.form
-            problem = await run_in_threadpool(actions.save_roles, form)
+            problem = actions.save_roles(form)  # on the loop, as Settings saves: never two writes at once
             if problem:
                 return page(
                     request, "setup_step.html", screen=name, title=STEPS[name], number=tuple(STEPS).index(name) + 1,

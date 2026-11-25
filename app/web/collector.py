@@ -54,19 +54,20 @@ class Collector:
     def start(self, task: str = "collect") -> str | None:
         """Start a collection, or with task "refresh" a phone-book refresh; returns why it could not start, or None."""
         with self._starting:
-            if self.running and task == "collect" and self.task == "refresh":  # collections always go first
-                if not self.collection_wanted:
-                    self.collection_wanted = True
-                    collect.ask_refresh_to_pause(self.data_dir)
-                return None
-            if self.running:
+            inside = self.running and task == "collect" and self.task == "refresh"  # collections always go first
+            if self.running and not inside:
                 return collect.BUSY
             try:
                 config = load_config()
                 if task == "collect":
                     collect.check_settings(config)
             except (ConfigError, collect.CollectError) as error:
-                return str(error)
+                return str(error)  # the same refusal with or without a refresh; nothing is flagged
+            if inside:
+                if not self.collection_wanted:
+                    self.collection_wanted = True
+                    collect.ask_refresh_to_pause(self.data_dir)
+                return None
             answer = {"ready": threading.Event()}  # the collection says at once whether it got the lock
             self._thread = threading.Thread(target=self._run, args=(task, config, answer), daemon=True)
             self._thread.start()
@@ -120,6 +121,21 @@ class Collector:
         with closing(shared), closing(db.connect(self.data_dir)) as conn:
             collect.collect(conn, config, fetcher, self.lines.append, self.progress)
 
+    def _collect_inside(self, fetcher: Guarded) -> bool:
+        """The collection asked for during a refresh, with the settings as they are now (they may have changed since
+        the refresh began); False when they can't be read or lack roles or sources: it does not run, and a first
+        collection can still start later."""
+        try:
+            config = load_config()
+            collect.check_settings(config)
+        except (ConfigError, collect.CollectError) as error:
+            self.lines.append(f"The collection did not run: {error} The phone-book refresh continues.")
+            self.first = False
+            (self.data_dir / collect.PAUSE_FILE).unlink(missing_ok=True)  # the pause it asked for, answered
+            return False
+        self._collect(config, fetcher, collect.lock_for_collection(self.data_dir))
+        return True
+
     def _refresh(self, config: Config, fetcher: Guarded, shared: sqlite3.Connection) -> None:
         """A refresh that pauses for collections: one asked for here runs in this thread, one from a terminal is
         waited for; then the refresh continues where it stopped."""
@@ -130,11 +146,11 @@ class Collector:
                 self.collection_wanted, self.refresh_paused, self.task = False, True, "collect"
                 refreshing, self.progress = self.progress, Progress()  # the page shows the collection's numbers
                 try:
-                    self._collect(config, fetcher, collect.lock_for_collection(self.data_dir))
+                    ran = self._collect_inside(fetcher)
                 finally:
                     self.progress = refreshing
                 self.refresh_paused, self.task = False, "refresh"
-                if outcome == "paused":
+                if ran and outcome == "paused":
                     self.lines.append(RESUMED)
             if outcome != "paused":
                 return

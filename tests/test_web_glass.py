@@ -41,8 +41,7 @@ def test_fallbacks_reset_the_bend():
         "@supports (-moz-appearance",
     ):
         block = CSS[CSS.rindex(opener) :]
-        for token in ("--lens-clear:", "--lens-hero:"):
-            assert token in block[: block.index("\n}\n")], (opener, token)
+        assert "--lens: none;" in block[: block.index("\n}\n")], opener  # one token for the bend
 
 
 def test_nothing_blurs_and_the_floor_layer_turns_solid_where_glass_is_off():
@@ -53,3 +52,19 @@ def test_nothing_blurs_and_the_floor_layer_turns_solid_where_glass_is_off():
     ):
         block = CSS[CSS.rindex(opener) :]
         assert re.search(r"--glass-over: (var\(--slab\)|#ffffff);", block[: block.index("\n}\n")]), opener
+
+
+def test_the_floor_layer_is_on_the_pieces_words_pass_under():
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    found = {
+        " ".join(head.split()) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css) if "--glass-over)" in body
+    }
+    assert found == {
+        ".topbar",
+        ".topbar::before",
+        ".topbar[open]",
+        ".content:has(> .topbar)::before",  # the cost bar and its strip
+        "table.jobs th",
+        ".tip",
+        ".sheet, dialog.ask",
+    }
