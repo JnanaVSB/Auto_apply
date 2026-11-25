@@ -410,14 +410,14 @@ table { font-variant-numeric: tabular-nums; }
 }
 /* Edge light: the lit ring (--rim) on every pane and frame piece that has a plain rim, drawn by a layer over the
    border and clipped to a 2 px ring (two masks, the inner one excluded), so the body stays empty; nothing moves or
-   loops. Left out: the cost bar and the menu panel, which scroll inside
-   themselves (a layer past their edge would scroll with them), tables (their rows are the detail), the dashed cards,
-   and the job page's loading placeholders, which already use both layers. Without mask support the plain rim stays.
+   loops. Left out: the menu panel, which scrolls inside itself (a layer past its edge would scroll with it), tables
+   (their rows are the detail), the dashed cards, and the job page's loading placeholders, which already use both
+   layers. Without mask support the plain rim stays.
    (:where keeps this rule's weight below the target rule that brightens the ring.) */
 @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
   :is(.tcard:not(.stale, .sortable-ghost), .list-cards .jobs tr, main > :is(form.stacked:not(:where(.grouped)), section:has(> form.stacked)),
     main > :where(form:not(.stacked, .view-switch, .filters, .score-these):has(> button):has(> .muted)), .filters,
-    .filters-fold > summary, .dock > summary, dialog.ask, :is(.settings, .grouped) > section, .panel,
+    .filters-fold > summary, .dock > summary, dialog.ask, :is(.settings, .grouped) > section, .panel, .topbar,
     :where(.run:not(:has(> .state))))::before, .found::after, .rail::after {
     content: ""; position: absolute; inset: -1px; padding: 2px; border-radius: inherit; pointer-events: none;
     background: var(--rim); opacity: 0.92;
@@ -556,31 +556,32 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
 .logout { margin: 0; }
 .rail .logout { margin-top: auto; }
 
-/* The council cost bar: a glass capsule floating above the page, level with the rail's top; the member table under
-   its summary. From 40rem it stays in view while the page scrolls beneath it (open, it scrolls inside itself). */
-.topbar { margin: var(--space-3) var(--space-5) 0; border: 1px solid var(--glass-line);
+/* The council cost bar: a clear glass capsule floating above the page, level with the rail's top, with the lit ring
+   (Edge light) and the bend; the member table under its summary. From 40rem it stays in view while the page scrolls
+   beneath it (open, its table scrolls inside itself, so the ring stays on the bar). */
+.topbar { position: relative; margin: var(--space-3) var(--space-5) 0; border: 1px solid var(--glass-line);
   border-radius: var(--radius-float);
   font-size: var(--text-ui); line-height: var(--leading-ui); color: var(--ink-muted); }
 @media (width >= 40rem) {
   .topbar { position: sticky; top: calc(env(safe-area-inset-top) + var(--space-3)); z-index: 20;
-    max-height: calc(100dvh - 6rem); overflow-y: auto; background: var(--glass-over);
-    backdrop-filter: var(--lens); -webkit-backdrop-filter: none; }
+    background: var(--glass-over); backdrop-filter: var(--lens); -webkit-backdrop-filter: none; }
   /* ^ bent at its edges; what scrolls under it is hidden behind its words (--glass-over) */
+  .topbar > table { max-height: calc(100dvh - 10rem); overflow: auto; }
   /* The strip above the stuck bar fades what passes there into the floor colour, so no card shows sharp over the
      bar's edge (no height of its own). */
   .content:has(> .topbar)::before { content: ""; display: block; position: sticky;
     top: env(safe-area-inset-top); z-index: 19; height: var(--space-3); margin-bottom: calc(-1 * var(--space-3));
     background: linear-gradient(var(--glass-over), transparent); }
-  /* Where the browser can tell (Chrome 133+), the bar is as clear as the rail until it sticks over the page, and
-     takes the floor colour only then; others keep it all the time. */
+  /* Where the browser can tell (Chrome 133+), the bar is clear glass like the tiles, closed or open, while only the
+     picture is under it, and takes the floor colour only once it sticks over the page (the page's words would run
+     through its own: seen in Phase 20 B1); others keep the floor colour all the time. */
   @supports (container-type: scroll-state) {
     .topbar { container-type: scroll-state; background: var(--glass); }
     @container scroll-state(stuck: top) {
-      .topbar::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+      .topbar::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
         background: var(--glass-over); }
     }
   }
-  .topbar[open] { background: var(--glass-over); }  /* open, its table scrolls inside it: the floor colour throughout */
 }
 /* The job list's header row stays in view just under the floating cost bar (one line from 64rem). */
 @media (width >= 64rem) { .content:has(> .topbar) table.jobs th { top: 3.75rem; } }

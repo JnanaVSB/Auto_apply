@@ -60,10 +60,9 @@ def test_the_floor_layer_is_on_the_pieces_words_pass_under():
         " ".join(head.split()) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css) if "--glass-over)" in body
     }
     assert found == {
-        ".topbar",
-        ".topbar::before",
-        ".topbar[open]",
-        ".content:has(> .topbar)::before",  # the cost bar and its strip
+        ".topbar",  # browsers that cannot tell when the bar is stuck
+        ".topbar::after",  # the cost bar once it is stuck over the page, closed or open
+        ".content:has(> .topbar)::before",  # the cost bar's strip
         "table.jobs th",
         ".tip",
         ".sheet, dialog.ask",
@@ -142,3 +141,17 @@ def test_a_panes_body_is_clear_with_no_white_wash_inside():
     glows = [int(size) for size in re.findall(r"inset 0 0 (\d+)px light-dark\(rgb\(255 255 255", css)]
     assert glows and max(glows) <= 3  # the white glows at the rim stay within 3 px of the edge
     assert "--glass: light-dark(transparent," in css  # light mode: no tint at all in a pane's body
+
+
+def test_the_cost_bar_is_clear_glass_with_the_ring_until_it_sticks_over_the_page():
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    ring = css[: css.index("background: var(--rim)")]
+    assert ".topbar,\n" in ring[ring.rindex(":is(") :]  # it wears the lit ring like every pane
+    clear = re.search(r"@supports \(container-type: scroll-state\) \{\s*\.topbar \{([^}]*)\}", css)[1]
+    assert "background: var(--glass);" in clear  # clear (the tiles' tint), closed or open: no [open] fill any more
+    assert ".topbar[open]" not in css
+    stuck = re.search(r"@container scroll-state\(stuck: top\) \{\s*\.topbar::after \{([^}]*)\}", css)[1]
+    assert "background: var(--glass-over);" in stuck  # the floor colour only once the page's words pass under it
+    bar = re.search(r"\.topbar \{ position: sticky;([^}]*)\}", css)[1]
+    assert "overflow" not in bar and "max-height" not in bar  # the bar does not scroll, so its ring stays on it...
+    assert re.search(r"\.topbar > table \{ max-height: [^;]+; overflow: auto; \}", css)  # ...its table does
