@@ -90,3 +90,4 @@ def test_the_sign_in_card_wears_the_panes_edge_and_its_field_has_no_tint():
     fields = re.findall(r"(?:^|\n)\.login input \{([^}]*)\}", css)
     assert fields and not any("background" in field for field in fields)  # clear, like every field
     assert any("text-shadow: inherit;" in field for field in fields)  # the dots take the words' edge (no inheriting)
+    assert re.search(r"body > main \{ text-shadow: 0 0 1px rgb\(0 0 0", css)  # the card's words have one to give

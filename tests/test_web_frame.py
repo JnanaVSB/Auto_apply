@@ -83,7 +83,7 @@ def test_the_open_rail_slides_the_page_over_and_keeps_fixed_things_on_the_window
     found = {
         " ".join(head.split()): " ".join(body.split()) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", block)
     }
-    has_fixed = ":has(dialog.ask[open], .sortable-chosen)"  # a question, a touch-dragged card's copy
+    has_fixed = ":has(dialog.ask[open], .sortable-fallback)"  # a question, a touch drag's copy
     assert found == {
         ".app": "--push: calc(var(--rail-open) - var(--rail)); overflow-x: clip;",  # the room, no sideways scroll
         ".content": "position: relative; left: 0; padding-right: calc(var(--push) + env(safe-area-inset-right));",
@@ -99,3 +99,15 @@ def test_the_open_rail_slides_the_page_over_and_keeps_fixed_things_on_the_window
     for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", rest):  # nothing else moves the page
         if head.strip().endswith(".content"):
             assert not re.search(r"(?:^|;)\s*(?:translate|left|will-change)\s*:", body), head
+
+
+def test_the_summary_fills_one_screen_at_the_page_width_it_had_and_the_menu_glass_has_a_fallback():
+    css = re.sub(r"/\*.*?\*/", "", (main.HERE / "static" / "app.css").read_text(), flags=re.S)
+    one_screen = next(q for q in re.findall(r"@media ([^{]*)\{\s*\.content:has\(> main > \.summary-page\)", css))
+    assert {" ".join(part.split()) for part in one_screen.split(",")} == {
+        "(hover: none) and (width >= 90rem) and (height >= 58rem)",  # touch: no room, the old thresholds
+        "(hover: none) and (width >= 80rem) and (height >= 61rem)",
+        "(hover: hover) and (width >= 99.25rem) and (height >= 58rem)",  # the room (9.25rem) added
+        "(hover: hover) and (width >= 89.25rem) and (height >= 61rem)",
+    }
+    assert ".rail::before, .rail::after { bottom: calc(anchor(--rail bottom, 0px) + var(--inset)); }" in css

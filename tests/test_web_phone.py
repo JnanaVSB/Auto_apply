@@ -499,7 +499,7 @@ def test_the_phone_sees_the_address_but_cannot_change_it(phone, settings):
     for typed in ("", "https://other.tail0000.ts.net"):
         data = {"phone_address": typed, "csrf_token": session.csrf}
         response = phone.post(SETTINGS, data=data, headers=cookie | ORIGIN, follow_redirects=False)
-        assert (response.status_code, "Change the phone address on the laptop." in words(response)) == (403, True)
+        assert (response.status_code, "Change the phone address on the main laptop." in words(response)) == (403, True)
     assert settings.read_bytes() == before
 
 

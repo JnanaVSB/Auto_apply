@@ -496,9 +496,9 @@ body > main::before { content: "aa" / ""; display: grid; place-items: center; wi
 @media (width >= 70rem) and (hover: hover) {
   .app { --push: calc(var(--rail-open) - var(--rail)); overflow-x: clip; }
   .content { position: relative; left: 0; padding-right: calc(var(--push) + env(safe-area-inset-right)); }
-  .app:not(:has(dialog.ask[open], .sortable-chosen)) > .content { will-change: translate; }
+  .app:not(:has(dialog.ask[open], .sortable-fallback)) > .content { will-change: translate; }
   .app:has(> .rail:is(:hover, :focus-within)) > .content { translate: var(--push) 0; }
-  .app:has(> .rail:is(:hover, :focus-within)):has(dialog.ask[open], .sortable-chosen) > .content { translate: none;
+  .app:has(> .rail:is(:hover, :focus-within)):has(dialog.ask[open], .sortable-fallback) > .content { translate: none;
     left: var(--push); }
 }
 @media (width >= 70rem) and (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -1336,16 +1336,19 @@ main:has(.board) { max-width: none; }
 .ring-track { stroke: var(--lift); }
 .ring-arc { stroke: var(--accent); stroke-linecap: round; }
 .ring .icon { width: 1.5rem; height: 1.5rem; color: var(--accent); }
-/* The page's width: all of it beside the rail up to 120rem, then centred there. A wide and tall window (89.25rem by
-   61rem, or 99.25rem by 58rem, and up: 80 and 90 plus the room the menu's push keeps, so the page itself is as wide
-   as before) holds the whole page without scrolling: below the cost bar, the last two rows
+/* The page's width: all of it beside the rail up to 120rem, then centred there. A wide and tall window (80rem by
+   61rem, or 90rem by 58rem, and up; with a pointer that hovers, where the menu's push keeps its room, 9.25rem more
+   each, so the page itself is as wide) holds the whole page without scrolling: below the cost bar, the last two rows
    share the height left. The chart, the gauge and the pipeline's stacks grow with their rows (down to 6rem and
    5rem), and the needs-attention list scrolls inside its pane, fading out at its foot. Where the browser can, the
    whole page then grows in proportion (zoom) until it meets the gutters beside the rail or below the cost bar;
    elsewhere it stops at 120rem by 75rem, centred. A window too short for every pane's least height scrolls as
    usual. */
 main:has(> .summary-page) { max-width: 120rem; margin-inline: auto; }
-@media (width >= 99.25rem) and (height >= 58rem), (width >= 89.25rem) and (height >= 61rem) {
+@media (hover: none) and (width >= 90rem) and (height >= 58rem),
+  (hover: none) and (width >= 80rem) and (height >= 61rem),
+  (hover: hover) and (width >= 99.25rem) and (height >= 58rem),
+  (hover: hover) and (width >= 89.25rem) and (height >= 61rem) {
   .content:has(> main > .summary-page) { display: flex; flex-direction: column;
     height: calc(100dvh - env(safe-area-inset-top)); }
   main:has(> .summary-page) { flex: 1; min-height: 0; display: flex; flex-direction: column;

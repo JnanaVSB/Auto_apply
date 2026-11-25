@@ -20,7 +20,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
 
     @app.post(PAGE)
     async def save_address(request: Request) -> Response:
-        security.laptop_only(request, "Change the phone address on the laptop.")
+        security.laptop_only(request, "Change the phone address on the main laptop.")
         typed = request.state.form.get("phone_address", "").strip()
         if problem := actions.update_settings(lambda old: old | {"phone_address": typed}):
             return _view(request, page, 400, problem=problem, typed=typed)
