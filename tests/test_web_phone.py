@@ -1310,7 +1310,7 @@ def test_the_phone_guide_exists_warns_first_and_gives_no_way_to_turn_funnel_on()
 
 
 def test_the_guides_name_only_the_made_up_address():
-    for name in ("phone-setup.md", "cloud-checklist.md"):
+    for name in ("phone-setup.md", "cloud-checklist.md", "second-laptop.md"):
         text = (PROJECT_DIR / "docs" / name).read_text(encoding="utf-8")
         assert set(re.findall(r"[\w.-]+\.ts\.net", text)) <= {HOST}
 

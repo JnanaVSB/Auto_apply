@@ -1,0 +1,48 @@
+# Using the dashboard from a second laptop
+
+The dashboard and all your data stay on your main laptop, the one that runs `python -m app.web`. Another laptop opens it
+through your own private Tailscale network, the same way a phone does ([phone-setup.md](phone-setup.md)). Nothing is
+copied to the other laptop, and nothing outside your Tailscale network can reach the dashboard.
+
+## What you need
+- **On the main laptop:** the phone setup done once, sections "Read this first" and 1, steps 1 to 8 of
+  [phone-setup.md](phone-setup.md). After that, **Settings → Phone** shows your `https://` address, for example
+  `https://laptop.tail0000.ts.net`. You don't need a phone for this.
+- **On the other laptop:** only Tailscale and a web browser. Install Tailscale and sign in to the **same** Tailscale
+  account. Don't install auto_apply, Python or the browser plugin there.
+
+## Open it
+1. On the main laptop, start the dashboard as usual: `python -m app.web`.
+2. On the other laptop, with Tailscale on, open the `https://` address from **Settings → Phone** in the browser.
+3. Log in with your dashboard password. Bookmark the address.
+
+The main laptop must stay **on, awake and running the dashboard** the whole time. If it is asleep, off, or the dashboard
+isn't running, the other laptop shows a plain browser error or "502" and no page: wake the main laptop, start the
+dashboard, and reload. Nothing is lost; your data never left the main laptop.
+
+## What works there, and what doesn't
+The dashboard treats the other laptop exactly like a phone, so it has the phone's limits:
+- **Works:** jobs, filters, Ready to Apply, the Tracker, Add, E-mails to check, Settings, uploading your resume or a
+  background picture, and Gmail's Sync and Disconnect.
+- **Only on the main laptop:**
+  - **Filling forms with the browser plugin.** The plugin only talks to a dashboard on its own computer, so installed
+    on the other laptop it would find nothing. On a job, press **Do this on a computer**: Ready to Apply lists it under
+    **To do on a computer** for the main laptop.
+  - **Connecting Gmail.** Google sends you back to the main laptop's own address.
+  - **Export to a folder.** It writes files on the main laptop's disk, without encryption.
+  - **Changing the phone address**, and the first-password page of a fresh install.
+
+A long Tracker lane comes 100 cards at a time there.
+
+## Safety
+- Same rules as the phone guide's section 3: never `tailscale funnel`, and nothing else in front of the dashboard.
+  It is never opened to the internet.
+- Keep your Tailscale network to your own devices. Every device in it can reach the login page.
+- You're logged out after 30 minutes without use and after 12 hours at most. Five wrong passwords lock login for
+  15 minutes everywhere: main laptop, other laptop and phone together.
+- **Lost or sold the other laptop:** first remove it in Tailscale's admin page (**Machines**). Then, on the main laptop,
+  open **Settings → Phone** and press **Log out all devices**.
+
+## Stop using it
+Remove the other laptop from Tailscale's admin page. Nothing needs to change on the main laptop. To turn off remote
+access completely, follow "Undoing it all" in [phone-setup.md](phone-setup.md).

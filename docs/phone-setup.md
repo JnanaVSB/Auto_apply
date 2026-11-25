@@ -5,6 +5,9 @@ isn't kept on the phone, and nothing outside that network can reach the dashboar
 
 Nothing in this guide can be done by the app for you: the account, the sign-ins and the commands are yours.
 
+To use the dashboard from another laptop instead, do sections "Read this first" and 1 (steps 1 to 8) here, then
+follow [second-laptop.md](second-laptop.md).
+
 **How sure this guide is:** it was written from Tailscale's documentation and source code and tested with made-up
 requests, not yet on any real phone. Menus in Tailscale and on phones change. Where something isn't known, it says so.
 The last section is a short test to run on your own phone.
