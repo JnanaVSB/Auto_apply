@@ -156,3 +156,17 @@ def test_the_cost_bar_is_clear_glass_with_the_ring_until_it_sticks_over_the_page
     bar = re.search(r"\.topbar \{ position: sticky;([^}]*)\}", css)[1]
     assert "overflow" not in bar and "max-height" not in bar  # the bar does not scroll, so its ring stays on it...
     assert re.search(r"\.topbar > table \{ max-height: [^;]+; overflow-y: auto; \}", css)  # ...its table does
+
+
+def test_the_phone_layout_hides_what_needs_a_computer_and_only_on_pages_through_the_phone_address():
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    assert "\n.phone-only { display: none; }\n" in css
+    hide = r"@media \(width < 40rem\) \{\s*\.computer-only \{ display: none; \}"
+    show = r"\s*\.phone-only \{ display: revert; \}\s*\}"
+    assert re.search(hide + show, css)  # the phone layout's own width (the bottom bar takes over below it)
+    template = (WEB / "templates" / "form.html").read_text()
+    marked = [line for line in template.splitlines() if "computer-only" in line or "phone-only" in line]
+    assert len(marked) == 6  # the two buttons, their notes and the one line said in their place, in each part
+    for line in marked:  # every mark only on a page that came through the phone address
+        first = min(found for found in (line.find("computer-only"), line.find("phone-only")) if found >= 0)
+        assert -1 < line.find("{% if remote") < first, line

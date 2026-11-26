@@ -377,17 +377,21 @@ def test_a_press_can_be_used_all_the_way(client, door, conn, paired):
 # The phone
 
 
-def test_the_phone_gets_no_button_and_says_why(phone_dashboard, conn, tmp_path, data_dir, monkeypatch):
+def test_through_the_phone_address_the_button_is_for_a_computer_and_the_phone_layout_says_why(
+    phone_dashboard, conn, tmp_path, data_dir, monkeypatch
+):
     use_settings(tmp_path, data_dir, monkeypatch)
     pair(conn, plugin=PLUGIN)
     job = ready_job(conn)
     laptop, phone = phone_dashboard
     cookie, _ = phone_login(phone)
-    page = phone.get(f"/jobs/{job}/form", headers=cookie).text
-    assert "form/fill" not in page and form_part.ON_PHONE in page
+    page = phone.get(f"/jobs/{job}/form", headers=cookie).text  # a second laptop or a phone: the server can't tell
+    assert f'<p class="computer-only">{button(job)}</p>' in page  # a second laptop gets the button...
+    assert f'<p class="muted phone-only">{form_part.ON_PHONE}</p>' in page  # ...a phone layout this line instead
+    assert page.count(form_part.ON_PHONE) == 1
     log_in(laptop)
-    page = laptop.get(f"/jobs/{job}/form").text
-    assert button(job) in page and form_part.ON_PHONE not in page
+    page = laptop.get(f"/jobs/{job}/form").text  # the main laptop: as before, no marks
+    assert f"<p>{button(job)}</p>" in page and form_part.ON_PHONE not in page and "computer-only" not in page
 
 
 def test_the_phone_says_nothing_of_filling_on_a_job_with_no_form(
@@ -401,15 +405,34 @@ def test_the_phone_says_nothing_of_filling_on_a_job_with_no_form(
     assert form_part.ON_PHONE not in phone.get(f"/jobs/{job}/form", headers=cookie).text
 
 
-def test_a_press_from_the_phone_is_refused(phone_dashboard, conn, tmp_path, data_dir, monkeypatch):
+def test_a_press_through_the_phone_address_makes_the_fill_as_on_the_laptop(
+    phone_dashboard, conn, tmp_path, data_dir, monkeypatch
+):
     use_settings(tmp_path, data_dir, monkeypatch)
     pair(conn, plugin=PLUGIN)
     job = ready_job(conn)
     _, phone = phone_dashboard
     cookie, session = phone_login(phone)
     headers = cookie | ORIGIN | {"X-CSRF-Token": session.csrf}
-    response = phone.post(f"/jobs/{job}/form/fill", headers=headers)
-    assert response.status_code == 200 and response.text.strip() == status(form_part.ON_PHONE)
+    response = phone.post(f"/jobs/{job}/form/fill", headers=headers)  # a second laptop's press, through its own login
+    assert response.status_code == 200 and response.text.strip() == status(form_part.FILLING)
+    assert len(fill_rows(conn)) == 1 and list(phone.app.state.tickets.tickets) == [job]  # for the plugin to take
+
+
+def test_a_press_through_the_phone_address_still_needs_the_login_and_the_safety_token(
+    phone_dashboard, conn, tmp_path, data_dir, monkeypatch
+):
+    use_settings(tmp_path, data_dir, monkeypatch)
+    pair(conn, plugin=PLUGIN)
+    job = ready_job(conn)
+    _, phone = phone_dashboard
+    cookie, session = phone_login(phone)
+    without_token = phone.post(f"/jobs/{job}/form/fill", headers=cookie | ORIGIN, follow_redirects=False)
+    other_site = {"Origin": "https://example.com", "X-CSRF-Token": session.csrf}
+    elsewhere = phone.post(f"/jobs/{job}/form/fill", headers=cookie | other_site, follow_redirects=False)
+    logged_out = phone.post(f"/jobs/{job}/form/fill", headers=ORIGIN, follow_redirects=False)
+    assert (without_token.status_code, elsewhere.status_code) == (403, 403)  # the gate, unchanged
+    assert logged_out.status_code == 303 and logged_out.headers["location"] == "/login"
     assert fill_rows(conn) == [] and not phone.app.state.tickets.tickets
 
 

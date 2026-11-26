@@ -444,16 +444,20 @@ def phone_job(phone_dashboard, conn, data_dir):
     return job, phone, cookie | ORIGIN | {"X-CSRF-Token": session.csrf}
 
 
-def test_the_phone_shows_no_button_and_says_why(phone_dashboard, conn, data_dir):
+def test_through_the_phone_address_read_is_for_a_computer_and_the_phone_layout_says_why(
+    phone_dashboard, conn, data_dir
+):
     job, phone, headers = phone_job(phone_dashboard, conn, data_dir)
     page = phone.get(f"/jobs/{job}/form", headers=headers).text
-    assert form_part.ON_PHONE in page and "read-in-browser" not in page
+    assert '<p class="computer-only"><span hx-post="/jobs/' in page and "read-in-browser" in page
+    assert f'<p class="muted phone-only">{form_part.ON_PHONE}</p>' in page
 
 
-def test_a_press_from_the_phone_makes_no_ticket(phone_dashboard, conn, data_dir):
+def test_a_read_press_through_the_phone_address_makes_the_ticket_as_on_the_laptop(phone_dashboard, conn, data_dir):
     job, phone, headers = phone_job(phone_dashboard, conn, data_dir)
     answer = phone.post(f"/jobs/{job}/form/read-in-browser", headers=headers)
-    assert form_part.ON_PHONE in answer.text and NOT_READ not in answer.text and not phone.app.state.tickets.tickets
+    assert READING in answer.text and form_part.ON_PHONE not in answer.text
+    assert [ticket.mode for ticket in phone.app.state.tickets.tickets.values()] == ["read"]
 
 
 def test_the_phone_says_it_once(phone_dashboard, conn, data_dir):

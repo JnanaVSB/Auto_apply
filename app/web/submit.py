@@ -58,6 +58,8 @@ NO_YES = "This consent has no single yes choice: decide in the window"
 CHANGED_SUGGESTION = "This suggestion changed: look at it again"
 CHANGED_QUESTION = "This question changed: look at it again"
 SAME_DRAFT = "This is the Writer's draft unchanged: only your own changed words close it"
+# Said in the phone layout of a page that came through the phone address, in place of Open and fill and Read: the
+# server can't tell a phone from another computer of yours there, so it sends both and the layout picks (form.html)
 ON_PHONE = "Filling happens on a computer. Your answers are saved here."
 FILLING = "Filling in the new tab… Reload this page to see how it went."
 NOT_FILLED = "The form opened without filling."
@@ -288,8 +290,6 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
         return page(request, "form.html", fill_status=_read_pressed(request, _job(request, job_id)))
 
     def _read_pressed(request: Request, job: dict) -> str:
-        if request.state.remote:
-            return ON_PHONE
         try:
             reason = request.app.state.tickets.make_read(request.app.state.conn, job)
         except sqlcipher3.OperationalError as error:
@@ -298,8 +298,6 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
 
     def _pressed(request: Request, job: dict) -> str:
         """What came of a press, once the fill is made or refused."""
-        if request.state.remote:
-            return ON_PHONE
         conn = request.app.state.conn
         try:
             limits = load_config()
@@ -376,7 +374,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse], data_dir: Path) 
             max_line=MAX_LINE, max_long=MAX_LONG, personal_job=PERSONAL_JOB,
             fill_address=fill_address, fill_reason=fill_reason, last_fill=fill_words.latest(conn, job_id),
             read_address=read_address, read_reason=read_reason,
-            markable=request.state.remote and queries.listable(conn, job_id),
+            markable=request.state.remote and queries.listable(conn, job_id), on_phone=ON_PHONE,
             job=job, record=recorded, heading=recorded and record.heading(recorded),
             caution=recorded and record.caution(recorded), no_copy=record.NO_COPY, another_file=record.ANOTHER_FILE,
             moved_back=back and record.MOVED_BACK.format(_day(back)),
@@ -393,16 +391,12 @@ def _fill_button(request: Request, job: dict, found: Preview | None) -> tuple[st
         reason = fills.why_not(request.app.state.conn, job, found, load_config())
     except ConfigError as error:
         reason = str(error)
-    if request.state.remote and reason != "":
-        return None, ON_PHONE
     return (fills.form_address(job), "") if reason is None else (None, reason)
 
 
 def _read_button(request: Request, job: dict) -> tuple[str | None, str]:
     """The form's address for Read the form, or what the box says in its place ("": nothing)."""
     reason = fills.why_not_read(request.app.state.conn, job)
-    if request.state.remote and reason != "":
-        return None, ON_PHONE
     return (fills.form_address(job), "") if reason is None else (None, reason)
 
 

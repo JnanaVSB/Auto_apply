@@ -36,8 +36,10 @@
   {% endif %}
   {% set fill_part = not record and (fill_address or fill_reason or last_fill) %}
   {% if read_address and not record %}
-  <p><span hx-post="/jobs/{{ job_id }}/form/read-in-browser" hx-swap="none"><a href="{{ read_address }}" target="_blank" rel="noopener">{{ "Read again" if found else "Read the form" }}</a></span></p>
-  <p class="muted">Reading shows the form to the plugin. Nothing of yours goes to the site.</p>
+  {# Through the phone address: shown on a computer, and in the phone layout the line below says why it isn't #}
+  <p{% if remote %} class="computer-only"{% endif %}><span hx-post="/jobs/{{ job_id }}/form/read-in-browser" hx-swap="none"><a href="{{ read_address }}" target="_blank" rel="noopener">{{ "Read again" if found else "Read the form" }}</a></span></p>
+  <p class="muted{% if remote %} computer-only{% endif %}">Reading shows the form to the plugin. Nothing of yours goes to the site.</p>
+  {% if remote and not fill_address %}<p class="muted phone-only">{{ on_phone }}</p>{% endif %}
   {% if not fill_part %}<p id="fill-status" role="status"></p>{% endif %}
   {% elif read_reason and read_reason != fill_reason and not record %}<p class="muted">{{ read_reason }}</p>
   {% endif %}
@@ -157,8 +159,9 @@
   {% if fill_part %}
   <h3>Fill the form</h3>
   {% if fill_address %}
-  <p><span hx-post="/jobs/{{ job_id }}/form/fill" hx-swap="none"><a href="{{ fill_address }}" target="_blank" rel="noopener">Open and fill</a></span></p>
-  <p class="muted">Filling shares these answers and your PDF with the site, even before you press Submit. Other plugins in this browser can read them too.</p>
+  <p{% if remote %} class="computer-only"{% endif %}><span hx-post="/jobs/{{ job_id }}/form/fill" hx-swap="none"><a href="{{ fill_address }}" target="_blank" rel="noopener">Open and fill</a></span></p>
+  <p class="muted{% if remote %} computer-only{% endif %}">Filling shares these answers and your PDF with the site, even before you press Submit. Other plugins in this browser can read them too.</p>
+  {% if remote %}<p class="muted phone-only">{{ on_phone }}</p>{% endif %}
   {% elif fill_reason %}<p class="muted">{{ fill_reason }}</p>{% endif %}
   <p id="fill-status" role="status"></p>
   {% endif %}
