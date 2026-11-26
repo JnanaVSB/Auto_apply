@@ -99,10 +99,14 @@ What the proof does **not** stop:
 - someone inside your Tailscale network who already has the key: keep the network to your own devices.
 - a proved address that later changes hands (a Tailscale name given to another machine): the proof is made once, at
   Connect.
-- plugins older than 0.3.0: they send the key at Connect without asking for a proof, so update them. A plugin that was
-  already connected to another computer asks that place for the proof, without the key, before its next call once it
-  is 0.3.0; if the place can't prove itself, the plugin sends it nothing more until you connect again. A key it got
-  before stays with it: follow "If you used a wrong address".
+- plugins older than 0.3.0: they send the key at Connect without asking for a proof, so update them.
+- **a second computer connected with an older plugin:** updating doesn't make that pairing safe. After the update the
+  plugin asks the kept place for the proof, without the key and with no press, but a wrong place that took the key
+  back then holds it and passes. The sure way is a new key: on the main laptop add that browser again in Settings →
+  Browser plugin, press Connect with the new key and the address copied from Settings → Phone, check it arrived (step
+  6), then remove the old entry. A place that can't prove itself gets nothing until it does or you connect again.
+- someone who has a copy of your dashboard's data and its password: with it they can make the proof for every browser
+  paired there.
 
 A wrong place that did get the key becomes the plugin's dashboard: it sees the address of every job form you open in
 that profile and what you type into those forms, and it can fill them, until the plugin is connected again with a new

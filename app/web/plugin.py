@@ -29,9 +29,10 @@ PROOF = PREFIX + "proof"  # keyless: the gate lets it through without admit()
 PROOF_LABEL = "auto_apply proof v1"  # the same words in plugin/background.js
 NONCE = re.compile(r"[0-9a-f]{64}")
 KEY_ID = re.compile(r"[0-9a-f]{16}")
-_STRANGER = secrets.token_hex(32)  # an unknown key id's answer is made with this: it looks like any other
+_STRANGER = secrets.token_bytes(32)  # an unknown key id's stand-in hash is made with this, new at each start
 PROTOCOL = 1
 MAX_BODY = 1024 * 1024
+MAX_PROOF = 512  # a real ask is about 120 bytes, and the proof is read before anything is known of the caller
 MAX_VERSION = 32
 MAX_TEXT = 2_000  # an address or a ticket
 MAX_VALUE = 20_000  # one answer as a form shows it
@@ -93,12 +94,12 @@ def admit(request: Request) -> None:
     request.state.browser_id = browser_id
 
 
-async def read_json(request: Request) -> dict:
+async def read_json(request: Request, limit: int = MAX_BODY) -> dict:
     """A JSON object, read piece by piece, so a huge body is refused before it fills memory."""
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
-        if len(body) > MAX_BODY:
+        if len(body) > limit:
             raise HTTPException(413, TOO_BIG)
     try:
         parsed = json.loads(body.decode())
@@ -145,17 +146,24 @@ def add_routes(app: FastAPI, data_dir: Path) -> None:
     @app.post(PROOF)
     async def prove(request: Request) -> Response:
         """Before a plugin sends a key, it asks for proof that this dashboard holds it and is the host it dialed.
-        No key and no login: an unknown id gets an answer of the same shape, made the same way, so it says nothing."""
+        No key and no login. An unknown id is answered as a known one is, from a stand-in hash of its own: within one
+        run each id gets its own steady answer for each number, so a caller can't tell a known id from an unknown one.
+        After a restart an unknown id's answer changes and a known one's doesn't, so asking across a restart does tell
+        whether an id is paired here; that is all it tells."""
         if not ORIGIN.fullmatch(request.headers.get("origin", "")):  # web pages can't ask (they can't read it either)
             raise HTTPException(403, WRONG_PLUGIN)
-        body = await read_json(request)
+        try:
+            body = await read_json(request, MAX_PROOF)
+        except ClientDisconnect:  # nobody is left to answer, and nothing went wrong here
+            raise HTTPException(400, BAD_REQUEST) from None
         kid, nonce = body.get("kid"), body.get("nonce")
         if not (isinstance(kid, str) and KEY_ID.fullmatch(kid) and isinstance(nonce, str) and NONCE.fullmatch(nonce)):
             raise HTTPException(400, BAD_REQUEST)
         rows = request.app.state.conn.execute("SELECT key_hash FROM paired_browsers").fetchall()
         found = [stored for (stored,) in rows if hmac.compare_digest(key_id(stored), kid)]  # every row, every time
         host = request.headers.get("host", "")  # the gate has checked it: this computer, or the phone address itself
-        return JSONResponse({"proof": proof(found[0] if found else _STRANGER, nonce, host)})
+        stored = found[0] if found else hmac.new(_STRANGER, kid.encode(), hashlib.sha256).hexdigest()
+        return JSONResponse({"proof": proof(stored, nonce, host)})
 
     @app.post(HELLO)
     async def hello(request: Request) -> Response:

@@ -344,7 +344,9 @@ def test_the_key_goes_only_where_it_was_kept_for():
     assert re.findall(r"\bcall\([^)]*\bkey\)", code(BACKGROUND)) == []  # no caller hands a key of its own
     # a kept pair that fails the rule sends nothing: it never falls back to this computer with the key
     pairing = function("pairing")
-    assert 'const outcome = base === HERE || proven === true ? "proved" : await proves(base, key);' in pairing
+    assert 'const made = base === HERE ? "" : await seal(key, base);' in pairing
+    assert 'const outcome = base === HERE || proven === made ? "proved" : await proves(base, key);' in pairing
+    assert "const seal = async (key, base) => `${await kidOf(await sha256(key))}@${base}`;" in code(BACKGROUND)
     assert '  return outcome === "proved" ? { key, base } : {};' in pairing  # a key only for this computer or a proof
     assert 'if (outcome === "unreachable") return { base, unreachable: true };' in pairing  # no key in it
     assert "if (unreachable) return NO_DASHBOARD;" in function("call")
@@ -356,7 +358,17 @@ def test_the_key_goes_only_where_it_was_kept_for():
 def test_the_proof_is_made_the_dashboard_s_way_and_compared_whole():
     proves = function("proves")
     assert f'const PROOF_LABEL = "{plugin.PROOF_LABEL}";' in code(BACKGROUND)
-    assert "const kid = (await sha256(`${PROOF_LABEL}|id|${stored}`)).slice(0, 16);" in proves
+    assert "const kidOf = async (stored) => (await sha256(`${PROOF_LABEL}|id|${stored}`)).slice(0, 16);" in code(
+        BACKGROUND
+    )
+    assert "const stored = await sha256(key);" in proves and "const kid = await kidOf(stored);" in proves
+    # keyed by the key's hash, as the dashboard keys it
+    assert 'importKey("raw", text.encode(stored), { name: "HMAC", hash: "SHA-256" }, false, ["sign"])' in proves
+    assert 'if (answer.status === 0) return "unreachable";' in proves
+    # a 200 with null or no object is refused, not a throw
+    assert "const sent = answer.status === 200 ? answer.body?.proof : undefined;" in proves
+    assert 'if (typeof sent !== "string" || sent.length !== 64) return "refused";' in proves
+    assert 'return differ === 0 ? "proved" : "refused";' in proves
     assert "text.encode(`${PROOF_LABEL}|${nonce}|${new URL(base).host}`)" in proves  # the host this plugin dialed
     assert "crypto.getRandomValues(new Uint8Array(32))" in proves
     assert "for (let at = 0; at < 64; at += 1) differ |= wanted.charCodeAt(at) ^ sent.charCodeAt(at);" in proves
@@ -375,6 +387,8 @@ def test_a_broken_pair_reads_as_broken_on_the_connect_page():
     paired = function("paired")
     assert paired.index("await pairing();") < paired.index('say: "paired"')
     assert '"broken" : "not-connected"' in paired and '["broken", "The kept address can\'t be used' in code(OPTIONS)
+    assert 'if (unreachable) return { say: "unreached" };' in paired and '["unreached", "A key is kept' in code(OPTIONS)
+    assert "If the dashboard there is older than this plugin, update it" in code(OPTIONS)
 
 
 def test_form_addresses_come_from_the_manifest_alone():
@@ -454,6 +468,9 @@ def test_a_form_the_app_can_t_read_stays_for_the_page_part_to_report():
     assert 'stop: "moved"' not in code(BACKGROUND)
 
 
+STOP = 'if (outcome !== "proved") return { say: outcome === "unreachable" ? "no-dashboard" : "not-proven" };'
+
+
 def test_storage_is_locked_before_the_key_is_saved():
     pair = function("pair")
     assert (
@@ -462,17 +479,20 @@ def test_storage_is_locked_before_the_key_is_saved():
         < pair.index("permissions.contains(")
         < pair.index("setAccessLevel")
         < pair.index("if (base !== HERE) {\n    const outcome = await proves(base, key);")
+        < pair.index(STOP)
         < pair.index('send(base, "hello"')
-        < pair.index("storage.local.set({ key, place: kept, proven: true })")
+        < pair.index("const made = await seal(key, base);")
+        < pair.index("storage.local.set({ key, place: kept, proven: made })")
         < pair.index("const old = elsewhere(before);")
         < pair.index("permissions.remove({ origins: [`${old}/*`] })")
         < pair.index("if (before !== kept) await chrome.storage.session.clear().catch(() => {});")
     )  # the old place's permission (checked by the rule first) and the tabs' records go only once the new pair is kept
     assert "${before}" not in pair
     assert re.findall(r"storage\.local\.set\(([^)]*)\)", code(BACKGROUND)) == [
-        "{ proven: true }",  # pairing: a pair kept before the proof, once it has proved itself; never a key
-        "{ key, place: kept, proven: true }",  # pair: the only place a key is kept
+        "{ proven: made }",  # pairing: a pair without its seal, once it has proved itself; never a key
+        "{ key, place: kept, proven: made }",  # pair: the only place a key is kept
     ]
+    assert "now.proven !== made" in pair
     assert code(BACKGROUND).count("setAccessLevel(TRUSTED)") == 2  # and again at each start
 
 

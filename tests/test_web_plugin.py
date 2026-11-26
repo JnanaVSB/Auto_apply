@@ -1921,8 +1921,12 @@ def test_an_unknown_key_id_gets_an_answer_like_any_other(door, conn):
         ask_proof(door, SECOND_KEY).json(),
         ask_proof(door, "x" * 40).json(),
     )
-    assert re.fullmatch(r"[0-9a-f]{64}", unknown["proof"]) and unknown != known
-    assert unknown == another  # nothing tells two unknown ids apart, nor one from a known one without the key
+    assert re.fullmatch(r"[0-9a-f]{64}", unknown["proof"])
+    assert unknown["proof"] != proof_of(SECOND_KEY, NONCE, "127.0.0.1:8765")  # a stand-in, not that key's hash
+    # each id has its own steady answer, a known one's as an unknown one's, so within one run they look alike; after a
+    # restart an unknown id's stand-in is new and a known one's hash isn't, and that is all a caller can tell
+    assert len({known["proof"], unknown["proof"], another["proof"]}) == 3
+    assert ask_proof(door, SECOND_KEY).json() == unknown and ask_proof(door).json() == known
 
 
 def test_the_proof_is_bound_to_the_host_that_was_dialed(phone_dashboard, conn):
@@ -1947,6 +1951,43 @@ def test_the_proof_keeps_every_check_of_the_gate(phone_dashboard, conn):
     assert refused(ask_proof(laptop, headers={"Host": "attacker.example"}), 400, "bad-request")
     assert refused(ask_proof(laptop, headers=FUNNEL), 403, "bad-request")
     assert refused(phone.post(HELLO, json=GOOD), 401, "no-key")  # every other door route still wants the key
+
+
+def test_the_proof_through_the_phone_address_needs_the_tailscale_login(phone_dashboard, conn):
+    laptop, _ = phone_dashboard
+    pair(conn)
+    no_login = TestClient(laptop.app, base_url=f"http://{HOST}", headers={"Host": HOST} | FORWARDED)
+    no_login.portal = laptop.portal
+    assert refused(ask_proof(no_login), 403, "bad-request")
+    assert refused(ask_proof(laptop, headers=IDENTITY), 403, "bad-request")  # this computer, marked by a proxy
+
+
+@pytest.mark.parametrize("path", ["/plugin/proof/", "/plugin/Proof", "/plugin/proof/x"])
+def test_only_the_proof_itself_goes_without_the_key(door, conn, path):
+    pair(conn)
+    body = {"kid": id_of(KEY), "nonce": NONCE}
+    assert refused(door.post(path, json=body, headers={"Origin": PLUGIN}), 401, "no-key")
+
+
+@pytest.mark.parametrize("method", ["GET", "PUT", "DELETE"])
+def test_the_proof_answers_only_a_post(door, conn, method):
+    pair(conn)
+    answer = door.request(method, PROOF, headers={"Origin": PLUGIN})
+    assert answer.status_code == 405 and "proof" not in answer.text
+
+
+def test_the_proof_reads_only_a_small_body(door, conn):
+    pair(conn)
+    padded = json.dumps({"kid": id_of(KEY), "nonce": NONCE, "note": "x" * plugin.MAX_PROOF}).encode()
+    assert refused(door.post(PROOF, content=padded, headers={"Origin": PLUGIN}), 413, "too-big")
+
+
+def test_a_dropped_proof_is_quiet(door, conn, caplog):
+    pair(conn)
+    caplog.set_level(logging.DEBUG)
+    status, text, _ = raw(door, "POST", PROOF, {"Origin": PLUGIN}, [b"{", {"type": "http.disconnect"}])
+    assert (status, text) == (400, '{"error":"bad-request"}')
+    assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 
 
 def test_the_door_works_the_same_through_the_phone_address(phone_dashboard, conn):

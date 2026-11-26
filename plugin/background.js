@@ -72,21 +72,29 @@ async function recordOf(tabId) {
 }
 
 // Where a kept key goes: this computer, or the one address kept with it, checked again each time it is read. Another
-// computer must also have proved it holds this key (proves, below): a pair kept before the proof existed is proved
-// before its next call, without its key. Only a refused proof leaves it unusable; an unreachable one waits. This
-// computer needs no proof: whatever answers on its port 8765 gets the key, as before (an accepted risk, in the guide).
+// computer must also have proved it holds this key (proves, below), and what was proved is kept as this key's id at
+// that place (seal), so it never vouches for another key or address. A pair without a matching seal (kept by 0.2.0)
+// is proved before its next call, without its key and with no press. That only stops a place that can't make the
+// proof: a wrong place that got the key with 0.2.0 holds it, so it passes; only a new key ends that. A refused proof
+// leaves the pair unusable; an unreachable one waits. This computer needs no proof: whatever answers on its port 8765
+// gets the key, as before (an accepted risk, in the guide).
 async function pairing() {
   const { key, place, proven } = await chrome.storage.local.get(["key", "place", "proven"]);
   const base = place ? elsewhere(place) : HERE;
   if (!key || !base) return {};
-  const outcome = base === HERE || proven === true ? "proved" : await proves(base, key);
-  if (outcome === "proved" && base !== HERE && proven !== true) await chrome.storage.local.set({ proven: true });
+  const made = base === HERE ? "" : await seal(key, base);
+  const outcome = base === HERE || proven === made ? "proved" : await proves(base, key);
+  if (outcome === "proved" && base !== HERE && proven !== made) await chrome.storage.local.set({ proven: made });
   if (outcome === "unreachable") return { base, unreachable: true }; // no key in it: it goes nowhere yet
   return outcome === "proved" ? { key, base } : {};
 }
 
 const hex = (bytes) => Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 const sha256 = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+// A kept key's short, non-secret id, from its hash, as the dashboard makes it (key_id in app/web/plugin.py)
+const kidOf = async (stored) => (await sha256(`${PROOF_LABEL}|id|${stored}`)).slice(0, 16);
+// What a proof was made for: this key's id at this place
+const seal = async (key, base) => `${await kidOf(await sha256(key))}@${base}`;
 
 // Asks `base` to prove, before the key is sent, that it already holds this key and is the host dialed: it must
 // answer HMAC-SHA-256, keyed by the key's SHA-256 (all the dashboard keeps), over a fresh random number and the host
@@ -94,11 +102,11 @@ const sha256 = async (text) => hex(await crypto.subtle.digest("SHA-256", new Tex
 // real dashboard gets the real dashboard's host in it, which isn't the one dialed. The key itself never goes.
 async function proves(base, key) {
   const stored = await sha256(key);
-  const kid = (await sha256(`${PROOF_LABEL}|id|${stored}`)).slice(0, 16);
+  const kid = await kidOf(stored);
   const nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
   const answer = await send(base, "proof", { kid, nonce }, "");
   if (answer.status === 0) return "unreachable";
-  const sent = answer.status === 200 ? answer.body.proof : undefined;
+  const sent = answer.status === 200 ? answer.body?.proof : undefined;
   if (typeof sent !== "string" || sent.length !== 64) return "refused";
   const text = new TextEncoder();
   const secret = await crypto.subtle.importKey("raw", text.encode(stored), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -410,11 +418,12 @@ async function pair(message) {
     return { say: answer.body.error ?? "app-error" };
   }
   const kept = base === HERE ? "" : base;
+  const made = await seal(key, base);
   const before = (await chrome.storage.local.get("place")).place ?? "";
   try {
-    await chrome.storage.local.set({ key, place: kept, proven: true });
+    await chrome.storage.local.set({ key, place: kept, proven: made });
     const now = await chrome.storage.local.get(["key", "place", "proven"]);
-    if (now.key !== key || now.place !== kept || now.proven !== true) return { say: "storage" };
+    if (now.key !== key || now.place !== kept || now.proven !== made) return { say: "storage" };
   } catch {
     return { say: "storage" };
   }
@@ -427,7 +436,8 @@ async function pair(message) {
 // What the Connect page shows, read as every call reads it: a kept pair that can't be used is said to be broken.
 async function paired() {
   const { key, base, unreachable } = await pairing();
-  if (key || unreachable) return { say: "paired", place: base === HERE ? "" : base }; // kept; proved before its use
+  if (key) return { say: "paired", place: base === HERE ? "" : base }; // kept, and proved for another computer
+  if (unreachable) return { say: "unreached" }; // kept, but nothing answers there as a dashboard yet: nothing is sent
   const kept = (await chrome.storage.local.get("key")).key; // only whether one is kept: a reply never holds a key
   return { say: kept ? "broken" : "not-connected" };
 }
