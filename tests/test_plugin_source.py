@@ -147,12 +147,26 @@ def test_another_computer_is_only_ever_asked_for_one_address_at_a_time(manifest)
     assert [host for host in manifest["host_permissions"] if "ts.net" in host] == []
     asks = [name for name in files("*.js") if "permissions.request" in code(name)]
     assert asks == [OPTIONS] and code(OPTIONS).count("permissions.request(") == 1
-    press = code(OPTIONS).partition('part("connect").addEventListener("click", async () => {')[2]
+    press = code(OPTIONS).partition("async function connect() {")[2]
     assert (
         press.index("elsewhere(")
         < press.index("permissions.request({ origins: [`${place}/*`] })")
         < press.index('ask({ do: "pair", key: pasted, place })')
     )  # the one cleaned address, asked for on the press, before the key goes anywhere
+    click = code(OPTIONS).partition('part("connect").addEventListener("click", async () => {')[2]
+    assert (
+        click.index('part("connect").disabled = true;')
+        < click.index("await connect();")
+        < click.index('part("connect").disabled = false;')
+    )  # one press at a time, the button back whatever happens
+    assert click.partition("await connect();")[0].count("await") == 0  # the press reaches Chrome's question first
+
+
+def test_the_key_box_keeps_the_key_until_it_is_kept_or_refused_as_a_key():
+    press = code(OPTIONS).partition("async function connect() {")[2]
+    assert press.count('key.value = ""') == 1 and press.index('ask({ do: "pair"') < press.index('key.value = ""')
+    assert 'if (answer?.say === "paired" || answer?.say === "bad-key") key.value = "";' in press
+    assert 'part("place").addEventListener("input", () => {\n  part("far").checked = true;' in code(OPTIONS)
 
 
 def test_nothing_is_open_to_pages_or_other_plugins_and_no_id_is_fixed(manifest):
@@ -235,8 +249,10 @@ def rule(name):
 
 def elsewhere(typed):
     """The plugin's rule, step for step as `elsewhere` in background.js does it (its text is pinned below)."""
-    patterns = dict(re.findall(r"^const (PRINTABLE|TAILNET) = /(.*)/;$", code(BACKGROUND), re.M))
-    printable, tailnet = (re.compile(patterns[name].replace("\\/", "/")) for name in ("PRINTABLE", "TAILNET"))
+    patterns = dict(re.findall(r"^const (PRINTABLE|TAILNET) = /\^(.*)\$/;$", code(BACKGROUND), re.M))
+    # JavaScript's ^…$ without flags is the whole text; Python's $ would also take a last newline: \A…\Z
+    bodies = [patterns[name].replace("\\/", "/") for name in ("PRINTABLE", "TAILNET")]
+    printable, tailnet = (re.compile(rf"\A{body}\Z") for body in bodies)
     if not isinstance(typed, str) or not printable.search(typed):
         return ""
     cleaned = re.sub("/$", "", typed.lower())
@@ -281,6 +297,15 @@ def test_the_address_rule_is_one_rule_in_both_parts():
         ("https://lapt\u043ep.tail0000.ts.net", ""),  # a Cyrillic letter that looks like "o"
         ("https://xn--laptp-6ve.tail0000.ts.net", "https://xn--laptp-6ve.tail0000.ts.net"),  # plain ASCII as typed
         ("https://laptop.tail0000.ts.net ", ""),  # a space (the page trims the box first)
+        ("https://laptop.tail0000.ts.net\n", ""),  # a last newline: JavaScript's $ refuses it, so must the copy
+        ("https://laptop.tail0000.ts.net\t", ""),
+        ("https://laptop.tail0000.ts.net.", ""),  # a trailing dot
+        ("https://tail0000.ts.net", ""),  # one label: no computer name
+        ("https://laptop.tail0000.ts.net:0443", ""),  # a port with a leading 0
+        ("https://laptop.tail0000.ts.net:00", ""),
+        ("https://laptop.tail0000.ts.net:8443@example.com", ""),  # userinfo that hides another host
+        ("https://laptop.tail0000.ts.net\\", ""),  # a backslash
+        ("https://laptop%2etail0000.ts.net", ""),  # an escaped dot
         ("https://127.0.0.1:8765", ""),
         ("", ""),
         (None, ""),
@@ -300,6 +325,24 @@ def test_the_key_goes_only_where_it_was_kept_for():
     assert "const base = place ? elsewhere(place) : HERE;" in function("pairing")  # checked again at each read
     assert "return key ? send(base, route, body, key) : NOT_PAIRED;" in function("call")
     assert re.findall(r"\bcall\([^)]*\bkey\)", code(BACKGROUND)) == []  # no caller hands a key of its own
+    # a kept pair that fails the rule sends nothing: it never falls back to this computer with the key
+    assert "  return key && base ? { key, base } : {};" in function("pairing")
+    # one reading of the pair: every handler that asks "is there a key?" asks pairing()
+    assert "storedKey" not in code(BACKGROUND)
+    assert [name for name in ("open", "status", "fill", "paired") if "await pairing();" not in function(name)] == []
+
+
+def test_every_call_has_a_time_limit_that_reads_as_not_reached(manifest):
+    assert 'signal: AbortSignal.timeout(route === "file" ? FILE_LIMIT_MS : LIMIT_MS),' in function("send")
+    assert "const LIMIT_MS = 15_000;" in code(BACKGROUND) and "const FILE_LIMIT_MS = 60_000;" in code(BACKGROUND)
+    assert "return NO_DASHBOARD;" in function("send").partition("catch {")[2]  # a call cut off is "can't reach"
+    assert int(manifest["minimum_chrome_version"]) >= 103  # AbortSignal.timeout is in Chrome from 103
+
+
+def test_a_broken_pair_reads_as_broken_on_the_connect_page():
+    paired = function("paired")
+    assert paired.index("await pairing();") < paired.index('say: "paired"')
+    assert '"broken" : "not-connected"' in paired and '["broken", "The kept address can\'t be used' in code(OPTIONS)
 
 
 def test_form_addresses_come_from_the_manifest_alone():
@@ -388,8 +431,11 @@ def test_storage_is_locked_before_the_key_is_saved():
         < pair.index("setAccessLevel")
         < pair.index('send(base, "hello"')
         < pair.index("storage.local.set({ key, place: kept })")
-        < pair.index("permissions.remove(")
-    )  # the old place's permission goes only once the new pair is kept
+        < pair.index("const old = elsewhere(before);")
+        < pair.index("permissions.remove({ origins: [`${old}/*`] })")
+        < pair.index("if (before !== kept) await chrome.storage.session.clear();")
+    )  # the old place's permission (checked by the rule first) and the tabs' records go only once the new pair is kept
+    assert "${before}" not in pair
     assert code(BACKGROUND).count("storage.local.set(") == 1
     assert code(BACKGROUND).count("setAccessLevel(TRUSTED)") == 2  # and again at each start
 

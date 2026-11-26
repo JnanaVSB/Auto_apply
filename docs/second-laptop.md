@@ -9,7 +9,8 @@ copied to the other laptop, and nothing outside your Tailscale network can reach
   [phone-setup.md](phone-setup.md). After that, **Settings → Phone** shows your `https://` address, for example
   `https://laptop.tail0000.ts.net`. You don't need a phone for this.
 - **On the other laptop:** only Tailscale and a web browser. Install Tailscale and sign in to the **same** Tailscale
-  account. Don't install auto_apply, Python or the browser plugin there.
+  account. Don't install auto_apply or Python there. The browser plugin is optional: see
+  [submitting.md](submitting.md), "On a second computer".
 
 ## Open it
 1. On the main laptop, start the dashboard as usual: `python -m app.web`.
@@ -28,7 +29,9 @@ fill** and **Read the form**:
 - **Filling forms with the browser plugin works once the plugin is installed on the other laptop too:** see
   [submitting.md](submitting.md), "On a second computer". It says what then leaves the main laptop (the key, your
   answers and the resume PDF, only inside your Tailscale network over https). Without the plugin there, press **Do
-  this on a computer** on a job: Ready to Apply lists it under **To do on a computer** for the main laptop.
+  this on a computer** on a job: Ready to Apply lists it under **To do on a computer** for the main laptop. That button
+  shows on this laptop even when the plugin is installed: the dashboard can't tell this laptop from a phone. With the
+  plugin, simply use **Open and fill**.
 - **Only on the main laptop:**
   - **Connecting Gmail.** Google sends you back to the main laptop's own address.
   - **Export to a folder.** It writes files on the main laptop's disk, without encryption.

@@ -66,27 +66,38 @@ own words.
 
 **What leaves the main laptop:** the plugin's key, and during a fill the answers it fills (your name, e-mail, phone and
 the rest you saved) and the resume PDF. They travel only inside your own Tailscale network, over https, and never over
-the open internet. The other computer's Chrome profile keeps the key unencrypted, as on the main laptop.
+the open internet, as long as the address is your own. Anyone you let into your Tailscale network can reach that
+address too. The other computer's Chrome profile keeps the key unencrypted, as on the main laptop.
 
 1. **On the other computer, make a separate Chrome profile** for the plugin alone, as in "Install" step 1.
 2. **Copy the plugin folder there by hand.** Take the `plugin` folder from the project on the main laptop (a USB stick
    works) and put it in a folder you keep for good, such as `auto-apply-plugin` in your home folder. The folder holds
    only the plugin's program: no key, no answers, no data.
 3. **Load it.** In that profile, open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and
-   pick that folder. Its version must be **0.2.0** or later. Version 0.1.0 is an old copy and can only reach a
-   dashboard on its own computer.
+   pick that folder. Its version must be **0.2.0** or later. An older copy can only reach a dashboard on its own
+   computer.
 4. **Get a key from that computer.** In that profile, open the dashboard's https address, log in, open **Settings →
    Browser plugin**, add a browser with a name such as Mac Chrome, and copy the key.
 5. **Connect.** Press the plugin's icon, then **Connect**. Choose **Another computer of mine**. Paste the address
    **copied from Settings → Phone** (it looks like `https://laptop.tail0000.ts.net`), paste the key, and press
    **Connect**. Chrome asks whether the plugin may reach that one address: allow it. The page then says the key is kept
    for that address.
-6. **Compare the plugin's ID** in Settings → Browser plugin with the one on `chrome://extensions`, as in "Install".
+6. **Check that it reached your dashboard.** On the main laptop's **Settings → Browser plugin**, this browser must now
+   show a **Last connected** time from just now and a **Plugin ID** equal to the one on the other computer's
+   `chrome://extensions`. If it shows neither, the plugin is talking to something else: press **Connect** again with
+   the address copied from Settings → Phone, then remove that browser and add it again.
 
 **Always copy the address from Settings → Phone.** At Connect the plugin sends the key to the address you give it. It
-refuses anything but an `https://….ts.net` address, but such an address could still be someone else's. If a key ever
-went to a wrong place, remove that browser in **Settings → Browser plugin**: the key stops working at once. Then add
-the browser again.
+refuses anything but an `https://….ts.net` address, but such an address could still be someone else's. A wrong place
+that answers like a dashboard gets more than the key: once kept, it becomes the plugin's dashboard. It then sees the
+address of every job form you open in that profile and what you type into those forms, and it can fill them, until
+you connect the plugin again. Removing the browser on your dashboard does **not** stop that.
+
+**If you used a wrong address:**
+1. On the other computer, press **Connect** again with the address copied from Settings → Phone (or remove the plugin
+   from Chrome).
+2. Then, on the main laptop, remove that browser in **Settings → Browser plugin**: the key it was given stops working
+   at once. Add the browser again for a new key.
 
 **While you use it:**
 - The main laptop must be on, awake and running the dashboard, and Tailscale must be on on both computers. Otherwise the

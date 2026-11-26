@@ -17,6 +17,7 @@ function elsewhere(typed) {
 
 const WORDS = new Map([
   ["not-connected", "Not connected yet."],
+  ["broken", "The kept address can't be used, so nothing is sent: press Connect again with the address copied from Settings → Phone."],
   ["bad-key", "That doesn't look like a key. Copy it again from Settings → Browser plugin."],
   ["bad-place", "That address isn't one this plugin will use. Copy it from Settings → Phone: it looks like https://laptop.tail0000.ts.net, with nothing after it."],
   ["no-permission", "Chrome's permission for that address wasn't given, so nothing new was kept. Press Connect again and allow it."],
@@ -38,16 +39,36 @@ function draw(answer) {
     return;
   }
   const place = typeof answer.place === "string" ? elsewhere(answer.place) : "";
-  line.textContent = place ? `Connected: a key is kept for the dashboard at ${place}.` : "Connected: a key is kept for the dashboard on this computer.";
+  line.textContent = place
+    ? `Connected: a key is kept for the dashboard at ${place}. Now check it there: on the main laptop, Settings → Browser plugin must show this browser with a Last connected time from just now and its Plugin ID. If it doesn't, this plugin is talking to something else: connect again with the address copied from Settings → Phone.`
+    : "Connected: a key is kept for the dashboard on this computer.";
   part(place ? "far" : "here").checked = true;
   part("place").value = place;
 }
 
 async function ask(message) {
-  draw(await chrome.runtime.sendMessage(message));
+  const answer = await chrome.runtime.sendMessage(message).catch(() => undefined);
+  draw(answer);
+  return answer;
 }
 
+// An address typed means another computer.
+part("place").addEventListener("input", () => {
+  part("far").checked = true;
+});
+
+// One press at a time: a second one waits for the first to be answered.
 part("connect").addEventListener("click", async () => {
+  part("connect").disabled = true;
+  try {
+    await connect();
+  } finally {
+    part("connect").disabled = false;
+  }
+});
+
+// Runs straight from the press up to Chrome's question, so Chrome still counts it as the press.
+async function connect() {
   const pasted = key.value.trim();
   const far = part("far").checked;
   const place = far ? elsewhere(part("place").value.trim()) : "";
@@ -61,8 +82,9 @@ part("connect").addEventListener("click", async () => {
     line.textContent = WORDS.get("no-permission");
     return;
   }
-  key.value = ""; // kept in the box until it goes: a refused address or permission needs only another press
-  await ask({ do: "pair", key: pasted, place });
-});
+  const answer = await ask({ do: "pair", key: pasted, place });
+  // The key is shown once on the dashboard, so it stays in its box for another try on any other answer
+  if (answer?.say === "paired" || answer?.say === "bad-key") key.value = "";
+}
 
 ask({ do: "paired" });

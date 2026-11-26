@@ -1,7 +1,7 @@
 // The popup: it asks the background part and draws the answer. Titles and companies are outside text: textContent only.
 const WORDS = new Map([
   ["not-connected", "Not connected yet: paste the key from Settings → Browser plugin."],
-  ["no-dashboard", "Can't reach the dashboard: start it. If it runs on another computer, check that it is awake and that Tailscale is on."],
+  ["no-dashboard", "Can't reach the dashboard: start it. If it runs on another computer, check that it is awake and that Tailscale is on; if it still can't, press Connect again."],
   ["not-logged-in", "Open any page of the dashboard (log in if it asks), then press Fill again. The plugin only works while the dashboard was used in the last 5 minutes."],
   ["no-key", "The key no longer works: add this browser again in Settings → Browser plugin."],
   ["wrong-plugin", "The key belongs to another plugin: remove this browser in Settings → Browser plugin and add it again."],

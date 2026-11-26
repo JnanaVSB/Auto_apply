@@ -1,4 +1,4 @@
-// The background part: the only part with the key, the ticket and the dashboard's address. It logs nothing.
+// The background part: the only part with the key, the ticket and the kept address. It logs nothing.
 // The dashboard on this computer
 const HERE = "http://127.0.0.1:8765";
 // Another computer of yours: its https address inside your Tailscale network, as Settings → Phone shows it. The same
@@ -22,6 +22,10 @@ const JOB_PAGE = /^\/jobs\/\d+$/;
 const TRUSTED = { accessLevel: "TRUSTED_CONTEXTS" };
 const NO_DASHBOARD = { status: 0, body: { error: "no-dashboard" } };
 const NOT_PAIRED = { status: 401, body: { error: "no-key" } }; // no key kept: nothing is sent anywhere
+// A call not answered in time counts as "can't reach the dashboard": an asleep computer on Tailscale drops it silently.
+// The resume PDF gets longer, as it can be large on a slow link.
+const LIMIT_MS = 15_000;
+const FILE_LIMIT_MS = 60_000;
 const MANIFEST = chrome.runtime.getManifest();
 const FORM_ORIGINS = new Set(MANIFEST.content_scripts.flatMap((script) => script.matches.map(originOf)));
 const POPUP_PAGE = chrome.runtime.getURL("popup.html");
@@ -43,7 +47,6 @@ function originOf(address) {
 }
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const storedKey = async () => (await chrome.storage.local.get("key")).key;
 const recordName = (tabId) => `tab:${tabId}`;
 const keep = (tabId, record) => chrome.storage.session.set({ [recordName(tabId)]: record });
 const flag = (tabId, text) => chrome.action.setBadgeText({ tabId, text });
@@ -89,6 +92,7 @@ async function send(base, route, body, key) {
       cache: "no-store",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({ ...body, protocol: PROTOCOL }),
+      signal: AbortSignal.timeout(route === "file" ? FILE_LIMIT_MS : LIMIT_MS),
     });
     return { status: answer.status, body: await answer.json() };
   } catch {
@@ -125,7 +129,7 @@ async function open(message, sender) {
   const tabId = sender.tab.id;
   const address = sender.tab.url;
   const record = await recordOf(tabId);
-  const key = await storedKey();
+  const { key } = await pairing();
   const here = record?.address === address;
   if (record?.ticket && here && record.answered) {
     await keep(tabId, { ...record, said: afterReload(record.said) });
@@ -314,7 +318,7 @@ async function moved(message, sender) {
 
 async function status() {
   const tab = await activeTab();
-  const key = await storedKey();
+  const { key } = await pairing();
   if (!key) return { say: "not-connected" };
   if (!FORM_ORIGINS.has(originOf(tab?.url))) return { say: "no-form" };
   const record = await recordOf(tab.id);
@@ -328,7 +332,7 @@ async function status() {
 
 async function fill() {
   const tab = await activeTab();
-  const key = await storedKey();
+  const { key } = await pairing();
   if (!key) return { say: "not-connected" };
   if (!FORM_ORIGINS.has(originOf(tab?.url))) return { say: "no-form" };
   const record = await recordOf(tab.id);
@@ -350,7 +354,8 @@ async function fill() {
 
 // A new key and its place, kept together only once that dashboard has answered; until then the old pair stays as it
 // was and is used as before. "" is this computer; another place must pass the rule and have Chrome's permission,
-// asked for on the options page's press. Once the new pair is kept, the permission for a place it replaced goes.
+// asked for on the options page's press. Once the new pair is kept, the permission for a place it replaced goes, and
+// so do the tabs' records: nothing of the old dashboard's fills is sent to the new one.
 async function pair(message) {
   const { key, place } = message;
   if (typeof key !== "string" || !KEY_SHAPE.test(key)) return { say: "bad-key" };
@@ -375,13 +380,18 @@ async function pair(message) {
   } catch {
     return { say: "storage" };
   }
-  if (before && before !== kept) await chrome.permissions.remove({ origins: [`${before}/*`] }).catch(() => {});
+  const old = elsewhere(before); // only a place that passes the rule is named to Chrome
+  if (old && old !== kept) await chrome.permissions.remove({ origins: [`${old}/*`] }).catch(() => {});
+  if (before !== kept) await chrome.storage.session.clear();
   return { say: "paired", place: kept };
 }
 
+// What the Connect page shows, read as every call reads it: a kept pair that can't be used is said to be broken.
 async function paired() {
-  const { key, place } = await chrome.storage.local.get(["key", "place"]);
-  return key ? { say: "paired", place: place ?? "" } : { say: "not-connected" };
+  const { key, base } = await pairing();
+  if (key) return { say: "paired", place: base === HERE ? "" : base };
+  const kept = (await chrome.storage.local.get("key")).key; // only whether one is kept: a reply never holds a key
+  return { say: kept ? "broken" : "not-connected" };
 }
 
 // Maps, not objects: `do` comes from outside, and "constructor" must find nothing.
@@ -425,8 +435,6 @@ chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
   if (latest?.ticket === record.ticket) await keep(tabId, noTicket(latest));
 });
 
-chrome.runtime.onInstalled.addListener(async () => {
-  if (await storedKey()) await call("hello", { version: MANIFEST.version });
-});
+chrome.runtime.onInstalled.addListener(() => call("hello", { version: MANIFEST.version }));
 
 chrome.storage.local.setAccessLevel(TRUSTED).catch(() => {});
