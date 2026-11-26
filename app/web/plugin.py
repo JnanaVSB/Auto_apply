@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 from collections.abc import Callable
 from pathlib import Path
 
@@ -24,6 +25,11 @@ from app.web.submit import MAX_REMEMBERED, remember
 
 PREFIX = "/plugin/"
 HELLO = PREFIX + "hello"
+PROOF = PREFIX + "proof"  # keyless: the gate lets it through without admit()
+PROOF_LABEL = "auto_apply proof v1"  # the same words in plugin/background.js
+NONCE = re.compile(r"[0-9a-f]{64}")
+KEY_ID = re.compile(r"[0-9a-f]{16}")
+_STRANGER = secrets.token_hex(32)  # an unknown key id's answer is made with this: it looks like any other
 PROTOCOL = 1
 MAX_BODY = 1024 * 1024
 MAX_VERSION = 32
@@ -47,6 +53,16 @@ PAGE_STOPS = (fill_words.BOT_CHECK, fill_words.LIMIT, fill_words.UNEXPECTED_PAGE
 def key_hash(key: str) -> str:
     """A plain hash: a slow one protects guessable passwords, and nobody can guess 256 random bits."""
     return hashlib.sha256(key.encode()).hexdigest()
+
+
+def key_id(stored: str) -> str:
+    """A short, non-secret name for a kept key, made from its hash: the plugin makes the same from the pasted key."""
+    return hashlib.sha256(f"{PROOF_LABEL}|id|{stored}".encode()).hexdigest()[:16]
+
+
+def proof(stored: str, nonce: str, host: str) -> str:
+    """HMAC-SHA-256 keyed by the kept key's hash, over a fresh number from the plugin and this dashboard's own host."""
+    return hmac.new(stored.encode(), f"{PROOF_LABEL}|{nonce}|{host}".encode(), hashlib.sha256).hexdigest()
 
 
 def refusal(status: int, message: str) -> JSONResponse:
@@ -126,6 +142,21 @@ def unpair(request: Request, browser_id: int | None = None) -> None:
 
 
 def add_routes(app: FastAPI, data_dir: Path) -> None:
+    @app.post(PROOF)
+    async def prove(request: Request) -> Response:
+        """Before a plugin sends a key, it asks for proof that this dashboard holds it and is the host it dialed.
+        No key and no login: an unknown id gets an answer of the same shape, made the same way, so it says nothing."""
+        if not ORIGIN.fullmatch(request.headers.get("origin", "")):  # web pages can't ask (they can't read it either)
+            raise HTTPException(403, WRONG_PLUGIN)
+        body = await read_json(request)
+        kid, nonce = body.get("kid"), body.get("nonce")
+        if not (isinstance(kid, str) and KEY_ID.fullmatch(kid) and isinstance(nonce, str) and NONCE.fullmatch(nonce)):
+            raise HTTPException(400, BAD_REQUEST)
+        rows = request.app.state.conn.execute("SELECT key_hash FROM paired_browsers").fetchall()
+        found = [stored for (stored,) in rows if hmac.compare_digest(key_id(stored), kid)]  # every row, every time
+        host = request.headers.get("host", "")  # the gate has checked it: this computer, or the phone address itself
+        return JSONResponse({"proof": proof(found[0] if found else _STRANGER, nonce, host)})
+
     @app.post(HELLO)
     async def hello(request: Request) -> Response:
         body = await read_call(request)

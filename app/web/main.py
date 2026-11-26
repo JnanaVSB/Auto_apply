@@ -607,7 +607,8 @@ async def _checked(request: Request, call_next) -> Response:
             raise HTTPException(403, NOT_TAILNET)
     if request.scope["path"].startswith(plugin.PREFIX):  # its own check: a key, not a login, and no form to read
         request.state.session = None
-        plugin.admit(request)
+        if request.scope["path"] != plugin.PROOF:  # the proof is what a plugin asks before it sends any key
+            plugin.admit(request)
         return await call_next(request)
     post = request.method == "POST"
     origin = f"{'https' if remote else 'http'}://{host}"

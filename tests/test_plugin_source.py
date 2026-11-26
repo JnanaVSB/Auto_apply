@@ -126,7 +126,7 @@ def test_comments_are_taken_out_and_strings_stay():
 
 
 def test_the_manifest_s_frame(manifest):
-    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.2.0")
+    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.3.0")
     assert manifest["minimum_chrome_version"] == "120"
     assert manifest["background"] == {"service_worker": "background.js"}
     assert manifest["action"]["default_popup"] == "popup.html"
@@ -331,16 +331,36 @@ def test_only_an_https_tailscale_address_is_kept(typed, kept):
 def test_the_key_goes_only_where_it_was_kept_for():
     assert code(BACKGROUND).count("fetch(") == 1 and "fetch(`${base}/plugin/${route}`" in function("send")
     sends = re.findall(r"(?<!function )\bsend\(([^)]*)\)", code(BACKGROUND))
-    assert sends == ["base, route, body, key", 'base, "hello", { version: MANIFEST.version }, key']  # call, pair
-    assert 'const { key, place } = await chrome.storage.local.get(["key", "place"]);' in function("pairing")
+    assert sends == [
+        'base, "proof", { kid, nonce }, ""',  # proves: no key
+        "base, route, body, key",  # call
+        'base, "hello", { version: MANIFEST.version }, key',  # pair, once another computer has proved itself
+    ]
+    assert "...(key ? { Authorization: `Bearer ${key}` } : {})" in function("send")  # no key, no Authorization
+    read = 'const { key, place, proven } = await chrome.storage.local.get(["key", "place", "proven"]);'
+    assert read in function("pairing")
     assert "const base = place ? elsewhere(place) : HERE;" in function("pairing")  # checked again at each read
     assert "return key ? send(base, route, body, key) : NOT_PAIRED;" in function("call")
     assert re.findall(r"\bcall\([^)]*\bkey\)", code(BACKGROUND)) == []  # no caller hands a key of its own
     # a kept pair that fails the rule sends nothing: it never falls back to this computer with the key
-    assert "  return key && base ? { key, base } : {};" in function("pairing")
+    pairing = function("pairing")
+    assert 'const outcome = base === HERE || proven === true ? "proved" : await proves(base, key);' in pairing
+    assert '  return outcome === "proved" ? { key, base } : {};' in pairing  # a key only for this computer or a proof
+    assert 'if (outcome === "unreachable") return { base, unreachable: true };' in pairing  # no key in it
+    assert "if (unreachable) return NO_DASHBOARD;" in function("call")
     # one reading of the pair: every handler that asks "is there a key?" asks pairing()
     assert "storedKey" not in code(BACKGROUND)
     assert [name for name in ("open", "status", "fill", "paired") if "await pairing();" not in function(name)] == []
+
+
+def test_the_proof_is_made_the_dashboard_s_way_and_compared_whole():
+    proves = function("proves")
+    assert f'const PROOF_LABEL = "{plugin.PROOF_LABEL}";' in code(BACKGROUND)
+    assert "const kid = (await sha256(`${PROOF_LABEL}|id|${stored}`)).slice(0, 16);" in proves
+    assert "text.encode(`${PROOF_LABEL}|${nonce}|${new URL(base).host}`)" in proves  # the host this plugin dialed
+    assert "crypto.getRandomValues(new Uint8Array(32))" in proves
+    assert "for (let at = 0; at < 64; at += 1) differ |= wanted.charCodeAt(at) ^ sent.charCodeAt(at);" in proves
+    assert "key" not in proves.partition('send(base, "proof"')[2].partition(";")[0].replace('""', "")
 
 
 def test_every_call_has_a_time_limit_that_reads_as_not_reached(manifest):
@@ -441,14 +461,18 @@ def test_storage_is_locked_before_the_key_is_saved():
         < pair.index("elsewhere(place)")
         < pair.index("permissions.contains(")
         < pair.index("setAccessLevel")
+        < pair.index("if (base !== HERE) {\n    const outcome = await proves(base, key);")
         < pair.index('send(base, "hello"')
-        < pair.index("storage.local.set({ key, place: kept })")
+        < pair.index("storage.local.set({ key, place: kept, proven: true })")
         < pair.index("const old = elsewhere(before);")
         < pair.index("permissions.remove({ origins: [`${old}/*`] })")
         < pair.index("if (before !== kept) await chrome.storage.session.clear().catch(() => {});")
     )  # the old place's permission (checked by the rule first) and the tabs' records go only once the new pair is kept
     assert "${before}" not in pair
-    assert code(BACKGROUND).count("storage.local.set(") == 1
+    assert re.findall(r"storage\.local\.set\(([^)]*)\)", code(BACKGROUND)) == [
+        "{ proven: true }",  # pairing: a pair kept before the proof, once it has proved itself; never a key
+        "{ key, place: kept, proven: true }",  # pair: the only place a key is kept
+    ]
     assert code(BACKGROUND).count("setAccessLevel(TRUSTED)") == 2  # and again at each start
 
 
@@ -1096,7 +1120,7 @@ def test_the_popup_has_no_words_for_what_the_app_never_sends_it():
 
 
 def test_the_options_page_s_failure_words_say_nothing_new_was_kept():
-    assert "nothing was kept" not in code(OPTIONS) and code(OPTIONS).count("nothing new was kept") == 4
+    assert "nothing was kept" not in code(OPTIONS) and code(OPTIONS).count("nothing new was kept") == 5
 
 
 def test_the_options_page_says_where_the_plugin_talks_and_keeps_no_key():

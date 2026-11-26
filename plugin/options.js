@@ -20,6 +20,7 @@ const WORDS = new Map([
   ["broken", "The kept address can't be used, so nothing is sent: add this browser again in Settings → Browser plugin for a new key, then press Connect with it and the address copied from Settings → Phone."],
   ["bad-key", "That doesn't look like a key. Copy it again from Settings → Browser plugin."],
   ["bad-place", "That address isn't one this plugin will use. Copy it from Settings → Phone: it looks like https://laptop.tail0000.ts.net, with nothing after it."],
+  ["not-proven", "That address didn't prove it is the dashboard that gave you this key, so the key wasn't sent and nothing new was kept. Copy the address from Settings → Phone (and update the dashboard if it is older than this plugin)."],
   ["no-permission", "Chrome's permission for that address wasn't given, so nothing new was kept. Press Connect again and allow it."],
   ["no-dashboard", "Can't reach the dashboard there, so nothing new was kept: start it, and for another computer check that it is awake and that Tailscale is on."],
   ["no-key", "The dashboard doesn't know that key. Add this browser again in Settings → Browser plugin."],

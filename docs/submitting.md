@@ -85,15 +85,28 @@ address too. The other computer's Chrome profile keeps the key unencrypted, as o
 6. **Check that it reached your dashboard.** On the main laptop's **Settings → Browser plugin**, this browser must now
    show today's date under **Last connected** and a **Plugin ID** equal to the one on the other computer's
    `chrome://extensions`. If it shows "No plugin has connected yet", the plugin is talking to something else: follow
-   "If you used a wrong address" below. This check catches a mistyped address, or a place that only takes the key. A
-   device inside your own Tailscale network that passes everything on to your dashboard would pass it too, so it is a
-   check, not a proof.
+   "If you used a wrong address" below. Connect has already refused any address that couldn't prove it is your
+   dashboard (below); this check shows that the right browser arrived.
 
-**Always copy the address from Settings → Phone.** At Connect the plugin sends the key to the address you give it. It
-refuses anything but an `https://….ts.net` address, but such an address could still be someone else's. A wrong place
-that answers like a dashboard gets more than the key: once kept, it becomes the plugin's dashboard. It then sees the
-address of every job form you open in that profile and what you type into those forms, and it can fill them, until
-the plugin is connected again with a new key. Removing the browser on your dashboard does **not** stop that.
+**Always copy the address from Settings → Phone.** The plugin refuses anything but an `https://….ts.net` address, and
+before the key leaves it asks that address to prove it is the dashboard that gave you this key, at that very address.
+Someone else's address can't, so the key isn't sent and nothing is kept ("didn't prove it is the dashboard"). "This
+computer" needs no proof: whatever answers on its port 8765 gets the key, as before.
+
+What the proof does **not** stop:
+- a key **and** an address both given to you by someone else: their address can prove it holds their own key. Use
+  only a key from your own Settings → Browser plugin.
+- someone inside your Tailscale network who already has the key: keep the network to your own devices.
+- a proved address that later changes hands (a Tailscale name given to another machine): the proof is made once, at
+  Connect.
+- plugins older than 0.3.0: they send the key at Connect without asking for a proof, so update them. A plugin that was
+  already connected to another computer asks that place for the proof, without the key, before its next call once it
+  is 0.3.0; if the place can't prove itself, the plugin sends it nothing more until you connect again. A key it got
+  before stays with it: follow "If you used a wrong address".
+
+A wrong place that did get the key becomes the plugin's dashboard: it sees the address of every job form you open in
+that profile and what you type into those forms, and it can fill them, until the plugin is connected again with a new
+key. Removing the browser on your dashboard does **not** stop that.
 
 **If you used a wrong address:** the key you pasted was shown only once, and the plugin doesn't give it back, so
 connecting again needs a new key.

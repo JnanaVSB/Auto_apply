@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Auto Apply",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Fills a job's form with your saved answers. You check it and press Submit yourself.",
   "minimum_chrome_version": "120",
   "permissions": ["storage"],

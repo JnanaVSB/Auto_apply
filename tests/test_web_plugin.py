@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -24,7 +25,7 @@ from app.config import Config
 from app.documents import pdf
 from app.fetch import Fetcher
 from app.submit import Field, Form, compare, fill_words, fills, match, preview
-from app.web import main, preparer, queries, security
+from app.web import main, plugin, preparer, queries, security
 
 HELLO = "/plugin/hello"
 START = "/plugin/start"
@@ -1885,6 +1886,67 @@ def test_the_address_checks_come_before_the_key(phone_dashboard):
     laptop, _ = phone_dashboard
     assert refused(laptop.post(HELLO, headers={"Host": "attacker.example"}), 400, "bad-request")
     assert refused(laptop.post(HELLO, headers=FUNNEL), 403, "bad-request")
+
+
+PROOF = "/plugin/proof"
+NONCE = "0" * 64  # made up
+
+
+def proof_of(key, nonce, host):
+    """What the plugin computes from the pasted key, step for step as plugin/background.js's `proves`."""
+    stored = hashlib.sha256(key.encode()).hexdigest()
+    return hmac.new(stored.encode(), f"{plugin.PROOF_LABEL}|{nonce}|{host}".encode(), hashlib.sha256).hexdigest()
+
+
+def id_of(key):
+    stored = hashlib.sha256(key.encode()).hexdigest()
+    return hashlib.sha256(f"{plugin.PROOF_LABEL}|id|{stored}".encode()).hexdigest()[:16]
+
+
+def ask_proof(client, key=KEY, nonce=NONCE, headers=None):
+    return client.post(PROOF, json={"kid": id_of(key), "nonce": nonce}, headers={"Origin": PLUGIN} | (headers or {}))
+
+
+def test_the_proof_shows_this_dashboard_holds_the_key_without_the_key_being_sent(door, conn):
+    pair(conn)
+    answer = ask_proof(door)  # no Authorization: the key never goes with it
+    assert answer.status_code == 200 and answer.json() == {"proof": proof_of(KEY, NONCE, "127.0.0.1:8765")}
+    assert row(conn) == (None, None, None)  # nothing is pinned, used or written by a proof
+
+
+def test_an_unknown_key_id_gets_an_answer_like_any_other(door, conn):
+    pair(conn)
+    known, unknown, another = (
+        ask_proof(door).json(),
+        ask_proof(door, SECOND_KEY).json(),
+        ask_proof(door, "x" * 40).json(),
+    )
+    assert re.fullmatch(r"[0-9a-f]{64}", unknown["proof"]) and unknown != known
+    assert unknown == another  # nothing tells two unknown ids apart, nor one from a known one without the key
+
+
+def test_the_proof_is_bound_to_the_host_that_was_dialed(phone_dashboard, conn):
+    _, phone = phone_dashboard
+    pair(conn)
+    through_phone = ask_proof(phone).json()["proof"]
+    assert through_phone == proof_of(KEY, NONCE, HOST)  # what a plugin that dialed the phone address expects
+    assert through_phone != proof_of(KEY, NONCE, "relay.tail9999.ts.net")  # a relay's host can't be in it
+
+
+def test_the_proof_keeps_its_own_checks(door, conn):
+    pair(conn)
+    assert refused(ask_proof(door, headers={"Origin": "https://example.com"}), 403, "wrong-plugin")
+    assert refused(door.post(PROOF, json={"kid": "x", "nonce": NONCE}, headers={"Origin": PLUGIN}), 400, "bad-request")
+    short = {"kid": id_of(KEY), "nonce": "0" * 63}
+    assert refused(door.post(PROOF, json=short, headers={"Origin": PLUGIN}), 400, "bad-request")
+
+
+def test_the_proof_keeps_every_check_of_the_gate(phone_dashboard, conn):
+    pair(conn)
+    laptop, phone = phone_dashboard
+    assert refused(ask_proof(laptop, headers={"Host": "attacker.example"}), 400, "bad-request")
+    assert refused(ask_proof(laptop, headers=FUNNEL), 403, "bad-request")
+    assert refused(phone.post(HELLO, json=GOOD), 401, "no-key")  # every other door route still wants the key
 
 
 def test_the_door_works_the_same_through_the_phone_address(phone_dashboard, conn):
