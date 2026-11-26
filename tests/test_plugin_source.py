@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from app.config import PHONE_ADDRESS
 from app.resume import CONTROL
 from app.sources import closed_site
 from app.submit import ashby, fill_words, greenhouse, lever
@@ -32,9 +33,8 @@ BANNED_PERMISSIONS = {
     "<all_urls>", "activeTab", "tabs", "debugger", "webRequest", "cookies", "history", "downloads", "scripting",
     "nativeMessaging", "management",
 }  # fmt: skip
-BANNED_KEYS = {
-    "web_accessible_resources", "externally_connectable", "key", "optional_permissions", "optional_host_permissions",
-}  # fmt: skip
+BANNED_KEYS = {"web_accessible_resources", "externally_connectable", "key", "optional_permissions"}
+ELSEWHERE_HOSTS = ["https://*.ts.net/*"]  # asked for one address at a time, on the options page's press
 BANNED_WORDS = (
     ".submit(", "requestSubmit", "KeyboardEvent", "keydown", "keypress", "keyup", "eval(", "new Function",
     "execCommand", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "console.", "executeScript",
@@ -50,7 +50,7 @@ HONEST = (
 # Each is the whole rule in one line, so a slip that keeps the rule's words elsewhere still shows here
 LINES_THAT_HOLD_A_RULE = (
     (BACKGROUND, "if (record?.ticket && here && record.answered) {"),
-    (BACKGROUND, "JOB_PAGE.test(answer.body.job) ? `${DASHBOARD}${answer.body.job}` : undefined"),
+    (BACKGROUND, "base && JOB_PAGE.test(answer.body.job) ? `${base}${answer.body.job}` : undefined"),
     (PAGE, "const why = await setLine(line, boxes(root).get(line.key), root);"),
     (PAGE, 'if (!box.matches(TEXT_BOX)) return "cant-set";'),
     (POPUP, "item.textContent = `${line.question}: ${line.what}`;"),
@@ -126,7 +126,7 @@ def test_comments_are_taken_out_and_strings_stay():
 
 
 def test_the_manifest_s_frame(manifest):
-    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.1.0")
+    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.2.0")
     assert manifest["minimum_chrome_version"] == "120"
     assert manifest["background"] == {"service_worker": "background.js"}
     assert manifest["action"]["default_popup"] == "popup.html"
@@ -140,6 +140,19 @@ def test_the_plugin_asks_only_for_storage(manifest):
 
 def test_the_hosts_are_exactly_these(manifest):
     assert len(manifest["host_permissions"]) == len(HOSTS) and set(manifest["host_permissions"]) == HOSTS
+
+
+def test_another_computer_is_only_ever_asked_for_one_address_at_a_time(manifest):
+    assert manifest["optional_host_permissions"] == ELSEWHERE_HOSTS  # granted by Chrome's own question, not at install
+    assert [host for host in manifest["host_permissions"] if "ts.net" in host] == []
+    asks = [name for name in files("*.js") if "permissions.request" in code(name)]
+    assert asks == [OPTIONS] and code(OPTIONS).count("permissions.request(") == 1
+    press = code(OPTIONS).partition('part("connect").addEventListener("click", async () => {')[2]
+    assert (
+        press.index("elsewhere(")
+        < press.index("permissions.request({ origins: [`${place}/*`] })")
+        < press.index('ask({ do: "pair", key: pasted, place })')
+    )  # the one cleaned address, asked for on the press, before the key goes anywhere
 
 
 def test_nothing_is_open_to_pages_or_other_plugins_and_no_id_is_fixed(manifest):
@@ -209,8 +222,84 @@ def test_no_page_has_inline_scripts_or_styles():
 
 def test_the_dashboard_s_address_is_written_once():
     lines = [line for line in code(BACKGROUND).splitlines() if "127.0.0.1" in line]
-    assert lines == ['const DASHBOARD = "http://127.0.0.1:8765";']
+    assert lines == ['const HERE = "http://127.0.0.1:8765";']
     assert [name for name in files("*.js", "*.html") if name != BACKGROUND and "127.0.0.1" in code(name)] == []
+
+
+def rule(name):
+    """The address rule as written in one file: its two patterns and its function."""
+    text = code(name)
+    patterns = re.findall(r"^const (?:PRINTABLE|TAILNET) = .*;$", text, re.M)
+    return patterns, re.search(r"^function elsewhere\(typed\) \{.*?^}$", text, re.S | re.M)[0]
+
+
+def elsewhere(typed):
+    """The plugin's rule, step for step as `elsewhere` in background.js does it (its text is pinned below)."""
+    patterns = dict(re.findall(r"^const (PRINTABLE|TAILNET) = /(.*)/;$", code(BACKGROUND), re.M))
+    printable, tailnet = (re.compile(patterns[name].replace("\\/", "/")) for name in ("PRINTABLE", "TAILNET"))
+    if not isinstance(typed, str) or not printable.search(typed):
+        return ""
+    cleaned = re.sub("/$", "", typed.lower())
+    found = tailnet.search(cleaned)
+    if not found or (found[1] and (found[1] == "443" or int(found[1]) > 65535)):
+        return ""
+    return cleaned
+
+
+def test_the_address_rule_is_one_rule_in_both_parts():
+    assert rule(BACKGROUND) == rule(OPTIONS) and len(rule(BACKGROUND)[0]) == 2
+    assert rule(BACKGROUND)[1] == (
+        "function elsewhere(typed) {\n"
+        '  if (typeof typed !== "string" || !PRINTABLE.test(typed)) return "";\n'
+        '  const cleaned = typed.toLowerCase().replace(/\\/$/, "");\n'
+        "  const found = TAILNET.exec(cleaned);\n"
+        '  if (!found || (found[1] && (found[1] === "443" || Number(found[1]) > 65535))) return "";\n'
+        "  return cleaned;\n"
+        "}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("typed", "kept"),
+    [
+        ("https://laptop.tail0000.ts.net", "https://laptop.tail0000.ts.net"),
+        ("HTTPS://Laptop.Tail0000.TS.net/", "https://laptop.tail0000.ts.net"),  # pasted from the address bar
+        ("https://laptop.tail0000.ts.net:8443", "https://laptop.tail0000.ts.net:8443"),
+        ("https://my-pc.tail0000.ts.net:65535", "https://my-pc.tail0000.ts.net:65535"),
+        ("http://laptop.tail0000.ts.net", ""),  # not https
+        ("https://laptop.ts.net", ""),  # no tailnet name
+        ("https://laptop.tail0000.ts.net.example.com", ""),  # another domain
+        ("https://laptop.tail0000.ts.net/jobs", ""),  # a path
+        ("https://laptop.tail0000.ts.net//", ""),
+        ("https://laptop.tail0000.ts.net?x=1", ""),  # a query
+        ("https://laptop.tail0000.ts.net#top", ""),  # a fragment
+        ("https://me:pw@laptop.tail0000.ts.net", ""),  # user:password
+        ("https://laptop.tail0000.ts.net:443", ""),  # the default port written out: the dashboard refuses it too
+        ("https://laptop.tail0000.ts.net:65536", ""),  # no such port
+        ("https://laptop.tail0000.ts.net:0", ""),
+        ("https://lapto\u212a.tail0000.ts.net", ""),  # a look-alike letter (Kelvin sign) that lower() makes a "k"
+        ("https://lapt\u043ep.tail0000.ts.net", ""),  # a Cyrillic letter that looks like "o"
+        ("https://xn--laptp-6ve.tail0000.ts.net", "https://xn--laptp-6ve.tail0000.ts.net"),  # plain ASCII as typed
+        ("https://laptop.tail0000.ts.net ", ""),  # a space (the page trims the box first)
+        ("https://127.0.0.1:8765", ""),
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_only_an_https_tailscale_address_is_kept(typed, kept):
+    assert elsewhere(typed) == kept
+    if kept:  # at least as strict as the dashboard's own phone address rule
+        assert PHONE_ADDRESS.fullmatch(kept) and not kept.endswith(":443")
+
+
+def test_the_key_goes_only_where_it_was_kept_for():
+    assert code(BACKGROUND).count("fetch(") == 1 and "fetch(`${base}/plugin/${route}`" in function("send")
+    sends = re.findall(r"(?<!function )\bsend\(([^)]*)\)", code(BACKGROUND))
+    assert sends == ["base, route, body, key", 'base, "hello", { version: MANIFEST.version }, key']  # call, pair
+    assert 'const { key, place } = await chrome.storage.local.get(["key", "place"]);' in function("pairing")
+    assert "const base = place ? elsewhere(place) : HERE;" in function("pairing")  # checked again at each read
+    assert "return key ? send(base, route, body, key) : NOT_PAIRED;" in function("call")
+    assert re.findall(r"\bcall\([^)]*\bkey\)", code(BACKGROUND)) == []  # no caller hands a key of its own
 
 
 def test_form_addresses_come_from_the_manifest_alone():
@@ -221,9 +310,9 @@ def test_form_addresses_come_from_the_manifest_alone():
 
 
 def test_each_call_sends_no_cookie_follows_no_redirect_and_keeps_no_copy():
-    call = function("call")
-    assert 'credentials: "omit"' in call and 'redirect: "error"' in call and 'cache: "no-store"' in call
-    assert "protocol: PROTOCOL" in call and code(BACKGROUND).count("fetch(") == 1
+    send = function("send")
+    assert 'credentials: "omit"' in send and 'redirect: "error"' in send and 'cache: "no-store"' in send
+    assert "protocol: PROTOCOL" in send and code(BACKGROUND).count("fetch(") == 1
 
 
 def test_the_two_sides_speak_the_same_protocol():
@@ -231,7 +320,7 @@ def test_the_two_sides_speak_the_same_protocol():
 
 
 def test_a_failed_call_keeps_no_error_text():
-    assert "catch {" in function("call") and "catch (" not in code(BACKGROUND)
+    assert "catch {" in function("send") and "catch (" not in code(BACKGROUND)
 
 
 def test_each_part_has_its_own_map_of_handlers():
@@ -256,7 +345,11 @@ def test_no_other_plugin_or_page_can_reach_the_background_part():
 
 
 def test_no_address_ever_comes_from_a_message():
-    assert re.findall(r"\bmessage\.(?:address|url|origin|tab)\b", code(BACKGROUND)) == []
+    assert re.findall(r"\bmessage\.(?:address|url|origin|tab|place)\b", code(BACKGROUND)) == []
+    # the one place in a message: the options page's choice, read only by `pair`, and only through the rule
+    assert [name for name in re.findall(r"^(?:async )?function (\w+)\(", code(BACKGROUND), re.M)
+            if "place } = message" in function(name)] == ["pair"]  # fmt: skip
+    assert 'const base = place === "" ? HERE : elsewhere(place);' in function("pair")
     assert "address = sender.tab.url" in function("open")
     assert "address: tab.url" in function("fill") and "address: tab.url" in function("status")
     assert "chrome.tabs.query" in function("activeTab")
@@ -290,10 +383,13 @@ def test_storage_is_locked_before_the_key_is_saved():
     pair = function("pair")
     assert (
         pair.index("KEY_SHAPE")
+        < pair.index("elsewhere(place)")
+        < pair.index("permissions.contains(")
         < pair.index("setAccessLevel")
-        < pair.index('call("hello"')
-        < pair.index("storage.local.set(")
-    )
+        < pair.index('send(base, "hello"')
+        < pair.index("storage.local.set({ key, place: kept })")
+        < pair.index("permissions.remove(")
+    )  # the old place's permission goes only once the new pair is kept
     assert code(BACKGROUND).count("storage.local.set(") == 1
     assert code(BACKGROUND).count("setAccessLevel(TRUSTED)") == 2  # and again at each start
 
@@ -942,9 +1038,11 @@ def test_the_popup_has_no_words_for_what_the_app_never_sends_it():
 
 
 def test_the_options_page_s_failure_words_say_nothing_new_was_kept():
-    assert "nothing was kept" not in code(OPTIONS) and code(OPTIONS).count("nothing new was kept") == 2
+    assert "nothing was kept" not in code(OPTIONS) and code(OPTIONS).count("nothing new was kept") == 4
 
 
 def test_the_options_page_says_where_the_plugin_talks_and_keeps_no_key():
-    assert "port 8765" in code("options.html") and 'type="password"' in code("options.html")
-    assert "chrome.runtime.sendMessage" in code(OPTIONS)
+    page = code("options.html")
+    assert "port 8765" in page and "your own Tailscale network" in page and 'type="password"' in page
+    assert 'id="here" type="radio" name="where" value="here" checked' in page  # this computer unless you choose
+    assert "chrome.runtime.sendMessage" in code(OPTIONS) and "chrome.storage" not in code(OPTIONS)

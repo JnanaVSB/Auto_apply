@@ -1,5 +1,19 @@
 // The background part: the only part with the key, the ticket and the dashboard's address. It logs nothing.
-const DASHBOARD = "http://127.0.0.1:8765";
+// The dashboard on this computer
+const HERE = "http://127.0.0.1:8765";
+// Another computer of yours: its https address inside your Tailscale network, as Settings → Phone shows it. The same
+// rule as the dashboard's phone address (app/config.py), a little stricter: plain ASCII only, a port up to 65535.
+const PRINTABLE = /^[\x21-\x7e]+$/;
+const TAILNET = /^https:\/\/(?:[a-z0-9-]+\.){2,}ts\.net(?::([1-9][0-9]{0,4}))?$/;
+
+// What was typed, cleaned as the dashboard cleans the phone address (capitals, one last /), or "" if it isn't one.
+function elsewhere(typed) {
+  if (typeof typed !== "string" || !PRINTABLE.test(typed)) return "";
+  const cleaned = typed.toLowerCase().replace(/\/$/, "");
+  const found = TAILNET.exec(cleaned);
+  if (!found || (found[1] && (found[1] === "443" || Number(found[1]) > 65535))) return "";
+  return cleaned;
+}
 const PROTOCOL = 1;
 const TRIES = 6;
 const WAIT_MS = 500;
@@ -7,6 +21,7 @@ const KEY_SHAPE = /^[A-Za-z0-9_-]{32,128}$/;
 const JOB_PAGE = /^\/jobs\/\d+$/;
 const TRUSTED = { accessLevel: "TRUSTED_CONTEXTS" };
 const NO_DASHBOARD = { status: 0, body: { error: "no-dashboard" } };
+const NOT_PAIRED = { status: 401, body: { error: "no-key" } }; // no key kept: nothing is sent anywhere
 const MANIFEST = chrome.runtime.getManifest();
 const FORM_ORIGINS = new Set(MANIFEST.content_scripts.flatMap((script) => script.matches.map(originOf)));
 const POPUP_PAGE = chrome.runtime.getURL("popup.html");
@@ -51,9 +66,23 @@ async function recordOf(tabId) {
   return (await chrome.storage.session.get(name))[name];
 }
 
-async function call(route, body, key) {
+// Where a kept key goes: this computer, or the one address kept with it, checked again each time it is read. Both
+// are read together, so a key is never sent to a place it wasn't kept for.
+async function pairing() {
+  const { key, place } = await chrome.storage.local.get(["key", "place"]);
+  const base = place ? elsewhere(place) : HERE;
+  return key && base ? { key, base } : {};
+}
+
+// Every call once paired.
+async function call(route, body) {
+  const { key, base } = await pairing();
+  return key ? send(base, route, body, key) : NOT_PAIRED;
+}
+
+async function send(base, route, body, key) {
   try {
-    const answer = await fetch(`${DASHBOARD}/plugin/${route}`, {
+    const answer = await fetch(`${base}/plugin/${route}`, {
       method: "POST",
       credentials: "omit",
       redirect: "error",
@@ -84,9 +113,9 @@ async function onForm(tabId, record) {
 }
 
 // The press and the tab race each other, so the ticket may not exist yet.
-async function askForTicket(address, key) {
+async function askForTicket(address) {
   for (let tries = 1; ; tries += 1) {
-    const answer = await call("start", { address }, key);
+    const answer = await call("start", { address });
     if (answer.body.error !== "no-ticket" || tries === TRIES) return answer;
     await wait(WAIT_MS);
   }
@@ -108,12 +137,12 @@ async function open(message, sender) {
     return { go: true };
   }
   if (record?.ticket) {
-    await call("report", { ticket: record.ticket, state: "stopped", kind: "unexpected-page", values: [], left: [] }, key);
+    await call("report", { ticket: record.ticket, state: "stopped", kind: "unexpected-page", values: [], left: [] });
   }
   const said = saidHere(record, here);
   await keep(tabId, { address, said });
   if (!key) return { go: false };
-  const answer = await askForTicket(address, key);
+  const answer = await askForTicket(address);
   if (answer.status === 200 && MODES.has(answer.body.mode) && typeof answer.body.ticket === "string") {
     const { ticket, mode } = answer.body;
     const thanks = answer.body.thanks ?? null;
@@ -140,7 +169,7 @@ async function form(message, sender) {
   const record = await recordOf(tabId);
   if (!record?.ticket || !Array.isArray(message.fields)) return { stop: "known" };
   if (!(await onForm(tabId, record))) return { stop: "report" };
-  const answer = await call("form", { ticket: record.ticket, fields: message.fields }, await storedKey());
+  const answer = await call("form", { ticket: record.ticket, fields: message.fields });
   const latest = await recordOf(tabId); // the tab can leave during the call, and an old copy would bring its ticket back
   if (latest?.ticket !== record.ticket) return { stop: "known" };
   const { go, pack, reason, error } = answer.body;
@@ -171,7 +200,7 @@ async function more(message, sender) {
   const record = await recordOf(tabId);
   if (!record?.ticket || !record.answered || !Array.isArray(message.fields)) return {};
   if (!(await onForm(tabId, record))) return { stop: "report" };
-  const answer = await call("more", { ticket: record.ticket, fields: message.fields }, await storedKey());
+  const answer = await call("more", { ticket: record.ticket, fields: message.fields });
   const latest = await recordOf(tabId);
   if (latest?.ticket !== record.ticket) return {};
   const { go, pack } = answer.body;
@@ -185,7 +214,7 @@ async function file(message, sender) {
   const record = await recordOf(tabId);
   if (!record?.ticket || !record.slots.includes(message.slot)) return { why: "no-file" };
   if (!(await onForm(tabId, record))) return { stop: "report" };
-  const answer = await call("file", { ticket: record.ticket, slot: message.slot }, await storedKey());
+  const answer = await call("file", { ticket: record.ticket, slot: message.slot });
   const { name, data, error } = answer.body;
   if (answer.status === 200 && typeof name === "string" && typeof data === "string") return { name, data };
   if (error !== "no-ticket") return { why: "no-file" };
@@ -200,7 +229,7 @@ async function done(message, sender) {
   if (!record?.ticket) return {};
   const { state, kind, values, left } = message;
   const body = { ticket: record.ticket, state, kind, values, left };
-  const answer = await call("report", body, await storedKey());
+  const answer = await call("report", body);
   const latest = await recordOf(tabId); // as in `form`
   if (latest?.ticket !== record.ticket) return {};
   const unfilled = new Set(left.map((line) => line.key));
@@ -238,7 +267,7 @@ async function sendRead(message, sender) {
   // The tab may already be leaving after a press, and the address it happened on is what counts.
   const here = state === "clicked" ? sender.url === record.address : await onForm(tabId, record);
   if (!here) return { stop: true };
-  const answer = await call("report", { ticket: record.ticket, state, values, left: [] }, await storedKey());
+  const answer = await call("report", { ticket: record.ticket, state, values, left: [] });
   const latest = await recordOf(tabId); // the tab can leave during the call, and an old copy would bring its ticket back
   if (latest?.ticket !== record.ticket) return { stop: true };
   if (NO_FILL.has(answer.body.error)) {
@@ -257,7 +286,7 @@ async function sendRead(message, sender) {
 
 async function saidThanks(tabId, record) {
   const body = { ticket: record.ticket, state: "thanked", values: [], left: [] };
-  const answer = await call("report", body, await storedKey());
+  const answer = await call("report", body);
   if (answer.body.recorded !== true) return;
   await flag(tabId, "OK");
   const latest = await recordOf(tabId);
@@ -271,7 +300,7 @@ function atThanksPage(record, tab) {
 
 async function leftForm(tabId) {
   const record = await recordOf(tabId);
-  if (record?.ticket) await call("report", { ticket: record.ticket, state: "gone", values: [], left: [] }, await storedKey());
+  if (record?.ticket) await call("report", { ticket: record.ticket, state: "gone", values: [], left: [] });
 }
 
 // No call and no wait between the look and the save, and the page that sent this is still there: the tab hasn't left.
@@ -290,7 +319,7 @@ async function status() {
   if (!FORM_ORIGINS.has(originOf(tab?.url))) return { say: "no-form" };
   const record = await recordOf(tab.id);
   const said = record?.said;
-  const answer = await call("known", { address: tab.url }, key);
+  const answer = await call("known", { address: tab.url });
   if (answer.status !== 200) return { say: answer.body.error ?? "app-error", said };
   if (!answer.body.job) return { say: "no-job", said };
   const going = record?.mode === "read" ? "reading" : "filling";
@@ -304,9 +333,10 @@ async function fill() {
   if (!FORM_ORIGINS.has(originOf(tab?.url))) return { say: "no-form" };
   const record = await recordOf(tab.id);
   if (inProgress(record)) return { say: "filling" };
-  const answer = await call("fill", { address: tab.url }, key);
+  const answer = await call("fill", { address: tab.url });
   if (answer.status === 409 && answer.body.error === "not-ready") {
-    return { say: "not-ready", link: JOB_PAGE.test(answer.body.job) ? `${DASHBOARD}${answer.body.job}` : undefined };
+    const { base } = await pairing(); // the job's page on the dashboard that answered
+    return { say: "not-ready", link: base && JOB_PAGE.test(answer.body.job) ? `${base}${answer.body.job}` : undefined };
   }
   if (answer.body.ok !== true) return { say: answer.body.error ?? "app-error" };
   if (record?.ticket) await keep(tab.id, noTicket(record)); // the press ended that fill
@@ -318,29 +348,40 @@ async function fill() {
   }
 }
 
+// A new key and its place, kept together only once that dashboard has answered; until then the old pair stays as it
+// was and is used as before. "" is this computer; another place must pass the rule and have Chrome's permission,
+// asked for on the options page's press. Once the new pair is kept, the permission for a place it replaced goes.
 async function pair(message) {
-  const { key } = message;
+  const { key, place } = message;
   if (typeof key !== "string" || !KEY_SHAPE.test(key)) return { say: "bad-key" };
+  const base = place === "" ? HERE : elsewhere(place);
+  if (!base) return { say: "bad-place" };
+  if (base !== HERE && !(await chrome.permissions.contains({ origins: [`${base}/*`] }))) return { say: "no-permission" };
   try {
     await chrome.storage.local.setAccessLevel(TRUSTED); // before the key is saved: until then a page's part could read it
   } catch {
     return { say: "storage" };
   }
-  const answer = await call("hello", { version: MANIFEST.version }, key);
+  const answer = await send(base, "hello", { version: MANIFEST.version }, key);
   if (answer.status !== 200 || answer.body.app !== "auto_apply" || answer.body.protocol !== PROTOCOL) {
     return { say: answer.body.error ?? "app-error" };
   }
+  const kept = base === HERE ? "" : base;
+  const before = (await chrome.storage.local.get("place")).place ?? "";
   try {
-    await chrome.storage.local.set({ key });
-    if ((await storedKey()) !== key) return { say: "storage" };
-    return { say: "paired" };
+    await chrome.storage.local.set({ key, place: kept });
+    const now = await chrome.storage.local.get(["key", "place"]);
+    if (now.key !== key || now.place !== kept) return { say: "storage" };
   } catch {
     return { say: "storage" };
   }
+  if (before && before !== kept) await chrome.permissions.remove({ origins: [`${before}/*`] }).catch(() => {});
+  return { say: "paired", place: kept };
 }
 
 async function paired() {
-  return { say: (await storedKey()) ? "paired" : "not-connected" };
+  const { key, place } = await chrome.storage.local.get(["key", "place"]);
+  return key ? { say: "paired", place: place ?? "" } : { say: "not-connected" };
 }
 
 // Maps, not objects: `do` comes from outside, and "constructor" must find nothing.
@@ -385,8 +426,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
 });
 
 chrome.runtime.onInstalled.addListener(async () => {
-  const key = await storedKey();
-  if (key) await call("hello", { version: MANIFEST.version }, key);
+  if (await storedKey()) await call("hello", { version: MANIFEST.version });
 });
 
 chrome.storage.local.setAccessLevel(TRUSTED).catch(() => {});

@@ -7,7 +7,15 @@
 </head>
 <body>
   <h1>Auto Apply</h1>
-  <p>This plugin talks only to your dashboard, on port 8765 of this computer.</p>
+  <p>This plugin talks only to your dashboard: on this computer (port 8765), or on another computer of yours through
+    your own Tailscale network.</p>
+  <fieldset>
+    <legend>Where the dashboard runs</legend>
+    <p><label><input id="here" type="radio" name="where" value="here" checked> This computer</label></p>
+    <p><label><input id="far" type="radio" name="where" value="far"> Another computer of mine</label></p>
+    <p><label for="place">Its address, as Settings → Phone shows it there (https://… .ts.net)</label></p>
+    <p><input id="place" type="text" inputmode="url" autocomplete="off" spellcheck="false"></p>
+  </fieldset>
   <p><label for="key">The key from Settings → Browser plugin</label></p>
   <p><input id="key" type="password" autocomplete="off" spellcheck="false"></p>
   <p><button id="connect" type="button">Connect</button></p>
