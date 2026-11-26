@@ -2017,17 +2017,22 @@ def test_the_page_gives_the_steps_in_a_fold(owner):
     steps = page.partition("<summary>Put the plugin on this computer</summary>")[2].partition("</details>")[0]
     assert steps.count("<li>") == 9 and "<code>auto-apply-plugin</code>" in steps and "version 0.3.0 or later" in steps
     assert "<strong>Another computer of mine</strong>" in steps and "today's date under Last connected" in steps
-    fold = "<summary>Put the plugin on this computer</summary>"
-    hint = page.partition(fold)[2].partition("</details>")[2].partition("</ul>")[0]  # the warnings, as a list
-    assert hint.count("<li>") == 5
+    after = page.partition("<summary>Put the plugin on this computer</summary>")[2].partition("</details>")[2]
+    # the page's own action first, then the two warnings needed every time, then the rarer three in a fold
+    assert after.index("<h2>Add a browser</h2>") < after.index('<ul class="hint reasons">')
+    seen = after.partition('<ul class="hint reasons">')[2].partition("</ul>")[0]
+    folded = after.partition("<summary>Another computer, an older plugin or a wrong address</summary>")[2]
+    folded = folded.partition("</details>")[0]
+    assert seen.count("<li>") == 2 and folded.count("<li>") == 3
+    assert "today's date under Last connected and the plugin's ID" in seen
+    assert "Removing an entry alone stops its key, but not a plugin that talks to a wrong place" in seen
+    assert "removing the plugin from Chrome does" in seen
     for kept in (
         "only once that address has proved it is this dashboard",
         "with an older plugin is only sure with a new key",
         "If a plugin was connected to a wrong address: add that browser again here for a new key",
-        "Removing an entry alone stops its key, but not a plugin that talks to a wrong place",
-        "removing the plugin from Chrome does",
     ):
-        assert kept in hint
+        assert kept in folded
 
 
 def test_the_pairing_pages_need_a_login(client, conn):

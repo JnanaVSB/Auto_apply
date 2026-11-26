@@ -1,6 +1,6 @@
-"""Settings' map: every part of Settings, in groups by what you are doing there. The landing shows it as an index;
-each settings page shows its group under a breadcrumb (S2). Entries for the main form's sections keep their old
-anchors, so old links and bookmarks still land."""
+"""Settings' map: every part of Settings, in groups by what you are doing there. The landing shows it as an index and
+names the groups over the form's sections; each settings page shows its group under a breadcrumb. Entries for the main
+form's sections keep their old anchors, so old links and bookmarks still land."""
 
 from typing import NamedTuple
 from urllib.parse import urlsplit
@@ -11,6 +11,7 @@ from app.config import Config
 from app.web import council_settings, queries, setup_flow
 
 LANDING = "/settings"
+OWN_MENU = {"/boards"}  # listed here, but with a place of its own in the left menu: it says nothing of Settings
 
 
 class Entry(NamedTuple):
@@ -29,6 +30,20 @@ class Group(NamedTuple):
     line: str
     entries: tuple[Entry, ...]
 
+    @property
+    def slug(self) -> str:
+        """The group's part of an anchor: map-<slug> on its index pane, group-<slug> on its heading over the form."""
+        return "-".join(self.name.lower().split())
+
+    @property
+    def in_form(self) -> bool:
+        return any(entry.in_form for entry in self.entries)
+
+    @property
+    def pages(self) -> list[Entry]:
+        """The group's pages of their own (not the main form's sections, nor Look)."""
+        return [entry for entry in self.entries if not entry.address.startswith(LANDING + "#")]
+
 
 GROUPS = (
     Group("Finding jobs", "What to collect, and where from.", (
@@ -38,7 +53,7 @@ GROUPS = (
         Entry("Boards you stopped", "/settings#stopped"),
     )),
     Group("Scoring", "Which jobs are worth your time.", (
-        Entry("Scoring", "/settings#scoring"), Entry("AI model", "/settings#model"),
+        Entry("Scoring rules", "/settings#scoring"), Entry("AI model", "/settings#model"),
         Entry("Scoring model", "/settings/scoring-model"),
     )),
     Group("Writing your application", "Who writes your resume and letters, and what it may spend.", (
@@ -67,23 +82,25 @@ GROUPS = (
 
 
 def states(request: Request, config: Config | None) -> dict[str, str]:
-    """A word or two beside some entries: on or off and counts only, never anything of yours, and no keychain or
-    network. Without a readable settings file, only what doesn't need it."""
+    """A word or two beside some entries: on or off, counts, the line-up's name and where scoring runs (its host, as
+    the Scoring section shows it); never anything else of yours, and no keychain or network. Without a readable
+    settings file, only what doesn't need it."""
     conn = request.app.state.conn
     gmail = conn.execute("SELECT connected_on FROM gmail_sync").fetchone()
     browsers = conn.execute("SELECT count(*) FROM paired_browsers").fetchone()[0]
-    stopped = len(queries.stopped_boards(conn))
+    stopped, boards = len(queries.stopped_boards(conn)), queries.board_counts(conn)
     found = {
         "/settings/phone": "On" if request.app.state.phone_host else "Off",
         "/settings/plugin": f"{browsers} browser{'' if browsers == 1 else 's'}" if browsers else "None added",
         "/settings/gmail": "Connected" if gmail and gmail[0] else "Not connected",
         "/setup": "Finished" if setup_flow.continue_at(conn) is None else "Not finished",
-        "/boards": f"{queries.board_counts(conn)['active']:,} read",
+        "/boards": f"{boards['active'] + boards['discovered']:,} read",  # as the Boards page counts what is read
         "/settings#stopped": f"{stopped} stopped" if stopped else "None",
     }
     if config is not None:
         export, scorer = config.export, config.ai.evaluator
-        every = f"Every {export.every_days} days" if export.every_days else "On request" if export.folder else "Off"
+        days = export.every_days
+        every = "Every day" if days == 1 else f"Every {days} days" if days else "On request" if export.folder else "Off"
         place = "This laptop" if scorer.service == "ollama" else urlsplit(scorer.address).hostname
         found |= {
             "/settings/writer": "Chosen" if config.ai.writer else "None chosen",

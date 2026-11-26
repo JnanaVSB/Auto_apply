@@ -6,18 +6,22 @@
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>
 {% endif %}
-{% if problem %}<p class="error" role="alert">Not saved: {{ problem }}</p>{% endif %}
-{% if saved %}<p class="result" role="status">Saved. Used from the next collection or action.</p>{% endif %}
+{% if problem %}<p class="error" role="alert">Not saved: {{ problem }} <a href="#settings-form">Back to the form</a></p>{% endif %}
+{% if saved %}<p class="result" role="status">Saved. Used from the next collection or action.
+  <a href="#settings-form">Back to the form</a></p>{% endif %}
 {% include "settings_index.html" %}
-{# Below the index, the settings in the map's order: one clear pane per section, one form with one Save; Look is its
-   own form. #}
+{# Below the index, the settings under the map's group headings: one clear pane per section, one form with one Save
+   (the browser asks before leaving with unsaved typing); Look is its own form. "All settings" stays in view while the
+   form scrolls, and leads back to the index. #}
 <div class="settings">
+<a class="button to-map" href="#map"><span aria-hidden="true">↑</span> All settings</a>
 {% if not file_problem %}
-<form method="post" action="/settings" class="stacked grouped">
+<form method="post" action="/settings" class="stacked grouped" id="settings-form" data-unsaved>
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
 
+  <div class="group-head" id="group-finding-jobs"><h2>Finding jobs</h2> <a href="#map">All settings</a></div>
   <section id="roles">
-  <h2>Roles</h2>
+  <h3>Roles</h3>
   <p class="hint">A job is kept when Simplify puts it in one of these categories, or one of the keywords appears as a
     whole word (capital letters ignored) in its title or description.</p>
   <label>Simplify categories, one per line <textarea name="simplify_categories" rows="3">{{ form.simplify_categories }}</textarea></label>
@@ -25,7 +29,7 @@
   </section>
 
   <section id="lists">
-  <h2>Simplify lists</h2>
+  <h3>Simplify lists</h3>
   <p class="hint">Simplify's public GitHub lists (they change name each season). Clear an address to remove that list.</p>
   {% for number in range(rows) %}
   <div class="list-row">
@@ -42,13 +46,13 @@
   </section>
 
   <section id="boards">
-  <h2>Extra boards</h2>
+  <h3>Extra boards</h3>
   <label>One per line, for example greenhouse:acme (read on every collection, never retired)
     <textarea name="extra_boards" rows="4">{{ form.extra_boards }}</textarea></label>
   </section>
 
   <section id="phonebook">
-  <h2>Phone-book lists</h2>
+  <h3>Phone-book lists</h3>
   <p class="hint">Other public GitHub job lists the phone book takes company boards from (Simplify's lists are always
     used). Add only lists whose licence allows it.</p>
   <label>One address per line, https://raw.githubusercontent.com/...
@@ -56,7 +60,7 @@
   </section>
 
   <section id="feeds">
-  <h2>Job feeds</h2>
+  <h3>Job feeds</h3>
   <p class="hint">Read by the phone book. Only board names are kept, never what people wrote.</p>
   <input type="hidden" name="hacker_news" value="off">{# an unticked box sends nothing; a refused save must keep it #}
   <label class="tick"><input type="checkbox" name="hacker_news" value="on"{% if form.hacker_news == "on" %} checked{% endif %}> Hacker News' monthly Who is hiring (only the company boards it links to)</label>
@@ -71,7 +75,7 @@
   </section>
 
   <section id="stopped">
-  <h2>Boards you stopped</h2>
+  <h3>Boards you stopped</h3>
   {% if stopped %}
   <p class="hint">Never read by a collection until you read them again. Nothing was deleted.</p>
   <ul>
@@ -85,8 +89,9 @@
   {% endif %}
   </section>
 
+  <div class="group-head" id="group-scoring"><h2>Scoring</h2> <a href="#map">All settings</a></div>
   <section id="scoring">
-  <h2>Scoring</h2>
+  <h3>Scoring rules</h3>
   {% if scorer.service == "ollama" %}
   <p class="hint">Nothing leaves this computer: the quick check and the AI both run here.
     <strong>{{ ollama_line }}</strong></p>
@@ -115,10 +120,10 @@
   </section>
 
   <section id="model">
-  <h2>AI model</h2>
-  {% if scorer.service == "ollama" %}<p class="hint">The evaluator scores jobs with Ollama on this computer. Download a
-    model first with <code>ollama pull</code> and its name.</p>{% endif %}
+  <h3>AI model</h3>
   {% if scorer.service == "ollama" %}
+  <p class="hint">The evaluator scores jobs with Ollama on this computer. Download a model first with
+    <code>ollama pull</code> and its name.</p>
   <label>Model name <input name="ai_model" maxlength="100" value="{{ form.ai_model }}"></label>
   <label>Thinking (off is fastest; scoring is a simple task)
     <select name="ai_thinking">
@@ -134,23 +139,25 @@
   {% endif %}
   </section>
 
+  <div class="group-head" id="group-applying"><h2>Applying</h2> <a href="#map">All settings</a></div>
   <section id="filling">
-  <h2>Filling forms</h2>
+  <h3>Filling forms</h3>
   <label>Fills per day (1 to 50; 10 is the default)
     <input name="fills_per_day" type="number" min="1" max="50" step="1" value="{{ form.fills_per_day }}"></label>
   <label>Pause between fills, in minutes (0 = off, up to 60; 2 is the default)
     <input name="fill_pause_minutes" type="number" min="0" max="60" step="1" value="{{ form.fill_pause_minutes }}"></label>
   </section>
 
+  <div class="group-head" id="group-tracking-and-e-mail"><h2>Tracking and e-mail</h2> <a href="#map">All settings</a></div>
   <section id="tracker">
-  <h2>Tracker</h2>
+  <h3>Tracker</h3>
   <label>Grey out a card in Applied, Online Assessment or Interview after this many days with no change (1 to 365; 21 is
     the default)
     <input name="tracker_stale_days" type="number" min="1" max="365" step="1" value="{{ form.tracker_stale_days }}"></label>
   </section>
 
   <section id="gmail">
-  <h2>Gmail</h2>
+  <h3>Gmail sync</h3>
   <p class="hint">Connect your Gmail on <a href="/settings/gmail">Settings → Gmail</a>; these numbers say how it syncs.</p>
   <label>The first sync reads this many days back (1 to 365; 60 is the default)
     <input name="gmail_lookback_days" type="number" min="1" max="365" step="1" value="{{ form.gmail_lookback_days }}"></label>
@@ -164,8 +171,9 @@
     </select></label>
   </section>
 
+  <div class="group-head" id="group-running-on-its-own"><h2>Running on its own</h2> <a href="#map">All settings</a></div>
   <section id="automatic">
-  <h2>Automatic collection and phone book</h2>
+  <h3>Automatic collection and phone book</h3>
   <label>Collect every this many hours while the dashboard is open (0 = off, up to 168)
     <input name="collect_every_hours" type="number" min="0" max="168" step="1" value="{{ form.collect_every_hours }}"></label>
   <label>Refresh the phone book every this many days while the dashboard is open (0 = off, up to 365)
@@ -173,15 +181,16 @@
   </section>
 
   <section id="politeness">
-  <h2>Politeness</h2>
+  <h3>Politeness</h3>
   <label>Requests per second to each job site (1 to 5; 1 is polite and the default)
     <input name="requests_per_second" type="number" min="1" max="5" step="1" value="{{ form.requests_per_second }}"></label>
   <p class="hint">Each site is read on its own, all at the same time. A higher number makes collections faster but asks
     more of each site. Common Crawl is always read slowly.</p>
   </section>
 
+  <div class="group-head" id="group-you-and-your-data"><h2>You and your data</h2> <a href="#map">All settings</a></div>
   <section id="data">
-  <h2>Data folder</h2>
+  <h3>Data folder</h3>
   <p><code>{{ form.data_dir }}</code> <span class="muted">(changed only by hand in data/config.yaml)</span></p>
   </section>
 
@@ -192,8 +201,9 @@
 </form>
 {% endif %}
 
+<div class="group-head" id="group-this-browser"><h2>This browser</h2> <a href="#map">All settings</a></div>
 <section id="look">
-<h2>Look</h2>
+<h3>Look</h3>
 {% if request.query_params.get("look") == "changed" %}<p class="result" role="status">Look saved for this browser.</p>{% endif %}
 <form method="post" action="/look" class="stacked">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
@@ -234,7 +244,7 @@
     as soon as you press "Remove my picture" below.</p>{% endif %}
   <button type="submit">Use this look</button>
 </form>
-<h3>Your own picture</h3>
+<h4>Your own picture</h4>
 {# own_field: looked up once at the top of base.html, which every whole page starts from #}
 {% set told = request.query_params.get("look") %}
 {% if told == "uploaded" %}<p class="result" role="status">Your picture is in use on every page.</p>
@@ -282,4 +292,5 @@
   <input type="hidden" name="value" value="0">
 </form>
 {% endfor %}
+<script src="/static/unsaved.js" defer></script>
 {% endblock %}

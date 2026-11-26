@@ -432,7 +432,8 @@ table { font-variant-numeric: tabular-nums; }
 @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
   :is(.tcard:not(.stale, .sortable-ghost), .list-cards .jobs tr, main > :is(form.stacked:not(:where(.grouped)), section:has(> form.stacked)),
     main > :where(form:not(.stacked, .view-switch, .filters, .score-these):has(> button):has(> .muted)), .filters,
-    .filters-fold > summary, .dock > summary, dialog.ask, :is(.settings, .grouped, .settings-index) > section, .panel, .topbar,
+    .filters-fold > summary, .dock > summary, dialog.ask, :is(.settings, .grouped, .settings-index) > section, .panel,
+    .topbar,
     :where(.run:not(:has(> .state))))::before, .found::after, .rail::after {
     content: ""; position: absolute; inset: -1px; padding: 2px; border-radius: inherit; pointer-events: none;
     background: var(--rim); opacity: 0.92;
@@ -739,9 +740,10 @@ select option { background: var(--slab); color: var(--text); }  /* the list itse
 .login input { border-color: rgb(255 255 255 / 48%); box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%);
   text-shadow: inherit; }
 /* A page's own form (Settings' pages, Add, Questionnaire …) is a clear pane; on Settings each section is one. */
-main > :is(form.stacked:not(.grouped), section:has(> form.stacked)), :is(.settings, .grouped, .settings-index) > section { position: relative;
-  max-width: 44rem; padding: var(--space-5); border: 1px solid var(--pane-line); border-radius: var(--radius-l);
-  background: var(--glass); box-shadow: var(--shadow); }
+main > :is(form.stacked:not(.grouped), section:has(> form.stacked)),
+:is(.settings, .grouped, .settings-index) > section { position: relative; max-width: 44rem; padding: var(--space-5);
+  border: 1px solid var(--pane-line); border-radius: var(--radius-l); background: var(--glass);
+  box-shadow: var(--shadow); }
 main > section:has(> form.stacked) { margin-bottom: var(--space-5); }  /* Add: each way to add is its own pane */
 :is(main, .settings) > section:has(> form.stacked) > h2:first-child { margin-top: 0; }
 /* An action with its explanation (Collect now, Score now): a clear row, the button first, the words at a reading
@@ -760,37 +762,60 @@ main > form.score-these:not(.stacked, .view-switch, .filters):has(> button):has(
 form.inline { display: inline; }
 
 /* ---------- Settings: the index, then the sections ---------- */
-/* The landing opens with the map of Settings: one clear pane per group, its rows each a place (a section below, or a
-   page of its own) with a word of state at the right. Below it, one clear pane per section, with air between them, so
-   the eye takes one at a time; the settings stay one form with one Save at its end; Look is its own pane. A section
-   jumped to lights its ring and lifts, the way a card does under the pointer, so the eye lands on it. */
+/* The landing opens with the map of Settings: one clear pane per group, its rows each a place, a section below (↓) or
+   a page of its own (›), with a word of state at the right. Below it, the form under the same group headings: one
+   clear pane per section, with air between them, so the eye takes one at a time; the settings stay one form with one
+   Save at its end; Look is its own pane. A section jumped to lights its ring and lifts, the way a card does under the
+   pointer, so the eye lands on it, and "All settings" stays in view to go back to the index. */
 /* Every other settings page: "Settings › its group" over the title, its group's places as capsules under it. */
 .crumb { margin: 0 0 var(--space-1); color: var(--ink-muted); font-size: var(--text-ui); }
-.places { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-5); }
-.settings { --stick: calc(env(safe-area-inset-top) + var(--space-5)); display: grid; gap: var(--space-5) var(--space-6);
-  align-items: start; }
+.places { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-5); padding: 0;
+  list-style: none; }
+/* As wide as the panes, so "All settings" stands at their right edge. */
+.settings { --stick: calc(env(safe-area-inset-top) + var(--space-5)); display: grid;
+  gap: var(--space-5) var(--space-6); align-items: start; max-width: 44rem; }
 .content:has(> .topbar) .settings { --stick: calc(env(safe-area-inset-top) + 4.25rem); }  /* under the cost bar */
+/* The way back: one capsule at the top right of the column that stays in view while the form scrolls, under the cost
+   bar; the phone layout's menu sits at the bottom, so the top is free there as well. */
+.to-map { position: sticky; top: var(--stick); z-index: 5; justify-self: end; }
 .grouped { gap: var(--space-6); max-width: 44rem; }
-:is(.settings, .grouped, .settings-index) > section { display: grid; gap: var(--space-3); scroll-margin-top: var(--stick);
+/* A group's heading over its first section, with its own way back, nearer its sections than to the group before. */
+.group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: var(--space-1) var(--space-4); max-width: 44rem; margin-top: var(--space-5); scroll-margin-top: var(--stick); }
+.group-head > h2 { margin: 0; }
+.group-head > a { font-size: var(--text-ui); }
+:is(.settings, .grouped, .settings-index) > section { display: grid; gap: var(--space-3);
+  scroll-margin-top: var(--stick);
   transition: box-shadow var(--settle) var(--ease-out), border-color var(--settle) var(--ease-out); }
-:is(.settings, .grouped, .settings-index) > section:target { border-color: var(--glass-line); box-shadow: var(--shadow-raised); }
-:is(.settings, .grouped, .settings-index) > section > :is(h2, h3, p, ul) { margin: 0; }
-:is(.settings, .grouped, .settings-index) > section > :is(p, h3) { max-width: 60ch; }
-:is(.settings, .grouped, .settings-index) > section > h3 { margin-top: var(--space-2); }  /* a part of its own inside the pane */
-:is(.settings, .grouped, .settings-index) > section > ul { display: grid; gap: var(--space-2); padding-left: 1.2rem; }
+:is(.settings, .grouped, .settings-index) > section:target { border-color: var(--glass-line);
+  box-shadow: var(--shadow-raised); }
+:is(.settings, .grouped, .settings-index) > section > :is(h3, h4, p, ul) { margin: 0; }
+:is(.settings, .grouped, .settings-index) > section > :is(p, h3, h4) { max-width: 60ch; }
+/* A section's title, in the headings' type, a step under its group's; a part of its own inside the pane under it. */
+:is(.settings, .grouped) > section > h3 { font-family: var(--serif); font-weight: 600; color: var(--ink-title); }
+:is(.settings, .grouped) > section > h4 { margin-top: var(--space-2); font-size: var(--text-heading); }
+:is(.settings, .grouped, .settings-index) > section > ul { display: grid; gap: var(--space-2);
+  padding-left: 1.2rem; }
+/* The index's own, after the shared pane rules above so its list wins. Each pane keeps its own height, its rows at
+   the top. */
 .settings-index { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
-  gap: var(--space-5); max-width: 60rem; margin-bottom: var(--space-6); }
-/* The index's own: after the shared pane rules above, so its list wins; a short pane's rows stay at its top. */
+  align-items: start; gap: var(--space-5); max-width: 60rem; margin-bottom: var(--space-6); }
 .settings-index > section { align-content: start; }
+.settings-index .group-name { font-family: var(--serif); font-size: var(--text-title); font-weight: 600;
+  line-height: var(--leading-title); color: var(--ink-title); }
 .settings-index > section > ul { gap: 0; padding: 0; list-style: none; }
 .settings-index li + li { border-top: 1px solid var(--hairline); }
 .settings-index a { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); color: var(--text);
   text-decoration: none; }
 .settings-index a > span:first-child { display: grid; margin-right: auto; }
 .settings-index a:hover > span:first-child { text-decoration: underline; }
-.settings-index a::after { content: "›" / ""; color: var(--ink-muted); }  /* a mark for the eye only */
-.settings-index :is(.state, .hint) { color: var(--ink-muted); font-size: var(--text-ui); line-height: var(--leading-ui); }
-.settings-index .state { text-align: right; font-variant-numeric: tabular-nums; }
+/* marks for the eye only: a page of its own, or a section further down this page */
+.settings-index a::after { content: "›" / ""; color: var(--ink-muted); }
+.settings-index a.down::after { content: "↓" / ""; }
+.settings-index :is(.state, .hint) { color: var(--ink-muted); font-size: var(--text-ui);
+  line-height: var(--leading-ui); }
+.settings-index .state { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+main > ul.hint { max-width: 60ch; }  /* a list of advice keeps a readable width */
 /* The one action: Save, with what saving does beside it. */
 .save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 .save > .hint { flex: 1 1 20rem; max-width: 60ch; margin: 0; font-size: var(--text-ui); line-height: var(--leading-ui); }

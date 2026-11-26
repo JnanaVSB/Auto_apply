@@ -85,9 +85,11 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
     def screen(
         request: Request, number: int, values: dict, error: questionnaire.QuestionnaireError | None = None
     ) -> HTMLResponse:
+        finished = request.app.state.conn.execute("SELECT finished_on FROM welcome").fetchone()
         return page(
             request, "welcome.html", **prepare.CHOICES, step=number + 1, steps=len(SCREENS),
             title=SCREENS[number][0], values=values, problem=str(error or ""), errors=error.fields if error else {},
+            in_settings=bool(finished and finished[0]),  # the setup was finished: About you sits in Settings now
         )  # fmt: skip
 
     @app.get("/welcome")
