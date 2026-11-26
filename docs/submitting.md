@@ -58,8 +58,9 @@ This takes about ten minutes. Menus in Chrome change, so a name here may differ 
 8. **Check Chrome's site access.** Other plugins must not be able to reach `127.0.0.1` or your phone's address. The
    separate profile takes care of this. If you use a profile with other plugins, set each one's site access by hand.
 
-**To take a fix:** download it again and unzip it over the same folder (or run the same copy command), then press
-**Reload** on the plugin at `chrome://extensions`.
+**To take a fix:** download it again, unzip it, and put the `auto-apply-plugin` folder it holds in place of the old one
+(replace it, don't put one inside the other), or run the same copy command. Then press **Reload** on the plugin at
+`chrome://extensions` and check that the version shown there is the new one.
 
 ## On a second computer
 The plugin can also fill forms on another computer of yours, for example a Mac, while the dashboard and all your data

@@ -2015,7 +2015,7 @@ def test_settings_links_to_the_page(owner, tmp_path, data_dir, monkeypatch):
 def test_the_page_gives_the_steps_in_a_fold(owner):
     page = " ".join(owner.get(SETTINGS).text.split())
     steps = page.partition("<summary>Put the plugin on this computer</summary>")[2].partition("</details>")[0]
-    assert steps.count("<li>") == 9 and "<code>auto-apply-plugin</code>" in steps and "version 0.3.0" in steps
+    assert steps.count("<li>") == 9 and "<code>auto-apply-plugin</code>" in steps and "version 0.3.0 or later" in steps
     assert "<strong>Another computer of mine</strong>" in steps and "today's date under Last connected" in steps
     assert "only once that address has proved it is this dashboard" in page  # the hint stays until Phase 24
 

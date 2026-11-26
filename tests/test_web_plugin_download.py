@@ -41,7 +41,7 @@ def test_the_download_is_the_plugin_as_one_zip(owner):
     answer = owner.get(DOWNLOAD)
     assert answer.status_code == 200 and answer.headers["content-type"] == "application/zip"
     assert answer.headers["content-disposition"] == f'attachment; filename="auto-apply-plugin-{VERSION}.zip"'
-    assert answer.headers["cache-control"] == "no-store"
+    assert answer.headers["cache-control"] == "no-store" and answer.headers["x-content-type-options"] == "nosniff"
     archive = zipfile.ZipFile(io.BytesIO(answer.content))
     assert archive.namelist() == [f"auto-apply-plugin/{name}" for name in plugin_settings.PLUGIN_FILES]
     for name in plugin_settings.PLUGIN_FILES:  # each one as the project holds it
@@ -64,6 +64,9 @@ def test_the_list_is_the_manifest_s_files_and_what_its_pages_load():
         named |= set(re.findall(r'(?:src|href)="([^"]+)"', (REAL / page).read_text(encoding="utf-8")))
     assert set(plugin_settings.PLUGIN_FILES) == named | {"manifest.json"}
     assert len(set(plugin_settings.PLUGIN_FILES)) == len(plugin_settings.PLUGIN_FILES)
+    # and every file in the folder: a new icon, locale or imported script must be listed on purpose, never left out
+    on_disk = {path.relative_to(REAL).as_posix() for path in REAL.rglob("*") if path.is_file()}
+    assert on_disk == set(plugin_settings.PLUGIN_FILES)
     assert not [name for name in plugin_settings.PLUGIN_FILES if "/." in f"/{name}" or ".." in name]
 
 
@@ -80,7 +83,8 @@ def test_the_download_comes_through_the_phone_address_too(phone):  # noqa: F811
 
 def test_the_page_offers_it_and_says_what_it_holds(owner):
     page = owner.get(plugin_settings.PAGE).text
-    assert f'<a class="button" href="{DOWNLOAD}" download>Download the plugin</a>' in page
+    # a plain link: the answer itself says "download", so a login page or the plain message shows as a page
+    assert f'<a class="button" href="{DOWNLOAD}">Download the plugin</a>' in page
     assert "it holds no key, none of your\n  answers and none of your data" in page
 
 
@@ -103,9 +107,27 @@ def test_no_plugin_folder_is_a_plain_message(owner, tmp_path, monkeypatch):
     assert refused(owner, tmp_path)
 
 
-@pytest.mark.parametrize("version", ["", "1.2.3.4.5", "../1", "1.2\n", 3, None])
+@pytest.mark.parametrize(
+    "version",
+    ["", "1.2.3.4.5", "../1", "1.2\n", 3, None, '1"x', "1\r\nSet-Cookie: a=b", "\u0661.\u0662"]
+    + ["9" * 6, "65536", "1.65536", "01", "1.02", "0", ".".join(["0"] * 4)],  # past Chrome's rule
+)
 def test_a_manifest_without_a_usable_version_is_a_plain_message(owner, tmp_path, monkeypatch, version):
     monkeypatch.setattr(plugin_settings, "PLUGIN_DIR", fake_plugin(tmp_path / "plugin", version))
+    assert refused(owner, tmp_path)
+
+
+@pytest.mark.parametrize("version", ["65535", "0.1", "1.0.0.0", "10.20.30.40"])
+def test_every_version_chrome_takes_is_taken(owner, tmp_path, monkeypatch, version):
+    monkeypatch.setattr(plugin_settings, "PLUGIN_DIR", fake_plugin(tmp_path / "plugin", version))
+    saved_as = owner.get(DOWNLOAD).headers["content-disposition"]
+    assert saved_as == f'attachment; filename="auto-apply-plugin-{version}.zip"'
+
+
+def test_a_manifest_nested_too_deep_is_a_plain_message(owner, tmp_path, monkeypatch):
+    folder = fake_plugin(tmp_path / "plugin")
+    (folder / "manifest.json").write_text("[" * 100_000, encoding="utf-8")
+    monkeypatch.setattr(plugin_settings, "PLUGIN_DIR", folder)
     assert refused(owner, tmp_path)
 
 
@@ -124,17 +146,26 @@ def test_a_link_is_never_followed(owner, tmp_path, monkeypatch, where):
     assert refused(owner, tmp_path)
 
 
-def test_only_plain_files_go(owner, tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", ["pipe", "folder"])
+def test_only_plain_files_go(owner, tmp_path, monkeypatch, kind):
     folder = fake_plugin(tmp_path / "plugin")
     (folder / "watch.js").unlink()
-    os.mkfifo(folder / "watch.js")  # a pipe in its place: refused at once, never waited on
+    if kind == "pipe":
+        os.mkfifo(folder / "watch.js")  # refused at once, never waited on
+    else:
+        (folder / "watch.js").mkdir()
     monkeypatch.setattr(plugin_settings, "PLUGIN_DIR", folder)
-    assert refused(owner, tmp_path)
+    opened = len(os.listdir("/dev/fd"))
+    assert refused(owner, tmp_path) and refused(owner, tmp_path)
+    assert len(os.listdir("/dev/fd")) == opened  # nothing is left open, whatever was in the file's place
 
 
-def test_a_plugin_past_the_size_cap_is_a_plain_message(owner, tmp_path, monkeypatch):
+def test_the_size_cap_counts_all_the_files_together(owner, tmp_path, monkeypatch):
     folder = fake_plugin(tmp_path / "plugin")
-    (folder / "page.js").write_bytes(b"x" * 101)
+    (folder / "page.js").write_bytes(b"x" * 100)  # the last file read: the cap counts every file before it too
+    total = sum((folder / name).stat().st_size for name in plugin_settings.PLUGIN_FILES)
     monkeypatch.setattr(plugin_settings, "PLUGIN_DIR", folder)
-    monkeypatch.setattr(plugin_settings, "MAX_PLUGIN", 100)
-    assert refused(owner, tmp_path)
+    monkeypatch.setattr(plugin_settings, "MAX_PLUGIN", total)
+    assert owner.get(DOWNLOAD).status_code == 200  # exactly at the cap: served
+    monkeypatch.setattr(plugin_settings, "MAX_PLUGIN", total - 1)
+    assert refused(owner, tmp_path)  # one byte over, though page.js alone is far under it
