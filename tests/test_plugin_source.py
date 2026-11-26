@@ -70,8 +70,9 @@ LINES_THAT_HOLD_A_RULE = (
 )
 ON_THE_FORM = 'if (!(await onForm(tabId, record))) return { stop: "report" };'
 ELSEWHERE = (
-    "No fill was waiting for this tab. If you pressed Open and fill, it may have gone to another tab or browser: check "
-    "Settings → Browser plugin."
+    "No fill was waiting for this tab. If you pressed Open and fill, the job's page in the dashboard says why (the "
+    "pause, today's limit, or a step still open), or the fill went to another tab or browser. To fill this tab, press "
+    "Fill."
 )
 # A string first, so that // in an address isn't taken for a comment
 STRING_OR_COMMENT = re.compile(
@@ -126,7 +127,7 @@ def test_comments_are_taken_out_and_strings_stay():
 
 
 def test_the_manifest_s_frame(manifest):
-    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.3.0")
+    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.3.1")
     assert manifest["minimum_chrome_version"] == "120"
     assert manifest["background"] == {"service_worker": "background.js"}
     assert manifest["action"]["default_popup"] == "popup.html"

@@ -481,9 +481,16 @@ def test_a_new_press_wipes_a_read_kept_at_gone(door, conn, data_dir, paired):
 
 def test_a_refused_press_wipes_nothing(door, conn, data_dir, paired):
     job, _ = with_a_read(door, conn, data_dir)
+    with conn:  # its fill was before today, and another job has today's one fill: this press is refused
+        conn.execute("UPDATE fills SET started_on = '2000-01-01T00:00:00+00:00' WHERE job_id = ?", (job,))
+        conn.execute(
+            "INSERT INTO fills (job_id, address, started_on, toolbar, state) VALUES (?, ?, ?, 0, 'ended')",
+            (add_job(conn, "Other"), FORM_ADDRESS, fills.now()),
+        )
     found = preview.preview(conn, data_dir, job)
     used = door.app.state.tickets.make(conn, queries.job(conn, job), found, one_a_day(data_dir))
-    assert used and kept(conn)
+    # the job's own row keeps its read (the other job's row is the newest, so `kept` would read that one)
+    assert used and one(conn, "SELECT values_read FROM fills WHERE job_id = ? ORDER BY id DESC", job)[0]
 
 
 # I didn't send it
@@ -554,7 +561,9 @@ def test_it_doesn_t_give_the_fill_back(owner, door, conn, data_dir, paired):
     job, _ = with_a_read(door, conn, data_dir)
     unsent(owner, job)
     found = preview.preview(conn, data_dir, job)
-    assert "Today's 1 fill is used" in fills.why_not(conn, queries.job(conn, job), found, one_a_day(data_dir))
+    # the fill isn't given back: the job still counts today, so filling it again is a free repeat
+    assert one(conn, "SELECT count(DISTINCT job_id) FROM fills")[0] == 1
+    assert fills.why_not(conn, queries.job(conn, job), found, one_a_day(data_dir)) is None
 
 
 def test_a_job_with_a_record_changes_nothing(owner, door, conn, data_dir, paired):

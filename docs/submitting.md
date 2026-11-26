@@ -151,11 +151,17 @@ is connected. It opens the form in a new tab and fills it. Reload this page to s
 by itself. Words you may see in its place:
 - **Answer the decisions above first:** some questions are still open.
 - **Connect a browser first:** finish "Install".
-- **Today's fills are used:** you've reached the day's limit. Wait for tomorrow, or raise the number.
-- **The next fill can start in a few minutes:** that's the pause.
+- **Today's limit of different jobs is reached:** a job already filled today can still be filled again. Others wait
+  for tomorrow, or raise or switch off the limit.
+- **This job's fill can start in a few minutes:** that's the pause between different jobs.
 
-Both numbers are in **Settings → Filling forms**. The limit is 10 fills a day and the pause is 2 minutes, unless you
-change them. Pressing again on a job whose form no browser has opened yet doesn't count as another fill.
+Both numbers are in **Settings → Filling forms**. The limit is 10 different jobs a day (0 = no limit) and the pause is 2
+minutes, unless you change them. **A job you already filled today can be filled again as often as you like:** it
+doesn't count toward the limit and doesn't wait, from the button and from the toolbar alike. Each fill still has its
+own line under Recent fills.
+
+If a press is refused, the form's tab may still open; the plugin's popup then says no fill was waiting, and the job's
+page in the dashboard says why.
 
 **The toolbar's Fill** does the same for the form in the tab you are looking at. Press the plugin's icon, read the job's
 name, and press **Fill**. You must be logged in to the dashboard. Toolbar fills show on the dashboard's first page for 7
@@ -229,8 +235,8 @@ something false.
   it. That needs a program already on your laptop, and such a program can usually read the key anyway.
 - On a second computer, the key goes to the address you gave at Connect, and only there. Copy it from Settings →
   Phone; if it was wrong, remove that browser in Settings → Browser plugin.
-- Someone with the key and a live login could reach the answers of up to the day's limit of jobs each day, until you
-  press Remove.
+- Someone with the key and a live login could reach the answers of up to the day's limit of different jobs each day,
+  until you press Remove; with the limit switched off (0), of any number of jobs.
 
 **If something looks wrong,** go to Settings → Browser plugin and press **Remove** on that browser. If you aren't sure
 which one, remove them all. If your phone is set up, **Log out all devices** in Settings → Phone does that too, and each

@@ -224,7 +224,7 @@ def test_the_cap_takes_the_button_s_place(client, conn, paired, limits):
     now_fill(conn, add_job(conn, "Other"))
     page = box(client, job)
     assert "form/fill" not in page
-    assert "Today&#39;s 1 fill is used: more tomorrow, or raise the number in Settings." in page
+    assert "Today&#39;s limit of 1 job is reached: a job already filled today can be filled again;" in page
 
 
 def test_the_pause_takes_the_button_s_place(client, conn, paired, limits):
@@ -232,7 +232,7 @@ def test_the_pause_takes_the_button_s_place(client, conn, paired, limits):
     job = ready_job(conn)
     now_fill(conn, add_job(conn, "Other"))
     page = box(client, job)
-    assert "form/fill" not in page and "The next fill can start in 2 minutes" in page
+    assert "form/fill" not in page and "This job&#39;s fill can start in 2 minutes" in page
 
 
 def test_an_ashby_job_with_no_read_shows_no_button(client, conn, paired):
@@ -314,7 +314,7 @@ def test_the_cap_and_the_pause_refuse_a_press(client, conn, paired, limits):
     job = ready_job(conn)
     now_fill(conn, add_job(conn, "Other"))
     limits(pause=2)
-    assert "The next fill can start in 2 minutes" in press(client, job).text
+    assert "This job&#39;s fill can start in 2 minutes" in press(client, job).text
     limits(cap=1)
     text = press(client, job).text
     assert "Today" in text and NOT_FILLED in text

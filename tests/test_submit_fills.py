@@ -11,7 +11,7 @@ from helpers import add_job, one
 from pydantic import ValidationError
 
 from app import db
-from app.config import Config
+from app.config import Config, load_config
 from app.sources import closed_site, is_simplify_site, posting_of
 from app.submit import Drawn, ashby, compare, fill_words, fills, greenhouse, lever
 from app.submit.preview import Preview
@@ -192,7 +192,7 @@ def test_the_two_numbers_have_their_defaults():
 @pytest.mark.parametrize(
     ("setting", "value", "ok"),
     [
-        ("fills_per_day", 1, True), ("fills_per_day", 50, True), ("fills_per_day", 0, False),
+        ("fills_per_day", 1, True), ("fills_per_day", 50, True), ("fills_per_day", 0, True),  # 0: no limit
         ("fills_per_day", 51, False), ("fills_per_day", "5", False), ("fills_per_day", 1.5, False),
         ("fill_pause_minutes", 0, True), ("fill_pause_minutes", 60, True), ("fill_pause_minutes", -1, False),
         ("fill_pause_minutes", 61, False), ("fill_pause_minutes", "2", False),
@@ -246,7 +246,10 @@ def test_the_cap_refuses_and_counts_every_row_whatever_became_of_it(conn, laptop
     found = job(conn)
     for state in ("stopped", "ended", "sent"):
         past_fill(conn, add_job(conn, "Other"), EARLIER, state)
-    words = "Today's 3 fills are used: more tomorrow, or raise the number in Settings."
+    words = (
+        "Today's limit of 3 different jobs is reached: a job already filled today can be filled again; others "
+        "tomorrow, or raise or switch off the limit in Settings."
+    )
     assert fills.why_not(conn, found, READY, LIMITS) == words
 
 
@@ -254,7 +257,10 @@ def test_a_cap_of_one_reads_as_one(conn, laptop, at):
     found = job(conn)
     past_fill(conn, add_job(conn, "Other"), EARLIER)
     limit = LIMITS.model_copy(update={"fills_per_day": 1})
-    words = "Today's 1 fill is used: more tomorrow, or raise the number in Settings."
+    words = (
+        "Today's limit of 1 job is reached: a job already filled today can be filled again; others tomorrow, or raise "
+        "or switch off the limit in Settings."
+    )
     assert fills.why_not(conn, found, READY, limit) == words
 
 
@@ -262,7 +268,7 @@ def test_a_lowered_cap_refuses_though_more_were_used(conn, laptop, at):
     found = job(conn)
     for _ in range(5):
         past_fill(conn, add_job(conn, "Other"), EARLIER)
-    assert "Today's 3 fills are used" in fills.why_not(conn, found, READY, LIMITS)
+    assert "Today's limit of 3 different jobs is reached" in fills.why_not(conn, found, READY, LIMITS)
 
 
 def test_yesterday_s_fills_are_not_in_today_s_count(conn, laptop, at):
@@ -282,7 +288,7 @@ def test_yesterday_s_fills_are_not_in_today_s_count(conn, laptop, at):
 def test_the_pause_says_the_minutes_left_for_any_job(conn, laptop, at, newest, words):
     found = job(conn)
     past_fill(conn, add_job(conn, "Other"), newest)
-    said = f"The next fill can start in {words}: that's the pause you set in Settings."
+    said = f"This job's fill can start in {words}: that's the pause between different jobs you set in Settings."
     assert fills.why_not(conn, found, READY, PAUSED) == said
 
 
@@ -309,11 +315,102 @@ def test_an_evening_in_phoenix_is_still_today(conn, laptop, at, phoenix):
     at("2026-11-06T05:30:00+00:00")  # 22:30, already tomorrow in UTC
     assert fills.why_not(conn, found, READY, limit) is None
     past_fill(conn, add_job(conn, "Other"), "2026-11-05T20:00:00+00:00")  # 13:00, yesterday in UTC, today here
-    assert "Today's 2 fills are used" in fills.why_not(conn, found, READY, limit)
+    assert "Today's limit of 2 different jobs is reached" in fills.why_not(conn, found, READY, limit)
     at("2026-11-06T06:59:59+00:00")  # 23:59:59
-    assert "Today's 2 fills are used" in fills.why_not(conn, found, READY, limit)
+    assert "Today's limit of 2 different jobs is reached" in fills.why_not(conn, found, READY, limit)
     at("2026-11-06T07:00:00+00:00")  # midnight here: a new day
     assert fills.why_not(conn, found, READY, limit) is None
+
+
+# Free repeats: a job with a fill started today is filled again without counting or waiting
+
+
+def test_a_job_filled_today_is_filled_again_at_the_limit_and_within_the_pause(conn, laptop, at, tickets):
+    found = job(conn)
+    past_fill(conn, found["id"], NOON)  # its fill just ended: the pause hasn't passed
+    for _ in range(2):
+        past_fill(conn, add_job(conn, "Other"), NOON)  # 3 different jobs today: the limit is reached
+    assert fills.why_not(conn, found, READY, PAUSED) is None
+    assert tickets.make(conn, found, READY, PAUSED) is None
+    assert rows(conn) == 4  # the repeat has a row of its own in the trail
+
+
+def test_a_job_filled_many_times_counts_once_and_a_new_job_at_the_limit_is_refused(conn, laptop, at):
+    again = add_job(conn, "Filled often")
+    for _ in range(5):
+        past_fill(conn, again, EARLIER)
+    past_fill(conn, add_job(conn, "Other"), EARLIER)
+    assert fills.why_not(conn, job(conn, "https://jobs.lever.co/acme/1"), READY, LIMITS) is None  # 2 jobs of 3
+    past_fill(conn, add_job(conn, "Third"), EARLIER)
+    words = (
+        "Today's limit of 3 different jobs is reached: a job already filled today can be filled again; others "
+        "tomorrow, or raise or switch off the limit in Settings."
+    )
+    assert fills.why_not(conn, job(conn, "https://jobs.lever.co/acme/2"), READY, LIMITS) == words
+
+
+def test_with_no_limit_any_number_of_jobs_may_be_filled(conn, laptop, at):
+    for _ in range(60):
+        past_fill(conn, add_job(conn, "Other"), EARLIER)
+    assert fills.why_not(conn, job(conn), READY, LIMITS.model_copy(update={"fills_per_day": 0})) is None
+
+
+def test_the_pause_is_between_different_jobs(conn, laptop, at):
+    first, second = job(conn, "https://jobs.lever.co/acme/1"), job(conn, "https://jobs.lever.co/acme/2")
+    past_fill(conn, first["id"], NOON)
+    assert fills.why_not(conn, first, READY, PAUSED) is None  # the same job again: no wait
+    words = "This job's fill can start in 2 minutes: that's the pause between different jobs you set in Settings."
+    assert fills.why_not(conn, second, READY, PAUSED) == words
+
+
+def test_a_job_filled_yesterday_counts_and_waits_again_today(conn, laptop, at):
+    found = job(conn)
+    past_fill(conn, found["id"], YESTERDAY)
+    past_fill(conn, add_job(conn, "Other"), NOON)
+    assert "This job's fill can start in 2 minutes" in fills.why_not(conn, found, READY, PAUSED)
+    one_a_day = LIMITS.model_copy(update={"fills_per_day": 1})
+    assert "Today's limit of 1 job is reached" in fills.why_not(conn, found, READY, one_a_day)
+
+
+def test_midnight_ends_a_job_s_free_repeats(conn, laptop, at, phoenix):
+    found, one_a_day = job(conn), LIMITS.model_copy(update={"fills_per_day": 1})
+    past_fill(conn, found["id"], "2026-11-06T06:30:00+00:00")  # 23:30 in Phoenix
+    at("2026-11-06T06:50:00+00:00")
+    assert fills.why_not(conn, found, READY, one_a_day) is None  # the same day: free
+    past_fill(conn, add_job(conn, "Other"), "2026-11-06T07:05:00+00:00")  # 00:05: another job, the new day's one
+    at("2026-11-06T07:10:00+00:00")
+    assert "Today's limit of 1 job is reached" in fills.why_not(conn, found, READY, one_a_day)
+
+
+def test_a_recorded_job_stays_unfillable_though_filled_today(conn, laptop, at):
+    found = job(conn)
+    past_fill(conn, found["id"], NOON)
+    with conn:
+        conn.execute(
+            "INSERT INTO submissions (job_id, submitted_on, saved_on, how, address, fields, files) "
+            "VALUES (?, '2026-11-06', 'then', 'by hand', ?, '[]', '[]')",
+            (found["id"], ADDRESS),
+        )
+    assert fills.why_not(conn, found, READY, PAUSED) == ""
+
+
+def test_a_toolbar_repeat_is_free_and_counts_once_toward_the_warning(conn, laptop, at, tickets):
+    found = job(conn)
+    for _ in range(3):
+        assert tickets.make(conn, found, READY, PAUSED, laptop, "Laptop") is None
+        tickets.take(conn, ADDRESS, laptop, "Laptop")  # taken, so the next press makes a row of its own
+    assert rows(conn) == 3 and fills.toolbar_started(conn) == 1 and not fills.toolbar_heavy(conn, lambda: 3)
+
+
+@pytest.mark.parametrize(("made", "heavy"), [(4, False), (5, True)])
+def test_with_no_limit_the_toolbar_warns_as_at_the_default_one(conn, laptop, at, made, heavy):
+    for _ in range(made):
+        toolbar_fill(conn, EARLIER)
+    assert fills.toolbar_heavy(conn, lambda: 0) is heavy
+
+
+def test_a_settings_file_from_before_still_loads(example):
+    assert load_config(example).fills_per_day == 10
 
 
 # Making a fill
@@ -341,7 +438,7 @@ def test_two_presses_straight_after_each_other_can_t_both_slip_under_the_cap(con
     first, second = (job(conn, f"https://jobs.lever.co/acme/{number}") for number in range(2))
     assert not inspect.iscoroutinefunction(tickets.make)  # nothing can run between its rules and its row
     assert tickets.make(conn, first, READY, limit) is None
-    assert "Today's 1 fill is used" in tickets.make(conn, second, READY, limit)
+    assert "Today's limit of 1 job is reached" in tickets.make(conn, second, READY, limit)
     assert rows(conn) == 1 and only(tickets).job == first["id"]
 
 
@@ -442,12 +539,12 @@ def test_a_press_on_a_running_fill_ends_it_and_counts(conn, laptop, at, tickets)
     assert tickets.running(old.id, laptop) is None
 
 
-@pytest.mark.parametrize("limits", [PAUSED, LIMITS.model_copy(update={"fills_per_day": 1})])
-def test_a_refused_press_leaves_the_running_fill_alone(conn, laptop, at, tickets, limits):
+def test_a_refused_press_leaves_the_running_fill_alone(conn, laptop, at, tickets):
     found = job(conn)
     tickets.make(conn, found, READY, LIMITS)
     old = tickets.take(conn, ADDRESS, laptop, "Laptop")
-    assert tickets.make(conn, found, READY, limits)  # the pause, then the cap: it counts as a new fill
+    # filling it again would be free, but a decision opened since: refused, and the running fill goes on
+    assert tickets.make(conn, found, Preview(EARLIER, "api", None, (), (), 1, False), PAUSED)
     assert tickets.running(old.id, laptop) is old
     assert one(conn, ROW, old.fill)[4:] == ("started", None) and rows(conn) == 1
 

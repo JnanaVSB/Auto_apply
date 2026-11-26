@@ -1,7 +1,7 @@
 """A fill (Phase 7): one press of Open and fill or the plugin's toolbar. Here are the form's address, the rules for a
-fill, the `fills` row that counts it (what the daily cap and the pause read), its ticket and the one-time pass a browser
-needs to start. Tickets live in memory: stopping the dashboard ends them all, and the rows stay. fill_words.py says
-the rows in plain words."""
+fill, the `fills` row that records it (what the daily limit of different jobs and the pause between jobs read), its
+ticket and the one-time pass a browser needs to start. Tickets live in memory: stopping the dashboard ends them all,
+and the rows stay. fill_words.py says the rows in plain words."""
 
 import hashlib
 import json
@@ -55,12 +55,15 @@ CONNECTED = "SELECT 1 FROM paired_browsers WHERE plugin IS NOT NULL LIMIT 1"
 # A started_on later than now, from a moved clock, counts as past: never in today's count, and it causes no wait
 UNUSED = """SELECT id FROM fills WHERE job_id = ? AND state = 'waiting' AND started_on BETWEEN ? AND ?
     ORDER BY id DESC LIMIT 1"""
-COUNTED = "SELECT count(*) FROM fills WHERE started_on BETWEEN ? AND ?"
+# A job with a fill started today is filled again for free: no count, no wait. Its every fill still has its row
+FILLED_TODAY = "SELECT 1 FROM fills WHERE job_id = ? AND started_on BETWEEN ? AND ? LIMIT 1"
+COUNTED = "SELECT count(DISTINCT job_id) FROM fills WHERE started_on BETWEEN ? AND ?"  # different jobs today
 # only fills a browser that is still paired could have made: once every browser that was there is removed (a new key
 # made, as the warning asks), they stop counting
-TOOLBAR_COUNTED = """SELECT count(*) FROM fills WHERE toolbar = 1 AND started_on BETWEEN ? AND ?
+TOOLBAR_COUNTED = """SELECT count(DISTINCT job_id) FROM fills WHERE toolbar = 1 AND started_on BETWEEN ? AND ?
     AND EXISTS (SELECT 1 FROM paired_browsers WHERE added_on <= fills.started_on)"""  # noqa: S608 (fixed text)
-NEWEST = "SELECT max(started_on) FROM fills WHERE started_on <= ?"
+NEWEST = "SELECT max(started_on) FROM fills WHERE job_id != ? AND started_on <= ?"  # the pause: between different jobs
+ALARM_WITHOUT_LIMIT = 10  # with no daily limit, the toolbar warning reads as at the default one
 NEW = """INSERT INTO fills (job_id, address, started_on, toolbar, browser, state)
     VALUES (?, ?, ?, ?, ?, 'waiting')"""
 # started_on stays, so the pause doesn't move; a later button press never hides that a toolbar pressed, or which browser
@@ -119,34 +122,38 @@ def why_not(conn: sqlcipher3.Connection, job: dict, found: preview.Preview | Non
     if conn.execute(CONNECTED).fetchone() is None:
         return CONNECT_FIRST
     moment = now()
-    if _unused(conn, job["id"], moment) is not None:  # a repeat press neither counts nor waits
+    if conn.execute(FILLED_TODAY, (job["id"], _midnight(moment), moment)).fetchone():  # a repeat: no count, no wait
         return None
-    cap = limits.fills_per_day
-    if conn.execute(COUNTED, (_midnight(moment), moment)).fetchone()[0] >= cap:
-        used = "1 fill is" if cap == 1 else f"{cap} fills are"
-        return f"Today's {used} used: more tomorrow, or raise the number in Settings."
-    newest = conn.execute(NEWEST, (moment,)).fetchone()[0]
+    cap = limits.fills_per_day  # 0: no limit
+    if cap and conn.execute(COUNTED, (_midnight(moment), moment)).fetchone()[0] >= cap:
+        jobs = "1 job" if cap == 1 else f"{cap} different jobs"
+        return (
+            f"Today's limit of {jobs} is reached: a job already filled today can be filled again; others tomorrow, "
+            "or raise or switch off the limit in Settings."
+        )
+    newest = conn.execute(NEWEST, (job["id"], moment)).fetchone()[0]
     if newest is None:
         return None
     passed = datetime.fromisoformat(moment) - datetime.fromisoformat(newest)
     minutes = math.ceil((limits.fill_pause_minutes * 60 - passed.total_seconds()) / 60)
     if minutes > 0:
         left = "1 minute" if minutes == 1 else f"{minutes} minutes"
-        return f"The next fill can start in {left}: that's the pause you set in Settings."
+        return f"This job's fill can start in {left}: that's the pause between different jobs you set in Settings."
     return None
 
 
 def toolbar_started(conn: sqlcipher3.Connection) -> int:
-    """How many fills the toolbar started today."""
+    """How many different jobs the toolbar started a fill of today."""
     moment = now()
     return conn.execute(TOOLBAR_COUNTED, (_midnight(moment), moment)).fetchone()[0]
 
 
 def toolbar_heavy(conn: sqlcipher3.Connection, cap: Callable[[], int]) -> bool:
-    """Whether the toolbar started half of today's limit or more: the key of its browser may not be only yours. The
-    limit is asked for only when some fill started, so a quiet day never reads the settings."""
+    """Whether the toolbar started half of today's limit of different jobs or more: the key of its browser may not be
+    only yours. With no limit it warns as at the default one. The limit is asked for only when some fill started, so a
+    quiet day never reads the settings."""
     started = toolbar_started(conn)
-    return started > 0 and 2 * started >= cap()
+    return started > 0 and 2 * started >= (cap() or ALARM_WITHOUT_LIMIT)
 
 
 def why_not_read(conn: sqlcipher3.Connection, job: dict) -> str | None:

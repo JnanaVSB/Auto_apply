@@ -227,14 +227,15 @@ def test_the_phone_book_schedule_and_requests_per_second_are_saved_and_shown(cli
 
 def test_the_fill_numbers_are_saved_and_shown(client, settings_file):
     page = client.get("/settings").text
-    assert "Fills per day" in page and "Pause between fills, in minutes" in page
-    assert 'name="fills_per_day" type="number" min="1" max="50" step="1" value="10"' in page
+    assert "Different jobs filled per day (0 = no limit" in page and "Pause before filling another job" in page
+    assert "how many different jobs' answers it could reach in a\n    day" in page  # what the limit protects
+    assert 'name="fills_per_day" type="number" min="0" max="50" step="1" value="10"' in page
     assert 'name="fill_pause_minutes" type="number" min="0" max="60" step="1" value="2"' in page
     save(client, fills_per_day="5", fill_pause_minutes="0")
     config = load_config(settings_file)
     assert (config.fills_per_day, config.fill_pause_minutes) == (5, 0)
     page = client.get("/settings").text
-    assert 'name="fills_per_day" type="number" min="1" max="50" step="1" value="5"' in page
+    assert 'name="fills_per_day" type="number" min="0" max="50" step="1" value="5"' in page
     assert 'name="fill_pause_minutes" type="number" min="0" max="60" step="1" value="0"' in page
 
 
