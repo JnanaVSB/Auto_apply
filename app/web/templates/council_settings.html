@@ -3,8 +3,8 @@
 {% macro csrf_field() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
 {% macro value(name, default) %}{{ typed[name] if typed and name in typed else default }}{% endmacro %}
 {% block content %}
-<h1>Council settings</h1>
-<p><a href="/settings">Back to Settings</a> · <a href="/settings/writer">Writer settings and keys</a></p>
+{% from "settings_nav.html" import place %}
+{% call place("/settings/council") %}Council settings{% endcall %}
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>

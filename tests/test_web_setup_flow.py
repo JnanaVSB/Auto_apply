@@ -225,7 +225,7 @@ def test_only_the_scoring_screen_asks_ollama_and_never_for_a_cloud_service(clien
 
 def test_settings_links_the_checklist(client):
     log_in(client)
-    assert '<a href="/setup">Setup checklist</a>' in client.get("/settings").text
+    assert '<a href="/setup"><span>Setup checklist' in client.get("/settings").text  # a row of the index
 
 
 def test_the_resume_screen_offers_a_file_or_a_paste_and_the_replace_tick(client, chosen):

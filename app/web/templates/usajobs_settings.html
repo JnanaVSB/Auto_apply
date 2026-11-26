@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}USAJobs key{% endblock %}
 {% block content %}
-<h1>USAJobs key</h1>
-<p><a href="/settings">Back to Settings</a></p>
+{% from "settings_nav.html" import place %}
+{% call place("/settings/usajobs") %}USAJobs key{% endcall %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if notice %}<p class="result" role="status">{{ notice }}</p>{% endif %}
 <p>USAJobs is read only when you tick it in Settings and save your own key and e-mail here. Each person asks for their

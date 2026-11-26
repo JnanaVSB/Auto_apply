@@ -432,13 +432,13 @@ table { font-variant-numeric: tabular-nums; }
 @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
   :is(.tcard:not(.stale, .sortable-ghost), .list-cards .jobs tr, main > :is(form.stacked:not(:where(.grouped)), section:has(> form.stacked)),
     main > :where(form:not(.stacked, .view-switch, .filters, .score-these):has(> button):has(> .muted)), .filters,
-    .filters-fold > summary, .dock > summary, dialog.ask, :is(.settings, .grouped) > section, .panel, .topbar,
+    .filters-fold > summary, .dock > summary, dialog.ask, :is(.settings, .grouped, .settings-index) > section, .panel, .topbar,
     :where(.run:not(:has(> .state))))::before, .found::after, .rail::after {
     content: ""; position: absolute; inset: -1px; padding: 2px; border-radius: inherit; pointer-events: none;
     background: var(--rim); opacity: 0.92;
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; }
-  :is(.settings, .grouped) > section:target::before { opacity: 1; }
+  :is(.settings, .grouped, .settings-index) > section:target::before { opacity: 1; }
 }
 .skip { position: absolute; left: var(--space-4); top: -5rem; z-index: 40; display: inline-flex; align-items: center;
   min-height: var(--tap); padding: 0 var(--space-5); border: 1px solid var(--glass-line);
@@ -739,7 +739,7 @@ select option { background: var(--slab); color: var(--text); }  /* the list itse
 .login input { border-color: rgb(255 255 255 / 48%); box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%);
   text-shadow: inherit; }
 /* A page's own form (Settings' pages, Add, Questionnaire …) is a clear pane; on Settings each section is one. */
-main > :is(form.stacked:not(.grouped), section:has(> form.stacked)), :is(.settings, .grouped) > section { position: relative;
+main > :is(form.stacked:not(.grouped), section:has(> form.stacked)), :is(.settings, .grouped, .settings-index) > section { position: relative;
   max-width: 44rem; padding: var(--space-5); border: 1px solid var(--pane-line); border-radius: var(--radius-l);
   background: var(--glass); box-shadow: var(--shadow); }
 main > section:has(> form.stacked) { margin-bottom: var(--space-5); }  /* Add: each way to add is its own pane */
@@ -759,45 +759,41 @@ main > form.score-these:not(.stacked, .view-switch, .filters):has(> button):has(
 .list-row input { width: 100%; }
 form.inline { display: inline; }
 
-/* ---------- Settings as sections ---------- */
-/* The page is a list of its sections and one clear pane per group of settings, with air between the panes, so the
-   eye takes one group at a time. The settings stay one form with one Save at its end; Look is its own pane. Below
-   64rem the list is a row of capsules above the panes that scrolls sideways; from 64rem it stands beside them and
-   stays in view (scrolling inside itself when the window is low). A section jumped to lights its ring and lifts, the
-   way a card does under the pointer, so the eye lands on it. */
+/* ---------- Settings: the index, then the sections ---------- */
+/* The landing opens with the map of Settings: one clear pane per group, its rows each a place (a section below, or a
+   page of its own) with a word of state at the right. Below it, one clear pane per section, with air between them, so
+   the eye takes one at a time; the settings stay one form with one Save at its end; Look is its own pane. A section
+   jumped to lights its ring and lifts, the way a card does under the pointer, so the eye lands on it. */
+/* Every other settings page: "Settings › its group" over the title, its group's places as capsules under it. */
+.crumb { margin: 0 0 var(--space-1); color: var(--ink-muted); font-size: var(--text-ui); }
+.places { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-5); }
 .settings { --stick: calc(env(safe-area-inset-top) + var(--space-5)); display: grid; gap: var(--space-5) var(--space-6);
   align-items: start; }
 .content:has(> .topbar) .settings { --stick: calc(env(safe-area-inset-top) + 4.25rem); }  /* under the cost bar */
-.sections { display: flex; gap: var(--space-2); overflow-x: auto; padding: 6px 6px var(--space-2);  /* room for the focus ring */
-  scroll-snap-type: x proximity; scrollbar-width: thin; }
-.sections :is(.nav-group, ul) { display: contents; }
-.sections .nav-title { display: none; }
-.sections li { scroll-snap-align: start; }
-.sections a { min-height: var(--control); padding: 0 var(--space-3); border-radius: var(--radius-pill);
-  box-shadow: inset 0 0 0 1px var(--control-line), var(--pill-edge); font-size: var(--text-ui); white-space: nowrap; }
 .grouped { gap: var(--space-6); max-width: 44rem; }
-:is(.settings, .grouped) > section { display: grid; gap: var(--space-3); scroll-margin-top: var(--stick);
+:is(.settings, .grouped, .settings-index) > section { display: grid; gap: var(--space-3); scroll-margin-top: var(--stick);
   transition: box-shadow var(--settle) var(--ease-out), border-color var(--settle) var(--ease-out); }
-:is(.settings, .grouped) > section:target { border-color: var(--glass-line); box-shadow: var(--shadow-raised); }
-:is(.settings, .grouped) > section > :is(h2, h3, p, ul) { margin: 0; }
-:is(.settings, .grouped) > section > :is(p, h3) { max-width: 60ch; }
-:is(.settings, .grouped) > section > h3 { margin-top: var(--space-2); }  /* a part of its own inside the pane */
-:is(.settings, .grouped) > section > ul { display: grid; gap: var(--space-2); padding-left: 1.2rem; }
+:is(.settings, .grouped, .settings-index) > section:target { border-color: var(--glass-line); box-shadow: var(--shadow-raised); }
+:is(.settings, .grouped, .settings-index) > section > :is(h2, h3, p, ul) { margin: 0; }
+:is(.settings, .grouped, .settings-index) > section > :is(p, h3) { max-width: 60ch; }
+:is(.settings, .grouped, .settings-index) > section > h3 { margin-top: var(--space-2); }  /* a part of its own inside the pane */
+:is(.settings, .grouped, .settings-index) > section > ul { display: grid; gap: var(--space-2); padding-left: 1.2rem; }
+.settings-index { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-5); max-width: 60rem; margin-bottom: var(--space-6); }
+/* The index's own: after the shared pane rules above, so its list wins; a short pane's rows stay at its top. */
+.settings-index > section { align-content: start; }
+.settings-index > section > ul { gap: 0; padding: 0; list-style: none; }
+.settings-index li + li { border-top: 1px solid var(--hairline); }
+.settings-index a { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); color: var(--text);
+  text-decoration: none; }
+.settings-index a > span:first-child { display: grid; margin-right: auto; }
+.settings-index a:hover > span:first-child { text-decoration: underline; }
+.settings-index a::after { content: "›" / ""; color: var(--ink-muted); }  /* a mark for the eye only */
+.settings-index :is(.state, .hint) { color: var(--ink-muted); font-size: var(--text-ui); line-height: var(--leading-ui); }
+.settings-index .state { text-align: right; font-variant-numeric: tabular-nums; }
 /* The one action: Save, with what saving does beside it. */
 .save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 .save > .hint { flex: 1 1 20rem; max-width: 60ch; margin: 0; font-size: var(--text-ui); line-height: var(--leading-ui); }
-@media (width >= 64rem) {
-  .settings { grid-template-columns: 11rem minmax(0, 44rem); }
-  .settings > :not(.sections) { grid-column: 2; }
-  .sections { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: var(--stick); display: grid;
-    align-content: start; gap: var(--space-3); max-height: calc(100dvh - var(--stick) - var(--space-4));
-    overflow: hidden auto; padding: var(--space-1); scroll-snap-type: none; }
-  .sections .nav-group { display: block; }
-  .sections ul { display: grid; }
-  .sections .nav-title { display: block; }
-  .sections a { min-height: 2rem; padding: 0 var(--space-2); border-radius: var(--radius-s); box-shadow: none;
-    white-space: normal; }
-}
 
 /* ---------- Containers ---------- */
 /* Tables: hairline rows; the job list's header row stays in view. Below 64rem a table too wide for its box scrolls

@@ -50,6 +50,7 @@ from app.web import (
     queries,
     scoring_settings,
     security,
+    settings_map,
     setup_flow,
     submit,
     summary,
@@ -123,6 +124,7 @@ templates.env.globals |= {
     "MODES": look.MODES,
     "PICTURES": look.PICTURES,  # the Look form, and base.html for the chosen picture's words colour
     "TINTS": look.TINTS,  # the Look form's tile tint
+    "SETTINGS_MAP": settings_map.GROUPS,  # Settings' index
 }
 # Python has no type of its own for .woff2 and takes it from the computer, where it can be missing (sent as text);
 # the computer's list could also change the manifest's type, which Python does know
@@ -573,8 +575,8 @@ async def _settings_page(
     try:
         config = load_config()  # a settings file that breaks the rules is shown as a problem, never edited
         form = actions.settings_form() | {name: value for name, value in (typed or {}).items() if name != "data_dir"}
-    except ConfigError as error:
-        return _page(request, "settings.html", file_problem=str(error))
+    except ConfigError as error:  # the index still leads to the pages that don't need the file
+        return _page(request, "settings.html", file_problem=str(error), states=settings_map.states(request, None))
     rows = sum(1 for name in form if actions.LIST_ROW.fullmatch(name)) + 1  # every list, plus one empty row
     scorer, ollama_line = config.ai.evaluator, ""
     if scorer.service == "ollama":  # a cloud service is never asked from here
@@ -584,7 +586,7 @@ async def _settings_page(
         rows=rows, stopped=queries.stopped_boards(request.app.state.conn), ollama_line=ollama_line,
         scorer=scorer, scorer_host=urlsplit(scorer.address).hostname,
         feeds={name: feed.LABEL for name, feed in FEEDS.items()},
-        usajobs_missing=usajobs_settings.still_missing(config),
+        usajobs_missing=usajobs_settings.still_missing(config), states=settings_map.states(request, config),
     )  # fmt: skip
 
 

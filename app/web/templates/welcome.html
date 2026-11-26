@@ -23,7 +23,8 @@
 {{ field_error(section ~ "." ~ name) }}
 {% endmacro %}
 {% block content %}
-<h1>Setup</h1>
+{% from "settings_nav.html" import place %}
+{% call place("/welcome") %}Setup{% endcall %}
 <p class="hint" aria-live="polite">Step 2 of 7: About you, screen {{ step }} of {{ steps }}</p>
 <h2>{{ title }}</h2>
 {% if problem %}<p class="error" role="alert">Not saved: {{ problem }}</p>{% endif %}

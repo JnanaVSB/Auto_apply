@@ -7,8 +7,8 @@
     schools, dates and skills.</strong> Each job ad goes too. {{ host or "This address" }}'s own terms decide what it
     keeps and whether it trains on it, so I have read them.</span></label>{% endmacro %}
 {% block content %}
-<h1>Scoring model</h1>
-<p><a href="/settings">Back to Settings</a></p>
+{% from "settings_nav.html" import place %}
+{% call place("/settings/scoring-model") %}Scoring model{% endcall %}
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>

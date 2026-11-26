@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Phone{% endblock %}
 {% block content %}
-<h1>Phone</h1>
-<p><a href="/settings">Back to Settings</a></p>
+{% from "settings_nav.html" import place %}
+{% call place("/settings/phone") %}Phone{% endcall %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if restart %}<p class="result" role="status">Saved. Restart the dashboard to use it.</p>{% endif %}
 <p>Open the dashboard on your phone or another laptop of yours, through your own Tailscale network. Nothing outside
@@ -27,6 +27,7 @@
   <button type="submit">Log out all devices</button>
 </form>
 <p class="hint">If you lose your phone, first remove it in Tailscale, then press this. You'll log in again here too.</p>
-<p class="hint">This also removes every browser in Settings → Browser plugin: each one will need a new key.</p>
+<p class="hint">This also removes every browser in <a href="/settings/plugin">Settings → Browser plugin</a>: each one
+  will need a new key.</p>
 {% endif %}
 {% endblock %}

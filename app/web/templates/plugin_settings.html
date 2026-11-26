@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Browser plugin{% endblock %}
 {% block content %}
-<h1>Browser plugin</h1>
-<p><a href="/settings">Back to Settings</a></p>
+{% from "settings_nav.html" import place %}
+{% call place("/settings/plugin") %}Browser plugin{% endcall %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if key %}
 <p class="result" role="status">Added {{ added }}. Its key: <code id="key" class="address">{{ key }}</code></p>
@@ -15,37 +15,42 @@
 <details class="filters-fold">
 <summary>Put the plugin on this computer</summary>
 <ol class="reasons">
-  <li>Press <strong>Download the plugin</strong> above and unzip the file.</li>
-  <li>Move the folder it holds, <code>auto-apply-plugin</code>, to a place you keep for good, such as your home folder.
-    Chrome names the plugin by where its folder is: if it moves later, its key is refused.</li>
   <li>Make a separate Chrome profile for the plugin alone: your picture at the top right of Chrome, then
     <strong>Add</strong>.</li>
+  <li>In that profile, open the dashboard (on another computer, the address in Settings → Phone), log in, come back to
+    this page and press <strong>Download the plugin</strong> above.</li>
+  <li>Unzip it and move the folder it holds, <code>auto-apply-plugin</code>, to a place you keep for good, such as your
+    home folder. Chrome names the plugin by where its folder is: if it moves later, its key is refused.</li>
   <li>In that profile, open <code>chrome://extensions</code>, turn on <strong>Developer mode</strong>, press
     <strong>Load unpacked</strong> and pick the folder. It must show version 0.3.0 or later.</li>
-  <li>In that profile, open this page, add this browser under <strong>Add a browser</strong> below and copy its key:
-    it is shown only once.</li>
+  <li>Add this browser under <strong>Add a browser</strong> below and copy its key: it is shown only once.</li>
   <li>Press the plugin's icon in Chrome (it may be under the puzzle piece), then <strong>Connect</strong>, and paste
     the key.</li>
   <li>On the laptop that runs the dashboard, leave <strong>This computer</strong>. On another computer of yours,
     choose <strong>Another computer of mine</strong> and paste the address copied from Settings → Phone.</li>
   <li>Press <strong>Connect</strong>. On another computer, Chrome asks whether the plugin may reach that one
     address: allow it.</li>
-  <li>Back here, this browser must show today's date under Last connected and the plugin's ID. If not, that plugin
-    is talking to something else: see below.</li>
+  <li>Back here, this browser must show today's date under Last connected and the plugin's ID. If not, Connect
+    didn't finish, or that plugin is talking to something else: see below.</li>
 </ol>
 <p class="hint">On a Mac (not tried in this project): the zip lands in Downloads, Safari may unzip it by itself, and
-  Chrome's own menus sit in the menu bar at the top of the screen.</p>
+  Chrome's own menus sit in the menu bar at the top of the screen. The full guide, with the checks after connecting:
+  <code>docs/submitting.md</code>.</p>
 </details>
-<p class="hint">A browser on another computer of yours is added from that computer, through the address in Settings →
-  Phone: in its plugin, choose "Another computer of mine" and paste that address, copied from there. Then check here
-  that it shows today's date under Last connected and the plugin's ID; if not, that plugin is talking to something
-  else. A plugin older than 0.2.0 can only reach a dashboard on its own computer; from 0.3.0 it sends the key to
-  another computer only once that address has proved it is this dashboard. A browser connected to another computer
-  with an older plugin is only sure with a new key: add it again here, connect it, then remove the old entry. If a
-  plugin was connected to a wrong
-  address: add that browser again here for a new key, connect the plugin with it and the address from Settings →
-  Phone, check it shows here, then remove the old entry. Removing an entry alone stops its key, but not a plugin
-  that talks to a wrong place; removing the plugin from Chrome does.</p>
+<ul class="hint reasons">
+  <li>A browser on another computer of yours is added from that computer, through the address in
+    <a href="/settings/phone">Settings → Phone</a>: in its plugin, choose "Another computer of mine" and paste that
+    address, copied from there. Then check here that it shows today's date under Last connected and the plugin's ID;
+    if not, that plugin is talking to something else.</li>
+  <li>A plugin older than 0.2.0 can only reach a dashboard on its own computer. From 0.3.0 it sends the key to another
+    computer only once that address has proved it is this dashboard.</li>
+  <li>A browser connected to another computer with an older plugin is only sure with a new key: add it again here,
+    connect it, then remove the old entry.</li>
+  <li>If a plugin was connected to a wrong address: add that browser again here for a new key, connect the plugin
+    with it and the address from Settings → Phone, check it shows here, then remove the old entry.</li>
+  <li>Removing an entry alone stops its key, but not a plugin that talks to a wrong place; removing the plugin from
+    Chrome does.</li>
+</ul>
 {% if browsers %}
 <table>
   <thead><tr><th>Browser</th><th>Added</th><th>Last connected</th><th>Plugin version</th><th></th></tr></thead>

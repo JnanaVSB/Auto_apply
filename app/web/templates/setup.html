@@ -2,7 +2,8 @@
 {% block title %}Setup{% endblock %}
 {% from "setup_macros.html" import state %}
 {% block content %}
-<h1>Setup</h1>
+{% from "settings_nav.html" import place %}
+{% call place("/setup") %}Setup{% endcall %}
 <p class="hint">The first-time setup, as it stands now. Every step can be opened again; it changes nothing until you
   save something there.</p>
 <ol>

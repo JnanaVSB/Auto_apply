@@ -1,0 +1,21 @@
+{# The map of Settings (app/web/settings_map.py): every part in groups, by what you are doing there. A row for the
+   form below jumps to its section; a row for a page of its own opens it. While the settings file can't be read the
+   form isn't there, so only the pages that don't need it are listed. #}
+<nav class="settings-index" aria-label="All settings">
+  {% for group in SETTINGS_MAP %}
+  {% set entries = group.entries if form else group.entries | rejectattr("in_form") | list %}
+  {% if entries %}
+  <section>
+    <h2>{{ group.name }}</h2>
+    <p class="hint">{{ group.line }}</p>
+    <ul>
+      {% for entry in entries %}
+      <li><a href="{{ entry.address | replace("/settings#", "#") }}"><span>{{ entry.words }}{% if remote and entry.laptop %}
+        <span class="hint">{{ entry.laptop }}</span>{% endif %}</span>{% if states[entry.address] %}
+        <span class="state">{{ states[entry.address] }}</span>{% endif %}</a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% endfor %}
+</nav>

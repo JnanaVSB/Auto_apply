@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Saved keys{% endblock %}
 {% block content %}
-<h1>Saved keys</h1>
-<p><a href="/settings">Back to Settings</a> · <a href="/settings/writer">Writer settings</a> · <a href="/settings/scoring-model">Scoring model</a></p>
+{% from "settings_nav.html" import place %}
+{% call place("/settings/saved-keys") %}Saved keys{% endcall %}
+<p>Used by <a href="/settings/writer">Writer settings</a> and <a href="/settings/scoring-model">Scoring model</a>.</p>
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>

@@ -9,8 +9,8 @@
 {% macro csrf_field() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
 {% macro member_field() %}<input type="hidden" name="member" value="{{ member }}">{% endmacro %}
 {% block content %}
-<h1>{{ "Model for the " ~ member_name if member_name else "Writer settings" }}</h1>
-<p><a href="/settings">Back to Settings</a> · <a href="/settings/council">Council settings</a></p>
+{% from "settings_nav.html" import place %}
+{% call place("/settings/writer") %}{{ "Model for the " ~ member_name if member_name else "Writer settings" }}{% endcall %}
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>

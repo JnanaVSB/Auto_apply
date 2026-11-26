@@ -2017,7 +2017,17 @@ def test_the_page_gives_the_steps_in_a_fold(owner):
     steps = page.partition("<summary>Put the plugin on this computer</summary>")[2].partition("</details>")[0]
     assert steps.count("<li>") == 9 and "<code>auto-apply-plugin</code>" in steps and "version 0.3.0 or later" in steps
     assert "<strong>Another computer of mine</strong>" in steps and "today's date under Last connected" in steps
-    assert "only once that address has proved it is this dashboard" in page  # the hint stays until Phase 24
+    fold = "<summary>Put the plugin on this computer</summary>"
+    hint = page.partition(fold)[2].partition("</details>")[2].partition("</ul>")[0]  # the warnings, as a list
+    assert hint.count("<li>") == 5
+    for kept in (
+        "only once that address has proved it is this dashboard",
+        "with an older plugin is only sure with a new key",
+        "If a plugin was connected to a wrong address: add that browser again here for a new key",
+        "Removing an entry alone stops its key, but not a plugin that talks to a wrong place",
+        "removing the plugin from Chrome does",
+    ):
+        assert kept in hint
 
 
 def test_the_pairing_pages_need_a_login(client, conn):
@@ -2284,7 +2294,8 @@ def test_a_busy_database_stops_log_out_all_before_anyone_is_logged_out(owner, co
 def test_the_log_out_all_words_say_browsers_go_too(phone_dashboard):
     laptop, _ = phone_dashboard
     log_in(laptop)
-    assert LOG_OUT_ALL_HINT in words(laptop.get("/settings/phone"))
+    text = " ".join(re.sub(r"<[^>]+>", "", words(laptop.get("/settings/phone"))).split())
+    assert LOG_OUT_ALL_HINT in text  # the same words; "Settings → Browser plugin" is a link now
 
 
 # Other paths: nothing changes

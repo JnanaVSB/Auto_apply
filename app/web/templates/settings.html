@@ -2,32 +2,16 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1>Settings</h1>
-<p class="hint"><a href="/setup">Setup checklist</a>: what is still open from the first-time setup.</p>
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>
 {% endif %}
 {% if problem %}<p class="error" role="alert">Not saved: {{ problem }}</p>{% endif %}
 {% if saved %}<p class="result" role="status">Saved. Used from the next collection or action.</p>{% endif %}
-{# The page as sections: a list of them (in-page links; beside the panes on a wide screen, a row above them on a
-   phone), then one clear pane per group. The settings stay one form with one Save; Look is its own form. #}
+{% include "settings_index.html" %}
+{# Below the index, the settings in the map's order: one clear pane per section, one form with one Save; Look is its
+   own form. #}
 <div class="settings">
-<nav class="sections" aria-label="Sections">
-  {% set groups = [
-    ("Sources", [("roles", "Roles"), ("lists", "Simplify lists"), ("boards", "Extra boards"),
-                 ("phonebook", "Phone-book lists"), ("feeds", "Job feeds")]),
-    ("Running", [("automatic", "Automatic collection"), ("politeness", "Politeness"), ("filling", "Filling forms")]),
-    ("Tracking", [("tracker", "Tracker"), ("gmail", "Gmail")]),
-    ("Scoring", [("scoring", "Scoring"), ("model", "AI model")]),
-    ("Housekeeping", [("stopped", "Boards you stopped"), ("data", "Data folder")]),
-  ] if not file_problem else [] %}
-  {% for group, links in groups + [("This browser", [("look", "Look")])] %}
-  <div class="nav-group">
-    <p class="nav-title">{{ group }}</p>
-    <ul>{% for id, word in links %}<li><a href="#{{ id }}">{{ word }}</a></li>{% endfor %}</ul>
-  </div>
-  {% endfor %}
-</nav>
 {% if not file_problem %}
 <form method="post" action="/settings" class="stacked grouped">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
@@ -86,50 +70,19 @@
   {% endfor %}
   </section>
 
-  <section id="automatic">
-  <h2>Automatic collection and phone book</h2>
-  <label>Collect every this many hours while the dashboard is open (0 = off, up to 168)
-    <input name="collect_every_hours" type="number" min="0" max="168" step="1" value="{{ form.collect_every_hours }}"></label>
-  <label>Refresh the phone book every this many days while the dashboard is open (0 = off, up to 365)
-    <input name="phonebook_every_days" type="number" min="0" max="365" step="1" value="{{ form.phonebook_every_days }}"></label>
-  </section>
-
-  <section id="tracker">
-  <h2>Tracker</h2>
-  <label>Grey out a card in Applied, Online Assessment or Interview after this many days with no change (1 to 365; 21 is
-    the default)
-    <input name="tracker_stale_days" type="number" min="1" max="365" step="1" value="{{ form.tracker_stale_days }}"></label>
-  </section>
-
-  <section id="gmail">
-  <h2>Gmail</h2>
-  <p class="hint">Connect your Gmail on <a href="/settings/gmail">Settings → Gmail</a>; these numbers say how it syncs.</p>
-  <label>The first sync reads this many days back (1 to 365; 60 is the default)
-    <input name="gmail_lookback_days" type="number" min="1" max="365" step="1" value="{{ form.gmail_lookback_days }}"></label>
-  <label>Sync every this many minutes while the dashboard is open (0 = off, 5 to 1440; 30 is the default)
-    <input name="gmail_every_minutes" type="number" min="0" max="1440" step="1" value="{{ form.gmail_every_minutes }}"></label>
-  <label>Which e-mails a sync sorts
-    <select name="gmail_read_all">
-      {% for value, label in [("off", "only those with a job sign: from a job system, in a known conversation or with a job word"), ("on", "all my e-mails: for an inbox used only for job hunting")] %}
-      <option value="{{ value }}"{% if form.gmail_read_all == value %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select></label>
-  </section>
-
-  <section id="politeness">
-  <h2>Politeness</h2>
-  <label>Requests per second to each job site (1 to 5; 1 is polite and the default)
-    <input name="requests_per_second" type="number" min="1" max="5" step="1" value="{{ form.requests_per_second }}"></label>
-  <p class="hint">Each site is read on its own, all at the same time. A higher number makes collections faster but asks
-    more of each site. Common Crawl is always read slowly.</p>
-  </section>
-
-  <section id="filling">
-  <h2>Filling forms</h2>
-  <label>Fills per day (1 to 50; 10 is the default)
-    <input name="fills_per_day" type="number" min="1" max="50" step="1" value="{{ form.fills_per_day }}"></label>
-  <label>Pause between fills, in minutes (0 = off, up to 60; 2 is the default)
-    <input name="fill_pause_minutes" type="number" min="0" max="60" step="1" value="{{ form.fill_pause_minutes }}"></label>
+  <section id="stopped">
+  <h2>Boards you stopped</h2>
+  {% if stopped %}
+  <p class="hint">Never read by a collection until you read them again. Nothing was deleted.</p>
+  <ul>
+    {% for name, since in stopped %}
+    <li>{{ name }} <span class="muted">(since {{ since }})</span>
+      <button type="submit" form="read-{{ loop.index }}">Read again</button></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">None. To stop reading a board, open one of its jobs and use "Stop reading this board".</p>
+  {% endif %}
   </section>
 
   <section id="scoring">
@@ -163,16 +116,8 @@
 
   <section id="model">
   <h2>AI model</h2>
-  <p class="hint">{% if scorer.service == "ollama" %}The evaluator scores jobs with Ollama on this computer. Download a
-    model first with <code>ollama pull</code> and its name. {% endif %}The model that writes your resumes, its keys and
-    your spending limits are
-    on the <a href="/settings/writer">Writer settings</a> page; the council's members on the
-    <a href="/settings/council">Council settings</a> page. Reading your applications' e-mails:
-    <a href="/settings/gmail">Settings → Gmail</a>. Your applications as files in a folder:
-    <a href="/settings/export">Settings → Export</a>. Your phone: <a href="/settings/phone">Settings → Phone</a>.
-    The plugin that fills job forms: <a href="/settings/plugin">Settings → Browser plugin</a>.
-    Scoring model: <a href="/settings/scoring-model">Settings → Scoring model</a>. Keys saved for your own addresses:
-    <a href="/settings/saved-keys">Settings → Saved keys</a>.</p>
+  {% if scorer.service == "ollama" %}<p class="hint">The evaluator scores jobs with Ollama on this computer. Download a
+    model first with <code>ollama pull</code> and its name.</p>{% endif %}
   {% if scorer.service == "ollama" %}
   <label>Model name <input name="ai_model" maxlength="100" value="{{ form.ai_model }}"></label>
   <label>Thinking (off is fastest; scoring is a simple task)
@@ -189,19 +134,50 @@
   {% endif %}
   </section>
 
-  <section id="stopped">
-  <h2>Boards you stopped</h2>
-  {% if stopped %}
-  <p class="hint">Never read by a collection until you read them again. Nothing was deleted.</p>
-  <ul>
-    {% for name, since in stopped %}
-    <li>{{ name }} <span class="muted">(since {{ since }})</span>
-      <button type="submit" form="read-{{ loop.index }}">Read again</button></li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="muted">None. To stop reading a board, open one of its jobs and use "Stop reading this board".</p>
-  {% endif %}
+  <section id="filling">
+  <h2>Filling forms</h2>
+  <label>Fills per day (1 to 50; 10 is the default)
+    <input name="fills_per_day" type="number" min="1" max="50" step="1" value="{{ form.fills_per_day }}"></label>
+  <label>Pause between fills, in minutes (0 = off, up to 60; 2 is the default)
+    <input name="fill_pause_minutes" type="number" min="0" max="60" step="1" value="{{ form.fill_pause_minutes }}"></label>
+  </section>
+
+  <section id="tracker">
+  <h2>Tracker</h2>
+  <label>Grey out a card in Applied, Online Assessment or Interview after this many days with no change (1 to 365; 21 is
+    the default)
+    <input name="tracker_stale_days" type="number" min="1" max="365" step="1" value="{{ form.tracker_stale_days }}"></label>
+  </section>
+
+  <section id="gmail">
+  <h2>Gmail</h2>
+  <p class="hint">Connect your Gmail on <a href="/settings/gmail">Settings → Gmail</a>; these numbers say how it syncs.</p>
+  <label>The first sync reads this many days back (1 to 365; 60 is the default)
+    <input name="gmail_lookback_days" type="number" min="1" max="365" step="1" value="{{ form.gmail_lookback_days }}"></label>
+  <label>Sync every this many minutes while the dashboard is open (0 = off, 5 to 1440; 30 is the default)
+    <input name="gmail_every_minutes" type="number" min="0" max="1440" step="1" value="{{ form.gmail_every_minutes }}"></label>
+  <label>Which e-mails a sync sorts
+    <select name="gmail_read_all">
+      {% for value, label in [("off", "only those with a job sign: from a job system, in a known conversation or with a job word"), ("on", "all my e-mails: for an inbox used only for job hunting")] %}
+      <option value="{{ value }}"{% if form.gmail_read_all == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select></label>
+  </section>
+
+  <section id="automatic">
+  <h2>Automatic collection and phone book</h2>
+  <label>Collect every this many hours while the dashboard is open (0 = off, up to 168)
+    <input name="collect_every_hours" type="number" min="0" max="168" step="1" value="{{ form.collect_every_hours }}"></label>
+  <label>Refresh the phone book every this many days while the dashboard is open (0 = off, up to 365)
+    <input name="phonebook_every_days" type="number" min="0" max="365" step="1" value="{{ form.phonebook_every_days }}"></label>
+  </section>
+
+  <section id="politeness">
+  <h2>Politeness</h2>
+  <label>Requests per second to each job site (1 to 5; 1 is polite and the default)
+    <input name="requests_per_second" type="number" min="1" max="5" step="1" value="{{ form.requests_per_second }}"></label>
+  <p class="hint">Each site is read on its own, all at the same time. A higher number makes collections faster but asks
+    more of each site. Common Crawl is always read slowly.</p>
   </section>
 
   <section id="data">

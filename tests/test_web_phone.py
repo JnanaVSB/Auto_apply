@@ -819,7 +819,8 @@ def test_the_phone_lists_and_removes_a_saved_key_and_never_sees_it_or_its_name(p
 def test_settings_on_the_phone_links_to_the_usajobs_key_page_like_the_laptop(phone, settings):
     cookie, _ = phone_login(phone)
     page = phone.get("/settings", headers=cookie)
-    assert page.text.count(f'href="{usajobs_settings.PAGE}"') == 1 and "USAJobs key on the laptop" not in words(page)
+    assert page.text.count(f'href="{usajobs_settings.PAGE}"') == 2  # the feed's hint and the index's row
+    assert "USAJobs key on the laptop" not in words(page)
 
 
 LIFTED = [  # each key route open on the phone, with a form that would change something there

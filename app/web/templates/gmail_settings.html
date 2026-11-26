@@ -2,8 +2,8 @@
 {% block title %}Gmail{% endblock %}
 {% macro csrf_field() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
 {% block content %}
-<h1>Gmail</h1>
-<p><a href="/settings">Back to Settings</a></p>
+{% from "settings_nav.html" import place %}
+{% call place("/settings/gmail") %}Gmail{% endcall %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if notice %}<p class="result" role="status">{{ notice }}</p>{% endif %}
 <p>The app reads the e-mails about your applications and moves their cards on the Tracker. It can only read your mail;
