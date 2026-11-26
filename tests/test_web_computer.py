@@ -54,6 +54,16 @@ def test_the_phone_marks_a_job_and_takes_it_off(both, conn):
         assert one(conn, MARKED) == (0,)
 
 
+def test_the_mark_is_for_the_phone_layout_and_taking_it_off_shows_everywhere(both, conn):
+    _, phone = both
+    with conn:
+        job = add_job(conn, "ML Intern", apply_url=NO_FORM)
+    page = phone.get(f"/jobs/{job}/form", headers=phone.cookie).text
+    assert f'<div class="phone-only"><form method="post" action="/jobs/{job}/form/computer"' in page  # hidden when wide
+    part = press(phone, job, "1").text
+    assert TAKE_OFF in part and 'class="phone-only"' not in part.partition(ON_LIST)[2]  # Take it off: any width
+
+
 def test_a_recorded_job_shows_the_mark_nowhere_and_keeps_it(both, conn):
     laptop, phone = both
     with conn:

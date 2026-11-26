@@ -31,7 +31,10 @@ This takes about ten minutes. Menus in Chrome change, so a name here may differ 
 
 1. **Make a separate Chrome profile.** Look for your picture at the top of Chrome, then something like **Add**. Keep
    this profile for the plugin alone.
-2. **Copy the plugin to a folder outside the project.** In a terminal, in the project's folder, run:
+2. **Put the plugin in a folder outside the project.** The easy way: in the dashboard, open **Settings → Browser
+   plugin**, press **Download the plugin**, unzip the file and move the `auto-apply-plugin` folder it holds to your
+   home folder. The zip holds only the plugin's program: no key, no answers, no data. Or, in a terminal, in the
+   project's folder, run:
 
    ```bash
    mkdir -p "$HOME/auto-apply-plugin" && cp -r plugin/. "$HOME/auto-apply-plugin/"
@@ -55,7 +58,8 @@ This takes about ten minutes. Menus in Chrome change, so a name here may differ 
 8. **Check Chrome's site access.** Other plugins must not be able to reach `127.0.0.1` or your phone's address. The
    separate profile takes care of this. If you use a profile with other plugins, set each one's site access by hand.
 
-**To take a fix:** run the same copy command, then press **Reload** on the plugin at `chrome://extensions`.
+**To take a fix:** download it again and unzip it over the same folder (or run the same copy command), then press
+**Reload** on the plugin at `chrome://extensions`.
 
 ## On a second computer
 The plugin can also fill forms on another computer of yours, for example a Mac, while the dashboard and all your data
@@ -70,12 +74,15 @@ the open internet, as long as the address is your own. Anyone you let into your 
 address too. The other computer's Chrome profile keeps the key unencrypted, as on the main laptop.
 
 1. **On the other computer, make a separate Chrome profile** for the plugin alone, as in "Install" step 1.
-2. **Copy the plugin folder there by hand.** Take the `plugin` folder from the project on the main laptop (a USB stick
-   works) and put it in a folder you keep for good, such as `auto-apply-plugin` in your home folder. The folder holds
-   only the plugin's program: no key, no answers, no data.
+2. **Download the plugin there.** In that profile, open the dashboard's https address, log in, open **Settings →
+   Browser plugin** and press **Download the plugin**. Unzip it and move the `auto-apply-plugin` folder it holds to a
+   place you keep for good, such as your home folder. The zip holds only the plugin's program: no key, no answers, no
+   data. (Or copy the `plugin` folder from the project on the main laptop, with a USB stick.) On macOS, not tried
+   here: the zip lands in **Downloads**, Safari may unzip it by itself, and a double-click in Finder unzips it
+   otherwise; drag the folder to your home folder.
 3. **Load it.** In that profile, open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and
-   pick that folder. Its version must be **0.2.0** or later. An older copy can only reach a dashboard on its own
-   computer.
+   pick that folder. Its version must be **0.3.0** or later. An older copy sends the key without asking the address to
+   prove itself (0.2.0), or can only reach a dashboard on its own computer (before 0.2.0).
 4. **Get a key from that computer.** In that profile, open the dashboard's https address, log in, open **Settings →
    Browser plugin**, add a browser with a name such as Mac Chrome, and copy the key.
 5. **Connect.** Press the plugin's icon, then **Connect**. Choose **Another computer of mine**. Paste the address

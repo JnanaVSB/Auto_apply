@@ -1,8 +1,15 @@
 """Settings → Browser plugin (/settings/plugin), kept apart from main.py: each browser's name and the hash of its key.
-A key is shown once, in the answer to the Add press, and is never kept or logged."""
+A key is shown once, in the answer to the Add press, and is never kept or logged. The plugin itself can be downloaded
+here, as one zip of its own program files."""
 
+import io
+import json
+import os
+import re
 import secrets
+import stat
 import unicodedata
+import zipfile
 from collections.abc import Callable
 
 import sqlcipher3
@@ -10,6 +17,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app import collect
+from app.config import PROJECT_DIR
 from app.submit import fill_words
 from app.web import actions, plugin
 
@@ -19,6 +27,24 @@ BAD_NAME = f"Not added: type a name of 1 to {MAX_NAME} characters, with no tabs 
 NAME_TAKEN = "That name is already in the list. Choose another. If you didn't copy its key, remove it and add it again."
 BROWSERS = "SELECT id, name, added_on, last_used, version, plugin FROM paired_browsers ORDER BY id"
 ADD = "INSERT INTO paired_browsers (name, key_hash, added_on) VALUES (?, ?, ?)"
+DOWNLOAD = PAGE + "/download"
+PLUGIN_DIR = PROJECT_DIR / "plugin"  # fixed: nothing from a request names a file, a folder or a version
+# What the zip holds, listed by hand so nothing hidden or stray is ever sent: the manifest, every file it names, and
+# the script and style its two pages load (a test checks this list against them).
+PLUGIN_FILES = (
+    "manifest.json", "background.js", "popup.html", "popup.js", "options.html", "options.js", "plugin.css",
+    "boards/greenhouse.js", "boards/lever.js", "boards/ashby.js", "watch.js", "dropdown.js", "page.js",
+)  # fmt: skip
+MAX_PLUGIN = 1024 * 1024  # all of them together; about 100 KB today
+VERSION = re.compile(r"[0-9]+(\.[0-9]+){0,3}")  # as Chrome writes one
+# The folder inside, the same at every version: Chrome names an unpacked plugin by where its folder is, so a fix is
+# unzipped over the same folder and the key stays good.
+FOLDER = "auto-apply-plugin"
+STAMP = (1980, 1, 1, 0, 0, 0)  # every entry's time: two downloads of the same plugin are the same bytes
+NO_PLUGIN = (
+    "This copy of the dashboard has no plugin to download. Copy the plugin folder from the project to the other "
+    "computer instead."
+)
 
 
 def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
@@ -45,6 +71,59 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
         if isinstance(browser_id, int):  # anything else, from the form, is no browser
             plugin.unpair(request, browser_id)
         return RedirectResponse(PAGE, 303)
+
+    @app.get(DOWNLOAD)
+    async def download_plugin(request: Request) -> Response:
+        built = plugin_zip()
+        if built is None:
+            return _view(request, page, 404, problem=NO_PLUGIN)
+        version, data = built
+        saved_as = f'attachment; filename="auto-apply-plugin-{version}.zip"'  # the manifest's, checked against VERSION
+        return Response(data, media_type="application/zip", headers={"Content-Disposition": saved_as})
+
+
+def plugin_zip() -> tuple[str, bytes] | None:
+    """The plugin as one zip in memory, all in one folder: (the version, the bytes), or None if
+    a file is missing, isn't a plain file, the whole is too big or the manifest has no usable version."""
+    files, left = {}, MAX_PLUGIN
+    try:
+        for name in PLUGIN_FILES:
+            files[name] = _read(name, left)
+            left -= len(files[name])
+        version = json.loads(files["manifest.json"])["version"]
+    except (OSError, ValueError, KeyError, TypeError):  # missing, unreadable, too big, or not a manifest
+        return None
+    if not (isinstance(version, str) and VERSION.fullmatch(version)):
+        return None
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        for name, data in files.items():
+            entry = zipfile.ZipInfo(f"{FOLDER}/{name}", STAMP)
+            entry.compress_type, entry.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16  # a plain, readable file
+            archive.writestr(entry, data)
+    return version, out.getvalue()
+
+
+def _read(name: str, most: int) -> bytes:
+    """One plugin file, opened one folder at a time without following a link at any step; only a plain file of at
+    most `most` bytes. Non-blocking, so a pipe put in its place can't hold the page."""
+    *folders, last = name.split("/")
+    folder = os.open(PLUGIN_DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for inner in folders:
+            step = os.open(inner, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+            os.close(folder)
+            folder = step
+        found = os.open(last, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    finally:
+        os.close(folder)
+    with os.fdopen(found, "rb") as file:
+        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+            raise OSError("not a plain file")
+        data = file.read(most + 1)
+    if len(data) > most:
+        raise OSError("too big")
+    return data
 
 
 def _view(

@@ -166,7 +166,10 @@ def test_the_phone_layout_hides_what_needs_a_computer_and_only_on_pages_through_
     assert re.search(hide + show, css)  # the phone layout's own width (the bottom bar takes over below it)
     template = (WEB / "templates" / "form.html").read_text()
     marked = [line for line in template.splitlines() if "computer-only" in line or "phone-only" in line]
-    assert len(marked) == 6  # the two buttons, their notes and the one line said in their place, in each part
+    # the two buttons, their notes and the one line said in their place, in each part; and "Do this on a computer"
+    mark = '  {% else %}<div class="phone-only">{{ post("computer", "Do this on a computer", {"value": "1"}) }}</div>'
+    assert len(marked) == 7 and marked.pop(-1) == mark + "{% endif %}"
+    assert "{% if markable %}" in template and "markable=request.state.remote and" in (WEB / "submit.py").read_text()
     for line in marked:  # every mark only on a page that came through the phone address
         first = min(found for found in (line.find("computer-only"), line.find("phone-only")) if found >= 0)
         assert -1 < line.find("{% if remote") < first, line

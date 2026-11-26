@@ -856,8 +856,8 @@ mark { text-decoration: underline dotted; text-underline-offset: 0.2em; }  /* a 
   border-radius: 0 var(--radius-s) var(--radius-s) 0; box-shadow: inset 0 0 0 1px var(--pane-line); }
 /* Open and fill and Read need the plugin, on a computer. A page that came through the phone address marks them
    (computer-only) and adds a line saying so (phone-only): the server can't tell a phone from another computer of
-   yours there, so the phone layout hides the buttons and shows the line; wider, the buttons show. The laptop's own
-   pages carry neither mark. */
+   yours there, so the phone layout hides the buttons and shows the line; wider, the buttons show. "Do this on a
+   computer" is phone-only too: a wider screen is a computer already. The laptop's own pages carry neither mark. */
 .phone-only { display: none; }
 @media (width < 40rem) {
   .computer-only { display: none; }

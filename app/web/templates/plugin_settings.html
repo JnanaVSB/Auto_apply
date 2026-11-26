@@ -9,6 +9,33 @@
 <p><strong>Paste this into the plugin: copy it now, it won't be shown again.</strong></p>
 {% endif %}
 <p>Each browser with the plugin gets its own key. The plugin fills job forms in that browser.</p>
+<p><a class="button" href="/settings/plugin/download" download>Download the plugin</a></p>
+<p class="hint">One zip of the plugin's own program files, the same for everyone: it holds no key, none of your
+  answers and none of your data.</p>
+<details class="filters-fold">
+<summary>Put the plugin on this computer</summary>
+<ol class="reasons">
+  <li>Press <strong>Download the plugin</strong> above and unzip the file.</li>
+  <li>Move the folder it holds, <code>auto-apply-plugin</code>, to a place you keep for good, such as your home folder.
+    Chrome names the plugin by where its folder is: if it moves later, its key is refused.</li>
+  <li>Make a separate Chrome profile for the plugin alone: your picture at the top right of Chrome, then
+    <strong>Add</strong>.</li>
+  <li>In that profile, open <code>chrome://extensions</code>, turn on <strong>Developer mode</strong>, press
+    <strong>Load unpacked</strong> and pick the folder. It must show version 0.3.0.</li>
+  <li>In that profile, open this page, add this browser under <strong>Add a browser</strong> below and copy its key:
+    it is shown only once.</li>
+  <li>Press the plugin's icon in Chrome (it may be under the puzzle piece), then <strong>Connect</strong>, and paste
+    the key.</li>
+  <li>On the laptop that runs the dashboard, leave <strong>This computer</strong>. On another computer of yours,
+    choose <strong>Another computer of mine</strong> and paste the address copied from Settings → Phone.</li>
+  <li>Press <strong>Connect</strong>. On another computer, Chrome asks whether the plugin may reach that one
+    address: allow it.</li>
+  <li>Back here, this browser must show today's date under Last connected and the plugin's ID. If not, that plugin
+    is talking to something else: see below.</li>
+</ol>
+<p class="hint">On a Mac (not tried in this project): the zip lands in Downloads, Safari may unzip it by itself, and
+  Chrome's own menus sit in the menu bar at the top of the screen.</p>
+</details>
 <p class="hint">A browser on another computer of yours is added from that computer, through the address in Settings →
   Phone: in its plugin, choose "Another computer of mine" and paste that address, copied from there. Then check here
   that it shows today's date under Last connected and the plugin's ID; if not, that plugin is talking to something

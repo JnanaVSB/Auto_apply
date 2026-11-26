@@ -9,8 +9,9 @@ copied to the other laptop, and nothing outside your Tailscale network can reach
   [phone-setup.md](phone-setup.md). After that, **Settings → Phone** shows your `https://` address, for example
   `https://laptop.tail0000.ts.net`. You don't need a phone for this.
 - **On the other laptop:** only Tailscale and a web browser. Install Tailscale and sign in to the **same** Tailscale
-  account. Don't install auto_apply or Python there. The browser plugin is optional: see
-  [submitting.md](submitting.md), "On a second computer".
+  account. Don't install auto_apply or Python there. The browser plugin is optional: download it there from
+  **Settings → Browser plugin** (or copy it by USB stick), as [submitting.md](submitting.md) says in "On a second
+  computer".
 
 ## Open it
 1. On the main laptop, start the dashboard as usual: `python -m app.web`.
@@ -28,10 +29,10 @@ fill** and **Read the form**:
   check, Settings, uploading your resume or a background picture, and Gmail's Sync and Disconnect.
 - **Filling forms with the browser plugin works once the plugin is installed on the other laptop too:** see
   [submitting.md](submitting.md), "On a second computer". It says what then leaves the main laptop (the key, your
-  answers and the resume PDF, only inside your Tailscale network over https). Without the plugin there, press **Do
-  this on a computer** on a job: Ready to Apply lists it under **To do on a computer** for the main laptop. That button
-  shows on this laptop even when the plugin is installed: the dashboard can't tell this laptop from a phone. With the
-  plugin, simply use **Open and fill**.
+  answers and the resume PDF, only inside your Tailscale network over https). With the plugin, use **Open and
+  fill**. Without it, fill the form on the main laptop. **Do this on a computer** shows only on a phone's narrow
+  screen; a job already marked still shows **On the computer list** and **Take it off** here, and Ready to Apply still
+  lists it under **To do on a computer**.
 - **Only on the main laptop:**
   - **Connecting Gmail.** Google sends you back to the main laptop's own address.
   - **Export to a folder.** It writes files on the main laptop's disk, without encryption.
