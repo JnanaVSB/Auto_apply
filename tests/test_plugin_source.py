@@ -71,8 +71,8 @@ LINES_THAT_HOLD_A_RULE = (
 ON_THE_FORM = 'if (!(await onForm(tabId, record))) return { stop: "report" };'
 ELSEWHERE = (
     "No fill was waiting for this tab. If you pressed Open and fill, the job's page in the dashboard says why (the "
-    "pause, today's limit, or a step still open), or the fill went to another tab or browser. To fill this tab, press "
-    "Fill."
+    "pause, today's limit, or a step still open), or the fill went to another tab or browser. Once that is cleared, "
+    "press Open and fill again."
 )
 # A string first, so that // in an address isn't taken for a comment
 STRING_OR_COMMENT = re.compile(

@@ -773,6 +773,16 @@ def test_a_repeat_toolbar_press_makes_no_second_row(owner, door, conn, limits):
     assert len(fill_rows(conn)) == 1
 
 
+def test_a_toolbar_repeat_at_the_limit_is_filled(owner, door, conn, limits):
+    pair(conn, plugin=PLUGIN)
+    ready_job(conn)
+    limits(cap=1, pause=2)
+    assert call(door, FILL).status_code == 200
+    assert call(door, START).status_code == 200  # taken: the next press makes a row of its own
+    assert call(door, FILL).json() == {"ok": True}  # the day's one job is this one: free, no wait
+    assert len(fill_rows(conn)) == 2
+
+
 def test_a_form_never_read_is_not_ready(owner, door, conn, limits):
     pair(conn, plugin=PLUGIN)
     with conn:

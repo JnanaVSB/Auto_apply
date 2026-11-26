@@ -285,7 +285,7 @@ def test_yesterday_s_fills_are_not_in_today_s_count(conn, laptop, at):
         ("2026-11-06T11:58:30+00:00", "1 minute"),
     ],
 )
-def test_the_pause_says_the_minutes_left_for_any_job(conn, laptop, at, newest, words):
+def test_the_pause_says_the_minutes_left_after_another_job(conn, laptop, at, newest, words):
     found = job(conn)
     past_fill(conn, add_job(conn, "Other"), newest)
     said = f"This job's fill can start in {words}: that's the pause between different jobs you set in Settings."
@@ -402,6 +402,36 @@ def test_a_toolbar_repeat_is_free_and_counts_once_toward_the_warning(conn, lapto
     assert rows(conn) == 3 and fills.toolbar_started(conn) == 1 and not fills.toolbar_heavy(conn, lambda: 3)
 
 
+@pytest.mark.parametrize(("made", "heavy"), [(fills.ALARM_FILLS - 1, False), (fills.ALARM_FILLS, True)])
+def test_one_job_filled_again_and_again_from_the_toolbar_trips_the_warning(conn, laptop, at, made, heavy):
+    found = job(conn)
+    again = found["id"]
+    add = "INSERT INTO fills (job_id, address, started_on, toolbar, state) VALUES (?, ?, ?, ?, 'ended')"
+    with conn:
+        for _ in range(made):
+            conn.execute(add, (again, ADDRESS, EARLIER, 1))
+        for _ in range(40):
+            conn.execute(add, (again, ADDRESS, EARLIER, 0))  # button fills never count toward it
+    assert fills.toolbar_started(conn) == 1 and fills.toolbar_heavy(conn, lambda: 50) is heavy
+    assert fills.why_not(conn, found, READY, PAUSED) is None  # a warning only: it stops nothing
+
+
+def test_the_number_of_fills_counts_only_today_and_still_paired_browsers(conn, laptop, at):
+    again = add_job(conn, "Filled often")
+    add = "INSERT INTO fills (job_id, address, started_on, toolbar, state) VALUES (?, ?, ?, 1, 'ended')"
+    with conn:
+        for _ in range(fills.ALARM_FILLS):
+            conn.execute(add, (again, ADDRESS, YESTERDAY))
+    assert not fills.toolbar_heavy(conn, lambda: 50)
+    with conn:
+        for _ in range(fills.ALARM_FILLS):
+            conn.execute(add, (again, ADDRESS, EARLIER))
+    assert fills.toolbar_heavy(conn, lambda: 50)
+    with conn:
+        conn.execute("DELETE FROM paired_browsers")  # every browser that was there removed: a new key made
+    assert not fills.toolbar_heavy(conn, lambda: 50)
+
+
 @pytest.mark.parametrize(("made", "heavy"), [(4, False), (5, True)])
 def test_with_no_limit_the_toolbar_warns_as_at_the_default_one(conn, laptop, at, made, heavy):
     for _ in range(made):
@@ -409,8 +439,42 @@ def test_with_no_limit_the_toolbar_warns_as_at_the_default_one(conn, laptop, at,
     assert fills.toolbar_heavy(conn, lambda: 0) is heavy
 
 
-def test_a_settings_file_from_before_still_loads(example):
-    assert load_config(example).fills_per_day == 10
+def test_a_settings_file_of_the_old_shape_still_loads(tmp_path, data_dir):
+    old = tmp_path / "config.yaml"  # written before 0 meant "no limit": 1 to 50 are all still good
+    old.write_text(f"data_dir: {data_dir}\nfills_per_day: 1\nfill_pause_minutes: 2\n", encoding="utf-8")
+    assert (load_config(old).fills_per_day, load_config(old).fill_pause_minutes) == (1, 2)
+
+
+def test_with_no_limit_the_pause_still_applies(conn, laptop, at):
+    past_fill(conn, add_job(conn, "Other"), NOON)
+    no_limit = PAUSED.model_copy(update={"fills_per_day": 0})
+    assert "This job's fill can start in 2 minutes" in fills.why_not(conn, job(conn), READY, no_limit)
+
+
+def test_a_same_job_row_dated_in_the_future_doesn_t_make_it_free(conn, laptop, at):
+    found = job(conn)
+    past_fill(conn, found["id"], LATER)  # a clock moved back: not today
+    for _ in range(3):
+        past_fill(conn, add_job(conn, "Other"), EARLIER)
+    assert "Today's limit of 3 different jobs is reached" in fills.why_not(conn, found, READY, LIMITS)
+
+
+def test_a_repeat_makes_another_job_wait_the_pause_from_it(conn, laptop, at, tickets):
+    first, other = job(conn, "https://jobs.lever.co/acme/1"), job(conn, "https://jobs.lever.co/acme/2")
+    past_fill(conn, first["id"], EARLIER)
+    assert tickets.make(conn, first, READY, PAUSED) is None  # a repeat at noon: free, and the newest fill
+    assert "This job's fill can start in 2 minutes" in fills.why_not(conn, other, READY, PAUSED)
+
+
+def test_a_press_after_midnight_refused_by_the_limit_leaves_the_running_fill_alone(conn, laptop, at, tickets, phoenix):
+    found, one_a_day = job(conn), LIMITS.model_copy(update={"fills_per_day": 1})
+    at("2026-11-06T06:30:00+00:00")  # 23:30 in Phoenix
+    tickets.make(conn, found, READY, one_a_day)
+    old = tickets.take(conn, ADDRESS, laptop, "Laptop")
+    past_fill(conn, add_job(conn, "Other"), "2026-11-06T07:05:00+00:00")  # the new day's one job
+    at("2026-11-06T07:10:00+00:00")
+    assert "Today's limit of 1 job is reached" in tickets.make(conn, found, READY, one_a_day)
+    assert tickets.running(old.id, laptop) is old and one(conn, ROW, old.fill)[4] == "started"
 
 
 # Making a fill
@@ -527,7 +591,7 @@ def test_a_busy_database_leaves_no_ticket(conn, data_dir, laptop, at, tickets):
     assert not tickets.tickets and rows(conn) == 0
 
 
-def test_a_press_on_a_running_fill_ends_it_and_counts(conn, laptop, at, tickets):
+def test_a_press_on_a_running_fill_ends_it_and_makes_a_row_of_its_own(conn, laptop, at, tickets):
     found = job(conn)
     tickets.make(conn, found, READY, PAUSED)
     old = tickets.take(conn, ADDRESS, laptop, "Laptop")

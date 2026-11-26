@@ -144,8 +144,9 @@
   <h3>Filling forms</h3>
   <label>Different jobs filled per day (0 = no limit, up to 50; 10 is the default)
     <input name="fills_per_day" type="number" min="0" max="50" step="1" value="{{ form.fills_per_day }}"></label>
-  <p class="hint">If the browser plugin's key ever got out, this is how many different jobs' answers it could reach in a
-    day. Filling a job again on the same day is free and never waits.</p>
+  <p class="hint">If the browser plugin's key ever got out, together with a recent login, this is how many different
+    jobs' answers it could reach in a day; with 0, any number. Filling a job again on the same day is free and never
+    waits.</p>
   <label>Pause before filling another job, in minutes (0 = off, up to 60; 2 is the default)
     <input name="fill_pause_minutes" type="number" min="0" max="60" step="1" value="{{ form.fill_pause_minutes }}"></label>
   </section>

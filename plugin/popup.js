@@ -9,7 +9,7 @@ const WORDS = new Map([
   ["no-job", "This page isn't the form of one of your jobs."],
   ["no-form", "This tab isn't a job's form."],
   ["not-ready", "This job can't be filled yet: answer its open decisions, or see why on its page."],
-  ["no-ticket", "No fill was waiting for this tab. If you pressed Open and fill, the job's page in the dashboard says why (the pause, today's limit, or a step still open), or the fill went to another tab or browser. To fill this tab, press Fill."],
+  ["no-ticket", "No fill was waiting for this tab. If you pressed Open and fill, the job's page in the dashboard says why (the pause, today's limit, or a step still open), or the fill went to another tab or browser. Once that is cleared, press Open and fill again."],
   ["reload", "Reload this tab: the fill starts by itself."],
   ["ended", "The fill ended before it finished: check this tab, and fill in the rest yourself."],
   ["moved", "This page has moved since it loaded, so the plugin won't fill it. Reload the tab and check its address."],

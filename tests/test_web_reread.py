@@ -561,9 +561,14 @@ def test_it_doesn_t_give_the_fill_back(owner, door, conn, data_dir, paired):
     job, _ = with_a_read(door, conn, data_dir)
     unsent(owner, job)
     found = preview.preview(conn, data_dir, job)
-    # the fill isn't given back: the job still counts today, so filling it again is a free repeat
+    # the fill isn't given back: the job still counts today, so filling it again is a free repeat, and another job
+    # meets the day's one fill used
     assert one(conn, "SELECT count(DISTINCT job_id) FROM fills")[0] == 1
     assert fills.why_not(conn, queries.job(conn, job), found, one_a_day(data_dir)) is None
+    with conn:
+        other = add_job(conn, "Another Intern", apply_url="https://job-boards.greenhouse.io/acme/jobs/456")
+    refused = fills.why_not(conn, queries.job(conn, other), found, one_a_day(data_dir))
+    assert refused and refused.startswith("Today's limit of 1 job is reached")
 
 
 def test_a_job_with_a_record_changes_nothing(owner, door, conn, data_dir, paired):

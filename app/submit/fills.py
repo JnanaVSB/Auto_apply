@@ -60,10 +60,13 @@ FILLED_TODAY = "SELECT 1 FROM fills WHERE job_id = ? AND started_on BETWEEN ? AN
 COUNTED = "SELECT count(DISTINCT job_id) FROM fills WHERE started_on BETWEEN ? AND ?"  # different jobs today
 # only fills a browser that is still paired could have made: once every browser that was there is removed (a new key
 # made, as the warning asks), they stop counting
-TOOLBAR_COUNTED = """SELECT count(DISTINCT job_id) FROM fills WHERE toolbar = 1 AND started_on BETWEEN ? AND ?
-    AND EXISTS (SELECT 1 FROM paired_browsers WHERE added_on <= fills.started_on)"""  # noqa: S608 (fixed text)
+TOOLBAR_COUNTED = """SELECT count(DISTINCT job_id), count(*) FROM fills WHERE toolbar = 1
+    AND started_on BETWEEN ? AND ? AND EXISTS (SELECT 1 FROM paired_browsers WHERE added_on <= fills.started_on)"""
 NEWEST = "SELECT max(started_on) FROM fills WHERE job_id != ? AND started_on <= ?"  # the pause: between different jobs
 ALARM_WITHOUT_LIMIT = 10  # with no daily limit, the toolbar warning reads as at the default one
+# toolbar fills today, of any jobs: one job filled again and again is free, so a key that got out could loop one job;
+# three for each job of a full default day is far past refilling by hand
+ALARM_FILLS = 30
 NEW = """INSERT INTO fills (job_id, address, started_on, toolbar, browser, state)
     VALUES (?, ?, ?, ?, ?, 'waiting')"""
 # started_on stays, so the pause doesn't move; a later button press never hides that a toolbar pressed, or which browser
@@ -144,16 +147,21 @@ def why_not(conn: sqlcipher3.Connection, job: dict, found: preview.Preview | Non
 
 def toolbar_started(conn: sqlcipher3.Connection) -> int:
     """How many different jobs the toolbar started a fill of today."""
-    moment = now()
-    return conn.execute(TOOLBAR_COUNTED, (_midnight(moment), moment)).fetchone()[0]
+    return _toolbar_today(conn)[0]
 
 
 def toolbar_heavy(conn: sqlcipher3.Connection, cap: Callable[[], int]) -> bool:
-    """Whether the toolbar started half of today's limit of different jobs or more: the key of its browser may not be
-    only yours. With no limit it warns as at the default one. The limit is asked for only when some fill started, so a
-    quiet day never reads the settings."""
-    started = toolbar_started(conn)
-    return started > 0 and 2 * started >= (cap() or ALARM_WITHOUT_LIMIT)
+    """Whether the toolbar started half of today's limit of different jobs or more, or ALARM_FILLS fills of any jobs:
+    the key of its browser may not be only yours. With no limit it warns as at the default one. A warning only: it
+    stops nothing. The limit is asked for only when some fill started, so a quiet day never reads the settings."""
+    jobs, started = _toolbar_today(conn)
+    return jobs > 0 and (started >= ALARM_FILLS or 2 * jobs >= (cap() or ALARM_WITHOUT_LIMIT))
+
+
+def _toolbar_today(conn: sqlcipher3.Connection) -> tuple[int, int]:
+    """The different jobs and the fills the toolbar started today, by browsers still paired."""
+    moment = now()
+    return conn.execute(TOOLBAR_COUNTED, (_midnight(moment), moment)).fetchone()
 
 
 def why_not_read(conn: sqlcipher3.Connection, job: dict) -> str | None:

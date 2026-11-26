@@ -157,15 +157,19 @@ by itself. Words you may see in its place:
 
 Both numbers are in **Settings → Filling forms**. The limit is 10 different jobs a day (0 = no limit) and the pause is 2
 minutes, unless you change them. **A job you already filled today can be filled again as often as you like:** it
-doesn't count toward the limit and doesn't wait, from the button and from the toolbar alike. Each fill still has its
-own line under Recent fills.
+doesn't count toward the limit and doesn't wait, from the button and from the toolbar alike. "Filled today" means any
+press on it today, even one no browser took. Each fill still has its own line under Recent fills. Filling a job again
+ends that job's fill if one is still running, and the pause before another job counts from the newest fill, repeats
+included.
 
 If a press is refused, the form's tab may still open; the plugin's popup then says no fill was waiting, and the job's
 page in the dashboard says why.
 
 **The toolbar's Fill** does the same for the form in the tab you are looking at. Press the plugin's icon, read the job's
 name, and press **Fill**. You must be logged in to the dashboard. Toolbar fills show on the dashboard's first page for 7
-days, so you can spot one you didn't start.
+days, so you can spot one you didn't start. If the toolbar starts fills of many different jobs in a day (half the day's
+limit, or 5 with no limit) or 30 toolbar fills of any jobs, every page shows a warning that the browser's key may not
+be only yours. It stops nothing: if you didn't press them all, make a new key in Settings → Browser plugin.
 
 Stay on the form's tab while it fills. In a tab behind, a drop-down the plugin left can stay open over the next
 question.
