@@ -21,13 +21,15 @@ isn't running, the other laptop shows a plain browser error or "502" and no page
 dashboard, and reload. Nothing is lost.
 
 ## What works there, and what doesn't
-The dashboard treats the other laptop exactly like a phone, so it has the phone's limits:
+The dashboard treats the other laptop like a phone, with its limits, except that a wide screen shows **Open and
+fill** and **Read the form**:
 - **Works:** jobs, filters, Ready to Apply, the Tracker (a long lane shows 100 cards at a time), Add, E-mails to
   check, Settings, uploading your resume or a background picture, and Gmail's Sync and Disconnect.
+- **Filling forms with the browser plugin works once the plugin is installed on the other laptop too:** see
+  [submitting.md](submitting.md), "On a second computer". It says what then leaves the main laptop (the key, your
+  answers and the resume PDF, only inside your Tailscale network over https). Without the plugin there, press **Do
+  this on a computer** on a job: Ready to Apply lists it under **To do on a computer** for the main laptop.
 - **Only on the main laptop:**
-  - **Filling forms with the browser plugin.** The plugin only talks to a dashboard on its own computer, so installed
-    on the other laptop it would find nothing. On a job, press **Do this on a computer**: Ready to Apply lists it under
-    **To do on a computer** for the main laptop.
   - **Connecting Gmail.** Google sends you back to the main laptop's own address.
   - **Export to a folder.** It writes files on the main laptop's disk, without encryption.
   - **Changing the phone address**, and the first-password page of a fresh install.
@@ -42,7 +44,7 @@ The dashboard treats the other laptop exactly like a phone, so it has the phone'
   browser save the password.
 - **Lost or sold the other laptop:** first remove it in Tailscale's admin page (**Machines**). Then, on the main laptop,
   open **Settings → Phone** and press **Log out all devices**. It also removes every browser in **Settings → Browser
-  plugin**, so the main laptop's plugin needs a new key.
+  plugin**, the lost laptop's too, so the main laptop's plugin needs a new key.
 
 ## Stop using it
 Remove the other laptop from Tailscale's admin page. Nothing needs to change on the main laptop. To turn off remote

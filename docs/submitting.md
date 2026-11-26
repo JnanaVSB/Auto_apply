@@ -47,7 +47,8 @@ This takes about ten minutes. Menus in Chrome change, so a name here may differ 
 4. **Get a key.** In the dashboard, open **Settings → Browser plugin**. Under **Add a browser**, type a name, such as
    Laptop Chrome, and press **Add**. Copy the key: it is shown only once.
 5. **Connect.** Press the plugin's icon in Chrome (it may be under the puzzle piece), press **Connect**, paste the key
-   and press **Connect** again.
+   and press **Connect** again. Leave **This computer** chosen: the plugin then talks to the dashboard on this
+   computer's port 8765.
 6. **Compare the plugin's ID.** Settings → Browser plugin now shows a Plugin ID. It must match the ID on
    `chrome://extensions`. If it doesn't, remove that browser.
 7. **Close Chrome and open it again, once.** The plugin should still be connected.
@@ -56,8 +57,52 @@ This takes about ten minutes. Menus in Chrome change, so a name here may differ 
 
 **To take a fix:** run the same copy command, then press **Reload** on the plugin at `chrome://extensions`.
 
+## On a second computer
+The plugin can also fill forms on another computer of yours, for example a Mac, while the dashboard and all your data
+stay on the main laptop. The other computer reaches the dashboard through its private Tailscale address, as in
+[second-laptop.md](second-laptop.md). Set that up first: the phone setup on the main laptop, then Tailscale and the
+login on the other computer. This has not been tried on macOS in this project: if a step differs there, follow Chrome's
+own words.
+
+**What leaves the main laptop:** the plugin's key, and during a fill the answers it fills (your name, e-mail, phone and
+the rest you saved) and the resume PDF. They travel only inside your own Tailscale network, over https, and never over
+the open internet. The other computer's Chrome profile keeps the key unencrypted, as on the main laptop.
+
+1. **On the other computer, make a separate Chrome profile** for the plugin alone, as in "Install" step 1.
+2. **Copy the plugin folder there by hand.** Take the `plugin` folder from the project on the main laptop (a USB stick
+   works) and put it in a folder you keep for good, such as `auto-apply-plugin` in your home folder. The folder holds
+   only the plugin's program: no key, no answers, no data.
+3. **Load it.** In that profile, open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and
+   pick that folder. Its version must be **0.2.0** or later. Version 0.1.0 is an old copy and can only reach a
+   dashboard on its own computer.
+4. **Get a key from that computer.** In that profile, open the dashboard's https address, log in, open **Settings →
+   Browser plugin**, add a browser with a name such as Mac Chrome, and copy the key.
+5. **Connect.** Press the plugin's icon, then **Connect**. Choose **Another computer of mine**. Paste the address
+   **copied from Settings → Phone** (it looks like `https://laptop.tail0000.ts.net`), paste the key, and press
+   **Connect**. Chrome asks whether the plugin may reach that one address: allow it. The page then says the key is kept
+   for that address.
+6. **Compare the plugin's ID** in Settings → Browser plugin with the one on `chrome://extensions`, as in "Install".
+
+**Always copy the address from Settings → Phone.** At Connect the plugin sends the key to the address you give it. It
+refuses anything but an `https://….ts.net` address, but such an address could still be someone else's. If a key ever
+went to a wrong place, remove that browser in **Settings → Browser plugin**: the key stops working at once. Then add
+the browser again.
+
+**While you use it:**
+- The main laptop must be on, awake and running the dashboard, and Tailscale must be on on both computers. Otherwise the
+  plugin says it can't reach the dashboard; nothing is lost.
+- **Open and fill** and **Read the form** show on the other computer's screen as on the main laptop. On a phone's
+  screen they stay hidden and the job's box says filling happens on a computer.
+- You still check every form and press Submit yourself: nothing is ever submitted by itself.
+- **Log out all devices** (Settings → Phone) removes every browser, the other computer's too; each then needs a new
+  key.
+
+**To take a fix:** copy the `plugin` folder over again, to the same folder, and press **Reload** on the plugin at
+`chrome://extensions`. Settings → Browser plugin shows each browser's plugin version, so an old copy stands out.
+
 ## Each job
-The plugin works in Chrome only, and only with the dashboard on its normal port, 8765.
+The plugin works in Chrome only: with the dashboard on this computer's port 8765, or on another computer of yours
+through its Tailscale address ("On a second computer").
 
 **Open and fill** is in the job's box, under **Fill the form**. It shows once every decision is answered and a browser
 is connected. It opens the form in a new tab and fills it. Reload this page to see how it went: the box doesn't update
@@ -140,6 +185,8 @@ something false.
 - After a Submit, filled values go into Chrome's form history, the same as typing by hand.
 - Whatever answers on port 8765 gets the key. So a program that takes that port while the dashboard is off would hear
   it. That needs a program already on your laptop, and such a program can usually read the key anyway.
+- On a second computer, the key goes to the address you gave at Connect, and only there. Copy it from Settings →
+  Phone; if it was wrong, remove that browser in Settings → Browser plugin.
 - Someone with the key and a live login could reach the answers of up to the day's limit of jobs each day, until you
   press Remove.
 

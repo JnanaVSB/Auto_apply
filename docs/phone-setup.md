@@ -107,7 +107,9 @@ Some things stay on the laptop:
 - **Connecting Gmail.** Google sends you back to the laptop's own address, so Connect is refused on the phone. Sync,
   Disconnect and the rest of Settings → Gmail work.
 - **Changing the phone address.** The phone shows it but can't change it.
-- **Filling a form with the browser plugin** happens on the laptop.
+- **Filling a form with the browser plugin** happens on a computer: the laptop, or another computer of yours with the
+  plugin installed ([submitting.md](submitting.md), "On a second computer"). On the phone's screen the job's box says
+  so in place of Open and fill.
   On the phone, press **Do this on a computer** on a job: Ready to Apply lists it under To do on a computer until you
   record it as submitted on the laptop, move its Tracker card on from Ready, or take it off.
 
