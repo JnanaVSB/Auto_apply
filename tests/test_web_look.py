@@ -178,9 +178,40 @@ def test_each_tint_has_its_rule_and_the_fallbacks_still_win():
                      "strong": "light-dark(transparent, rgb(0 0 0 / 28%))"}  # fmt: skip
     assert set(rules) | {"faint"} == set(look.TINTS)  # faint is the stylesheet's own --glass
     assert "--glass: light-dark(transparent, rgb(0 0 0 / 9%));" in css
-    assert css.count(":root[data-tint") == 3  # no weightier variant could outrank the fallbacks unseen
+    # no weightier variant could outrank the fallbacks unseen: the only other one is None's picture rule, below
+    assert css.count(":root[data-tint") == 3 + NONE_CLEARS.count(":root[data-tint")
     first = css.index(':root[data-tint="none"]')  # before every fallback that turns the glass solid
     assert first < css.index("--glass: #ffffff;") and first < css.index("--glass: var(--slab);")
+
+
+NONE_CLEARS = """@media not ((prefers-contrast: more) or (prefers-reduced-transparency: reduce)) {
+  :root[data-tint="none"], :root[data-tint="none"][data-field] { --scrim: light-dark(transparent, transparent); }
+}"""
+
+
+def test_none_shows_the_picture_without_its_dimming_and_the_other_tints_keep_it():
+    css = (main.HERE / "static" / "app.css").read_text()
+    assert NONE_CLEARS in css  # kept out of the plain fallbacks; old browsers drop it as they drop every dimming
+    # the per-picture dimmings weigh :root plus one attribute; None's second selector adds one more, so it wins by
+    # weight wherever it is written, and the mode's own dimming on :root alone loses to the first
+    dimmed = re.findall(r'^:root\[data-field="(\w+)"\] \{[^}]*--scrim:', css, re.M)
+    assert sorted(dimmed) == ["clouds", "ice", "river"]
+    assert re.findall(r"--scrim:[^;]+;", css) == [
+        "--scrim: light-dark(transparent, rgb(0 0 0 / 16%));",
+        "--scrim: light-dark(transparent, transparent);",
+        "--scrim: light-dark(transparent, rgb(0 0 0 / 56%));",
+        "--scrim: light-dark(transparent, rgb(0 0 0 / 43%));",
+        "--scrim: light-dark(transparent, rgb(0 0 0 / 24%));",
+    ]  # Faint, Medium and Strong, the own picture and the fallbacks never touch it
+    assert not re.search(r"data-own-field[^{]*\{[^}]*--scrim", css)
+
+
+def test_the_none_words_say_it_clears_the_dimming_too(client):
+    assert look.TINTS["none"] == (
+        "None: the picture as it is, without its dimming (words straight on a bright picture are harder to read)"
+    )
+    page = client.get("/settings").text
+    assert "None also\n    shows the picture without its dimming" in page and look.TINTS["none"] in page
 
 
 def test_a_two_part_cookie_gets_the_default_picture_and_tint(client):

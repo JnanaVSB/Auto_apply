@@ -143,6 +143,13 @@
 :root[data-tint="none"] { --glass: transparent; }
 :root[data-tint="medium"] { --glass: light-dark(transparent, rgb(0 0 0 / 18%)); }
 :root[data-tint="strong"] { --glass: light-dark(transparent, rgb(0 0 0 / 28%)); }
+/* None also shows the picture as it is: no dimming laid over it (--scrim, in body::before), neither the mode's nor
+   a picture's own. The second selector outranks the picture rules below (river, ice, clouds) by weight, not by
+   order; an own picture has no dimming of its own. The plain fallbacks (more contrast, reduce transparency) keep
+   theirs, and light-dark() leaves old browsers' plain page as it was. */
+@media not ((prefers-contrast: more) or (prefers-reduced-transparency: reduce)) {
+  :root[data-tint="none"], :root[data-tint="none"][data-field] { --scrim: light-dark(transparent, transparent); }
+}
 /* Firefox may not draw an SVG filter as a backdrop: it gets the same pieces without the bend. */
 @supports (-moz-appearance: none) {
   :root, :root[data-palette] { --lens: none; }

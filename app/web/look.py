@@ -25,7 +25,7 @@ SCHEMES = {  # the stylesheet's colour schemes (data-palette); "today" is the st
 }
 MODES = {"auto": "Auto (as this device)", "light": "Light", "dark": "Dark"}  # data-theme; the first is the default
 TINTS = {  # how dark the tiles' and the cost bar's glass is on a dark picture (data-tint); light mountains: clear
-    "none": "None: the picture as it is (small words are harder to read over bright pictures)",
+    "none": "None: the picture as it is, without its dimming (words straight on a bright picture are harder to read)",
     "faint": "Faint (default)",
     "medium": "Medium",
     "strong": "Strong",
