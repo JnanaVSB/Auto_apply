@@ -11,10 +11,11 @@
 <p>Each browser with the plugin gets its own key. The plugin fills job forms in that browser.</p>
 <p class="hint">A browser on another computer of yours is added from that computer, through the address in Settings →
   Phone: in its plugin, choose "Another computer of mine" and paste that address, copied from there. Then check here
-  that it shows a Last connected time from just now and the plugin's ID; if not, that plugin is talking to something
+  that it shows today's date under Last connected and the plugin's ID; if not, that plugin is talking to something
   else. A plugin older than 0.2.0 can only reach a dashboard on its own computer. If a plugin was connected to a wrong
-  address, connect it again with the right one first: removing the browser here stops its key but not that
-  plugin.</p>
+  address: add that browser again here for a new key, connect the plugin with it and the address from Settings →
+  Phone, check it shows here, then remove the old entry. Removing an entry alone stops its key, but not a plugin
+  that talks to a wrong place; removing the plugin from Chrome does.</p>
 {% if browsers %}
 <table>
   <thead><tr><th>Browser</th><th>Added</th><th>Last connected</th><th>Plugin version</th><th></th></tr></thead>

@@ -23,9 +23,10 @@ const TRUSTED = { accessLevel: "TRUSTED_CONTEXTS" };
 const NO_DASHBOARD = { status: 0, body: { error: "no-dashboard" } };
 const NOT_PAIRED = { status: 401, body: { error: "no-key" } }; // no key kept: nothing is sent anywhere
 // A call not answered in time counts as "can't reach the dashboard": an asleep computer on Tailscale drops it silently.
-// The resume PDF gets longer, as it can be large on a slow link.
+// The resume PDF gets longer, as it can be large on a slow link, but stays under 30 s: Chrome ends a service worker
+// whose fetch has no answer by then, and the page would get no answer at all.
 const LIMIT_MS = 15_000;
-const FILE_LIMIT_MS = 60_000;
+const FILE_LIMIT_MS = 25_000;
 const MANIFEST = chrome.runtime.getManifest();
 const FORM_ORIGINS = new Set(MANIFEST.content_scripts.flatMap((script) => script.matches.map(originOf)));
 const POPUP_PAGE = chrome.runtime.getURL("popup.html");
@@ -382,7 +383,7 @@ async function pair(message) {
   }
   const old = elsewhere(before); // only a place that passes the rule is named to Chrome
   if (old && old !== kept) await chrome.permissions.remove({ origins: [`${old}/*`] }).catch(() => {});
-  if (before !== kept) await chrome.storage.session.clear();
+  if (before !== kept) await chrome.storage.session.clear().catch(() => {}); // the pair is kept whatever happens here
   return { say: "paired", place: kept };
 }
 

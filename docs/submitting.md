@@ -83,21 +83,27 @@ address too. The other computer's Chrome profile keeps the key unencrypted, as o
    **Connect**. Chrome asks whether the plugin may reach that one address: allow it. The page then says the key is kept
    for that address.
 6. **Check that it reached your dashboard.** On the main laptop's **Settings → Browser plugin**, this browser must now
-   show a **Last connected** time from just now and a **Plugin ID** equal to the one on the other computer's
-   `chrome://extensions`. If it shows neither, the plugin is talking to something else: press **Connect** again with
-   the address copied from Settings → Phone, then remove that browser and add it again.
+   show today's date under **Last connected** and a **Plugin ID** equal to the one on the other computer's
+   `chrome://extensions`. If it shows "No plugin has connected yet", the plugin is talking to something else: follow
+   "If you used a wrong address" below. This check catches a mistyped address, or a place that only takes the key. A
+   device inside your own Tailscale network that passes everything on to your dashboard would pass it too, so it is a
+   check, not a proof.
 
 **Always copy the address from Settings → Phone.** At Connect the plugin sends the key to the address you give it. It
 refuses anything but an `https://….ts.net` address, but such an address could still be someone else's. A wrong place
 that answers like a dashboard gets more than the key: once kept, it becomes the plugin's dashboard. It then sees the
 address of every job form you open in that profile and what you type into those forms, and it can fill them, until
-you connect the plugin again. Removing the browser on your dashboard does **not** stop that.
+the plugin is connected again with a new key. Removing the browser on your dashboard does **not** stop that.
 
-**If you used a wrong address:**
-1. On the other computer, press **Connect** again with the address copied from Settings → Phone (or remove the plugin
-   from Chrome).
-2. Then, on the main laptop, remove that browser in **Settings → Browser plugin**: the key it was given stops working
-   at once. Add the browser again for a new key.
+**If you used a wrong address:** the key you pasted was shown only once, and the plugin doesn't give it back, so
+connecting again needs a new key.
+1. **To stop it at once,** remove the plugin from Chrome on the other computer (`chrome://extensions`, **Remove**).
+   Load it again and pair it as above, from step 3.
+2. **Or, keeping the plugin:** on the main laptop, add this browser again in **Settings → Browser plugin** for a new
+   key. On the other computer, press **Connect** with that new key and the address copied from Settings → Phone, and
+   check it arrived (step 6).
+3. **Then,** on the main laptop, remove the **old** entry for that browser in Settings → Browser plugin: the key the
+   wrong place got stops working at once.
 
 **While you use it:**
 - The main laptop must be on, awake and running the dashboard, and Tailscale must be on on both computers. Otherwise the

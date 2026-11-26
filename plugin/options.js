@@ -17,7 +17,7 @@ function elsewhere(typed) {
 
 const WORDS = new Map([
   ["not-connected", "Not connected yet."],
-  ["broken", "The kept address can't be used, so nothing is sent: press Connect again with the address copied from Settings → Phone."],
+  ["broken", "The kept address can't be used, so nothing is sent: add this browser again in Settings → Browser plugin for a new key, then press Connect with it and the address copied from Settings → Phone."],
   ["bad-key", "That doesn't look like a key. Copy it again from Settings → Browser plugin."],
   ["bad-place", "That address isn't one this plugin will use. Copy it from Settings → Phone: it looks like https://laptop.tail0000.ts.net, with nothing after it."],
   ["no-permission", "Chrome's permission for that address wasn't given, so nothing new was kept. Press Connect again and allow it."],
@@ -28,33 +28,34 @@ const WORDS = new Map([
   ["storage", "The key couldn't be saved, so nothing new was kept. Try again."],
 ]);
 const FAILED = "Something went wrong, so nothing new was kept. Try again.";
+// Said once, right after a Connect to another computer: a pairing made weeks ago isn't "today"
+const CHECK = "Now check it there: on the main laptop, Settings → Browser plugin must show this browser with today's date under Last connected and its Plugin ID. If it doesn't, this plugin is talking to something else: add this browser again there for a new key, press Connect with it and the address copied from Settings → Phone, then remove the old entry there.";
 const part = (id) => document.getElementById(id);
 const key = part("key");
 const line = part("status");
 
-// Where a kept key goes, in words, and the form set to match it.
-function draw(answer) {
+// Where a kept key goes, in words, and the form set to match it; after a press to another computer, the check too.
+function draw(answer, pressed = false) {
   if (answer?.say !== "paired") {
     line.textContent = WORDS.get(answer?.say) ?? FAILED;
     return;
   }
   const place = typeof answer.place === "string" ? elsewhere(answer.place) : "";
-  line.textContent = place
-    ? `Connected: a key is kept for the dashboard at ${place}. Now check it there: on the main laptop, Settings → Browser plugin must show this browser with a Last connected time from just now and its Plugin ID. If it doesn't, this plugin is talking to something else: connect again with the address copied from Settings → Phone.`
-    : "Connected: a key is kept for the dashboard on this computer.";
+  line.textContent = place ? `Connected: a key is kept for the dashboard at ${place}.` : "Connected: a key is kept for the dashboard on this computer.";
+  if (pressed && place) line.textContent += ` ${CHECK}`;
   part(place ? "far" : "here").checked = true;
   part("place").value = place;
 }
 
-async function ask(message) {
+async function ask(message, pressed = false) {
   const answer = await chrome.runtime.sendMessage(message).catch(() => undefined);
-  draw(answer);
+  draw(answer, pressed);
   return answer;
 }
 
-// An address typed means another computer.
+// An address typed means another computer; emptying the box changes nothing.
 part("place").addEventListener("input", () => {
-  part("far").checked = true;
+  if (part("place").value.trim()) part("far").checked = true;
 });
 
 // One press at a time: a second one waits for the first to be answered.
@@ -82,7 +83,7 @@ async function connect() {
     line.textContent = WORDS.get("no-permission");
     return;
   }
-  const answer = await ask({ do: "pair", key: pasted, place });
+  const answer = await ask({ do: "pair", key: pasted, place }, true);
   // The key is shown once on the dashboard, so it stays in its box for another try on any other answer
   if (answer?.say === "paired" || answer?.say === "bad-key") key.value = "";
 }

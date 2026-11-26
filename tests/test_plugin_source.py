@@ -151,7 +151,7 @@ def test_another_computer_is_only_ever_asked_for_one_address_at_a_time(manifest)
     assert (
         press.index("elsewhere(")
         < press.index("permissions.request({ origins: [`${place}/*`] })")
-        < press.index('ask({ do: "pair", key: pasted, place })')
+        < press.index('ask({ do: "pair", key: pasted, place }, true)')
     )  # the one cleaned address, asked for on the press, before the key goes anywhere
     click = code(OPTIONS).partition('part("connect").addEventListener("click", async () => {')[2]
     assert (
@@ -166,7 +166,18 @@ def test_the_key_box_keeps_the_key_until_it_is_kept_or_refused_as_a_key():
     press = code(OPTIONS).partition("async function connect() {")[2]
     assert press.count('key.value = ""') == 1 and press.index('ask({ do: "pair"') < press.index('key.value = ""')
     assert 'if (answer?.say === "paired" || answer?.say === "bad-key") key.value = "";' in press
-    assert 'part("place").addEventListener("input", () => {\n  part("far").checked = true;' in code(OPTIONS)
+    listener = code(OPTIONS).partition('part("place").addEventListener("input", () => {')[2].partition("});")[0]
+    # only a typed address picks another computer: emptying the box doesn't
+    assert listener.strip() == 'if (part("place").value.trim()) part("far").checked = true;'
+
+
+def test_the_check_is_said_right_after_a_connect_and_says_how_to_put_it_right():
+    options = code(OPTIONS)
+    assert "if (pressed && place) line.textContent += ` ${CHECK}`;" in options
+    assert 'ask({ do: "pair", key: pasted, place }, true)' in options and 'ask({ do: "paired" });' in options
+    check = re.search(r'^const CHECK = "(.*)";$', options, re.M)[1]
+    assert "today's date under Last connected" in check and "add this browser again there for a new key" in check
+    assert "remove the old entry" in check and "just now" not in options
 
 
 def test_nothing_is_open_to_pages_or_other_plugins_and_no_id_is_fixed(manifest):
@@ -334,7 +345,8 @@ def test_the_key_goes_only_where_it_was_kept_for():
 
 def test_every_call_has_a_time_limit_that_reads_as_not_reached(manifest):
     assert 'signal: AbortSignal.timeout(route === "file" ? FILE_LIMIT_MS : LIMIT_MS),' in function("send")
-    assert "const LIMIT_MS = 15_000;" in code(BACKGROUND) and "const FILE_LIMIT_MS = 60_000;" in code(BACKGROUND)
+    limits = dict(re.findall(r"^const (LIMIT_MS|FILE_LIMIT_MS) = ([0-9_]+);$", code(BACKGROUND), re.M))
+    assert limits == {"LIMIT_MS": "15_000", "FILE_LIMIT_MS": "25_000"}  # under Chrome's 30 s for a worker's fetch
     assert "return NO_DASHBOARD;" in function("send").partition("catch {")[2]  # a call cut off is "can't reach"
     assert int(manifest["minimum_chrome_version"]) >= 103  # AbortSignal.timeout is in Chrome from 103
 
@@ -433,7 +445,7 @@ def test_storage_is_locked_before_the_key_is_saved():
         < pair.index("storage.local.set({ key, place: kept })")
         < pair.index("const old = elsewhere(before);")
         < pair.index("permissions.remove({ origins: [`${old}/*`] })")
-        < pair.index("if (before !== kept) await chrome.storage.session.clear();")
+        < pair.index("if (before !== kept) await chrome.storage.session.clear().catch(() => {});")
     )  # the old place's permission (checked by the rule first) and the tabs' records go only once the new pair is kept
     assert "${before}" not in pair
     assert code(BACKGROUND).count("storage.local.set(") == 1
