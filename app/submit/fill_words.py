@@ -24,7 +24,7 @@ APPLIED_LIKE = """SELECT other.id, s.submitted_on, 1 FROM jobs this
         JOIN submissions s ON s.job_id = other.id
     WHERE this.id = ?1 AND this.match_key NOT GLOB '|*' AND this.match_key NOT GLOB '*||*'
     UNION ALL
-    SELECT other.id, substr(f.left_on, 1, 10), 0 FROM jobs this
+    SELECT other.id, f.left_on, 0 FROM jobs this
         JOIN jobs other ON other.match_key = this.match_key AND other.id != this.id
         JOIN fills f ON f.id = (SELECT max(id) FROM fills WHERE job_id = other.id)
     WHERE this.id = ?1 AND this.match_key NOT GLOB '|*' AND this.match_key NOT GLOB '*||*' AND f.left_on IS NOT NULL
@@ -143,9 +143,13 @@ def recent(conn: sqlcipher3.Connection, limit: int = 20) -> list[dict]:
 
 def applied_like(conn: sqlcipher3.Connection, job_id: int) -> dict | None:
     """Another job like this one (the same company, title and places) that you applied to, or may have: its number,
-    the day and whether a record says so; None if there is none. Only words: it blocks nothing."""
+    the day (a record's own, or the laptop's day of the move) and whether a record says so; None if there is none.
+    Only words: it blocks nothing."""
     row = conn.execute(APPLIED_LIKE, (job_id,)).fetchone()
-    return None if row is None else {"id": row[0], "on": row[1], "recorded": bool(row[2])}
+    if row is None:
+        return None
+    day = row[1] if row[2] else datetime.fromisoformat(row[1]).astimezone().date().isoformat()
+    return {"id": row[0], "on": day, "recorded": bool(row[2])}
 
 
 def total(conn: sqlcipher3.Connection) -> int:

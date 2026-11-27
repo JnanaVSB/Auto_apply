@@ -315,8 +315,9 @@ def test_the_job_looks_sent_only_after_a_press_moments_before_and_another_page_o
     ticket = answered(door, conn, data_dir, job)
     if case != "no press":
         assert ok(report(door, ticket, "clicked", values=[VALUE]))
-    waited = {"after 2 minutes": fills.THANKS_SECONDS + 1, "no recent login": security.IDLE_SECONDS + 1}
-    clock.now += waited.get(case, 0)
+    if case == "no recent login":
+        log_out(owner)  # moments after the press, which is still fresh: only the login is missing
+    clock.now += fills.THANKS_SECONDS + 1 if case == "after 2 minutes" else 0
     after = {
         "the form's own page": "https://job-boards.greenhouse.io/embed/job_app",
         "another site": "https://thanks.example/embed/job_app/confirmation",

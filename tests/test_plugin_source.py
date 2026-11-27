@@ -127,7 +127,7 @@ def test_comments_are_taken_out_and_strings_stay():
 
 
 def test_the_manifest_s_frame(manifest):
-    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.4.0")
+    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.4.1")
     assert manifest["minimum_chrome_version"] == "120"
     assert manifest["background"] == {"service_worker": "background.js"}
     assert manifest["action"]["default_popup"] == "popup.html"
@@ -1001,7 +1001,11 @@ def test_where_the_tab_went_after_a_press_is_sent_as_its_site_and_path_alone():
     moved = function("movedOn")
     assert "record.clickedAt" in moved and "Date.now() - record.clickedAt > PRESS_MS" in moved
     assert "originOf(tab.url) !== originOf(record.address)" in moved
-    assert "went.pathname === new URL(record.address).pathname ? null : went.origin + went.pathname" in moved
+    assert "pageOf(went.pathname) === pageOf(new URL(record.address).pathname)" in moved
+    assert "? null : went.origin + went.pathname" in moved
+    page = function("pageOf")  # the same page as the dashboard's fills._page says
+    assert ".replace(/%[0-9a-f]{2}/gi," in page and "String.fromCharCode(parseInt(code.slice(1), 16))" in page
+    assert '.replace(/\\/+$/, "").toLowerCase()' in page
     assert "search" not in moved and "hash" not in moved and "href" not in moved  # never the part after ? or #
     assert "const PRESS_MS = 2 * 60_000;" in code(BACKGROUND)
     assert "...(after ? { after } : {})" in function("leftForm")

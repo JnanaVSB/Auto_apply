@@ -78,6 +78,15 @@ def test_a_job_like_one_that_only_looks_sent_says_may_have(owner, conn, stop_kin
     assert ("It looks sent, and isn't recorded yet." in said) is says
 
 
+def test_may_have_applied_says_the_laptop_s_own_day(owner, conn, phoenix):
+    with conn:
+        old = add_job(conn, "ML Intern")
+        conn.execute(SENT, (old, "2026-11-27T00:29:00+00:00", "gone", "2026-11-27T00:30:00+00:00"))  # 17:30 there
+        new = add_job(conn, "ML Intern")
+    said = page(owner, new)
+    assert "You may have applied to a job like this (the same company, title and places) on 2026-11-26" in said
+
+
 def test_a_record_comes_before_a_job_that_only_looks_sent(owner, conn):
     with conn:
         recorded = add_job(conn, "ML Intern")

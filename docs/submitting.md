@@ -212,15 +212,23 @@ questions, the box says how many went. If it finds under half of them, the saved
   counts towards the day's fills, because your answers did go to the page.
 - **Closing the tab** records nothing. You can still say what happened afterwards, in the job's box.
 - **This application looks sent.** After your press of Submit, the form's tab moved on to another page of the same
-  site within 2 minutes, while you were logged in to the dashboard (plugin 0.4.0 or later). Open and fill and the
+  site within 2 minutes, while you were logged in to the dashboard (plugin 0.4.1 or later). Open and fill and the
   toolbar's Fill then wait for you, so the job isn't filled again by mistake. **I submitted it** records it as above;
   **I didn't send it** takes the mark away, and the job can be filled again at once. Nothing is recorded by itself:
   the site may have shown an error page, or the page may have moved on for another reason. A reload of the form's own
-  page doesn't count, and neither does a page on another site. On Ashby a press isn't noticed, so a job there never
-  looks sent by itself.
-- **What is kept of that page:** its site and path only, never the part after ? or # and nothing on the page; each
-  part of the path that holds a digit is kept as \*, so an application's number stays out. The job's box shows it. It
-  stays with that fill in your encrypted database, like the rest of the fill's line.
+  page doesn't count (also with a / added, in capitals or with %XX for a letter), and neither does a page on another
+  site. On Ashby a press isn't noticed, so a job there never looks sent by itself.
+- **If the form reloads or changes its address before the site's own answer, nothing is marked:** the fill ends there,
+  so press **I submitted it** yourself if the site took it.
+- **What is kept of that page:** its site and path only, never the part after ? or # and nothing on the page. A part
+  of the path is kept only if it is a short plain word: small letters a to z, - and \_, at most 24 of them, such as
+  thanks, thank-you, confirmation or job_app. Every other part is kept as \*: anything with a digit, a capital, a dot,
+  an @ or another sign, so an application's number, an e-mail or a token stays out. A name written as small letters
+  and -, such as jane-doe, is a plain word and stays. The job's box shows it. It stays with that fill in your encrypted
+  database, like the rest of the fill's line, also after **I didn't send it**.
+- **You applied to a job like this.** A job's page says so when another job has the same company, title and places
+  (a repost, or the same job on another board) and you recorded it, or it looks sent ("You may have applied"), with
+  that day and a link to it. A job with no company or no title never matches. It is only a warning: it stops nothing.
 
 **Recording by itself** is off for every site. A site can be switched on only after a first real application there has
 shown what its thank-you page looks like. Once on, the app records by itself if that page follows your own press of

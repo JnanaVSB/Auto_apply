@@ -339,11 +339,19 @@ async function saidThanks(tabId, record) {
 }
 
 // After your press of Submit (less than 2 minutes before, as the dashboard checks again), the page the tab moved on to
-// on the form's own site: its address without ? or #, never anything on the page. A reload of the form isn't one.
+// on the form's own site: its address without ? or #, never anything on the page. A reload of the form isn't one, nor
+// is its own path with a / added, in capitals or with %XX for a letter. The dashboard trims what it keeps.
 function movedOn(record, tab) {
   if (!record.clickedAt || Date.now() - record.clickedAt > PRESS_MS || originOf(tab.url) !== originOf(record.address)) return null;
   const went = new URL(tab.url);
-  return went.pathname === new URL(record.address).pathname ? null : went.origin + went.pathname;
+  return pageOf(went.pathname) === pageOf(new URL(record.address).pathname) ? null : went.origin + went.pathname;
+}
+
+// A path as the dashboard compares it too (fills._page): each %XX read as that one character, no / at the end, in
+// small letters.
+function pageOf(path) {
+  const read = path.replace(/%[0-9a-f]{2}/gi, (code) => String.fromCharCode(parseInt(code.slice(1), 16)));
+  return read.replace(/\/+$/, "").toLowerCase();
 }
 
 function atThanksPage(record, tab) {

@@ -899,6 +899,23 @@ def test_nothing_that_holds_a_fill_s_changes_logs():
         ("https://job-boards.greenhouse.io/embed/job_app/confirmation", "https://job-boards.greenhouse.io/embed/job_app/confirmation"),
         ("https://job-boards.greenhouse.io/acme/jobs/4012345/confirmation", "https://job-boards.greenhouse.io/acme/jobs/*/confirmation"),
         ("https://job-boards.greenhouse.io/a1b2-c3/thanks", "https://job-boards.greenhouse.io/*/thanks"),
+        ("https://job-boards.greenhouse.io/applications/thank-you", "https://job-boards.greenhouse.io/applications/thank-you"),
+        ("https://job-boards.greenhouse.io/thanks/jane.doe@example.com", "https://job-boards.greenhouse.io/thanks/*"),
+        ("https://job-boards.greenhouse.io/token/AbCdEfGhIjKlMnOp", "https://job-boards.greenhouse.io/token/*"),
+        ("https://job-boards.greenhouse.io/acme/x;jsessionid=AbCdEf/thanks", "https://job-boards.greenhouse.io/acme/*/thanks"),
+        ("https://job-boards.greenhouse.io/<script>alert('x')</script>", "https://job-boards.greenhouse.io/*/*"),
+        ("https://job-boards.greenhouse.io/NOT-SENT--press-again", "https://job-boards.greenhouse.io/*"),
+        ("https://job-boards.greenhouse.io/applications/jane-doe/thanks", "https://job-boards.greenhouse.io/applications/jane-doe/thanks"),
+        ("https://job-boards.greenhouse.io/" + "a" * 24, "https://job-boards.greenhouse.io/" + "a" * 24),
+        ("https://job-boards.greenhouse.io/" + "a" * 25, "https://job-boards.greenhouse.io/*"),
+        ("https://job-boards.greenhouse.io/embed/job_app/", None),  # the form's own page with a / added
+        ("https://job-boards.greenhouse.io/Embed/JOB_APP", None),  # in capitals
+        ("https://job-boards.greenhouse.io/embed/job_%61pp", None),  # with %61 for its a
+        ("https://job-boards.greenhouse.io/a\x7fb", None),  # DEL, as the other control characters
+        ("https://job-boards.greenhouse.io@evil.example/thanks", None),
+        ("https://evil@job-boards.greenhouse.io/thanks", None),
+        ("https://job-boards.greenhouse.io:443/thanks", None),
+        ("https://Job-Boards.greenhouse.io/thanks", None),
         ("https://job-boards.greenhouse.io/embed/job_app", None),  # the form's own page: a reload, or an error there
         ("https://job-boards.greenhouse.io/embed/job_app/confirmation?application=9", None),
         ("https://job-boards.greenhouse.io/embed/job_app/confirmation#done", None),

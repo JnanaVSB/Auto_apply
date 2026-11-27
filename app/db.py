@@ -811,7 +811,8 @@ UPGRADES = (
     """,
     """
     -- Where the form's tab went right after your press of Submit, when it moved on to another page of the same site
-    -- within 2 minutes: the site and path only (never the part after ? or #), each path part holding a digit as *.
+    -- within 2 minutes: the site and path only (never the part after ? or #); a part that isn't a short plain word
+    -- (fills.KEPT_PART) as *. From the first saved version on, so older rows may hold a part with no digit whole.
     -- The job then looks sent until you say whether it was; nothing is recorded by itself. NULL otherwise.
     ALTER TABLE fills ADD COLUMN left_to TEXT;
     ALTER TABLE fills ADD COLUMN left_on TEXT;  -- when
