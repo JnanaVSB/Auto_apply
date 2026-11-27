@@ -4,6 +4,9 @@
 <p><a href="{{ back }}">Back to the list</a></p>
 <h1>{{ job.title }}</h1>
 <p class="company">{{ job.company }}</p>
+{% if like %}<p class="hint" role="note">{{ "You applied" if like.recorded else "You may have applied" }} to a job like this
+  (the same company, title and places) on {{ like.on }}: <a href="/jobs/{{ like.id }}">see that job</a>.{% if not
+  like.recorded %} It looks sent, and isn't recorded yet.{% endif %}</p>{% endif %}
 
 <p class="apply">
   {% include "posting_link.html" %}
