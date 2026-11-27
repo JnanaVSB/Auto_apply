@@ -292,8 +292,8 @@ def add_routes(app: FastAPI, data_dir: Path) -> None:
             )
         if reading:
             tickets.reread(conn, ticket, values, state == "clicked")
-        elif leaving:
-            tickets.gone(conn, ticket)
+        elif leaving:  # where it went counts only with the dashboard's own login, as a thank-you would
+            tickets.gone(conn, ticket, body.get("after") if request.app.state.logins.live(IDLE_SECONDS) else None)
         elif not ticket.reported:
             said = tickets.report(conn, ticket, stop, list(values), left)  # only the keys: an answer goes no further
             if said:  # what the plugin left for you, in the app's own words; nothing to say, nothing sent

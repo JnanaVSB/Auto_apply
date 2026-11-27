@@ -846,6 +846,35 @@ def test_version_31_adds_the_apply_personally_mark_to_jobs_and_changes_nothing_e
         assert sorted(path.glob(f"{db.DB_FILE}.bak-v*")) == backups
 
 
+def test_version_32_adds_where_a_tab_went_after_a_press_to_fills_and_changes_nothing_else(tmp_path, monkeypatch):
+    path = tmp_path / "upgraded"
+    with monkeypatch.context() as version_31:
+        version_31.setattr(db, "UPGRADES", db.UPGRADES[:31])
+        version_31.setattr(db, "SCHEMA_VERSION", 31)
+        db.setup(path, MASTER_PASSWORD)
+        with closing(db.connect(path)) as conn:
+            with conn:
+                _scored_job(conn)
+                conn.execute(
+                    "INSERT INTO fills (job_id, address, started_on, toolbar, state) VALUES (1, 'a', 'now', 0, 'sent')"
+                )
+            before = _everything(conn)
+            old = [row[1] for row in conn.execute("PRAGMA table_info(fills)")]
+    with monkeypatch.context() as version_32:
+        version_32.setattr(db, "UPGRADES", db.UPGRADES[:32])
+        version_32.setattr(db, "SCHEMA_VERSION", 32)
+        with closing(db.connect(path)) as conn:  # a database from before opens, is backed up, then gains two columns
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == 32
+            found, rows = _everything(conn)
+            assert [row for row in found if row[1] != "fills"] == [row for row in before[0] if row[1] != "fills"]
+            assert {name: rows[name] for name in rows if name != "fills"} == {
+                name: before[1][name] for name in before[1] if name != "fills"
+            }
+            assert [row[1] for row in conn.execute("PRAGMA table_info(fills)")] == [*old, "left_to", "left_on"]
+            assert rows["fills"] == [(*before[1]["fills"][0], None, None)]  # an old fill looks sent nowhere
+        assert [backup.name for backup in path.glob(f"{db.DB_FILE}.bak-v*")] == [f"{db.DB_FILE}.bak-v31"]
+
+
 def _scored_job(conn) -> None:
     """One job with a quick check and an AI score, both up to date."""
     conn.execute(

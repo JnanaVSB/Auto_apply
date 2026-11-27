@@ -10,12 +10,27 @@ from app.collect import now
 
 SIGN_DAYS = 7  # how far back the first page counts toolbar fills
 LATEST = """SELECT started_on, toolbar, browser, state, stop_kind, changes, filled, files, taken_on, checked_on,
-    clicked_on FROM fills WHERE job_id = ? ORDER BY id DESC LIMIT 1"""
+    clicked_on, left_to, left_on FROM fills WHERE job_id = ? ORDER BY id DESC LIMIT 1"""
 TOOLBAR_FILLS = "SELECT count(*) FROM fills WHERE toolbar = 1 AND started_on >= ?"
 ALL_FILLS = "SELECT count(*) FROM fills JOIN jobs ON jobs.id = fills.job_id"
 RECENT = """SELECT fills.started_on, fills.toolbar, fills.browser, fills.state, fills.stop_kind, fills.changes,
     fills.filled, fills.files, fills.taken_on, fills.checked_on, fills.clicked_on, jobs.id, jobs.title, jobs.company
     FROM fills JOIN jobs ON jobs.id = fills.job_id ORDER BY fills.id DESC LIMIT ?"""
+# Another job with the same company, title and places (its match key) that you applied to, or that only looks sent
+# (its newest fill moved on after your press, and you haven't said "I didn't send it"): a record first, then the newest.
+# Only when this job's key has a company and a title: a job added by hand has neither, and its key is "||"
+APPLIED_LIKE = """SELECT other.id, s.submitted_on, 1 FROM jobs this
+        JOIN jobs other ON other.match_key = this.match_key AND other.id != this.id
+        JOIN submissions s ON s.job_id = other.id
+    WHERE this.id = ?1 AND this.match_key NOT GLOB '|*' AND this.match_key NOT GLOB '*||*'
+    UNION ALL
+    SELECT other.id, substr(f.left_on, 1, 10), 0 FROM jobs this
+        JOIN jobs other ON other.match_key = this.match_key AND other.id != this.id
+        JOIN fills f ON f.id = (SELECT max(id) FROM fills WHERE job_id = other.id)
+    WHERE this.id = ?1 AND this.match_key NOT GLOB '|*' AND this.match_key NOT GLOB '*||*' AND f.left_on IS NOT NULL
+        AND f.stop_kind IS NOT 'not-sent'
+        AND NOT EXISTS (SELECT 1 FROM submissions WHERE job_id = other.id)
+    ORDER BY 3 DESC, 2 DESC LIMIT 1"""
 UNEXPECTED_PAGE, TOO_MANY_FIELDS, NOTHING_TO_FILL = "unexpected-page", "too-many-fields", "nothing-to-fill"
 BOT_CHECK, LIMIT, CANT_SET = "bot-check", "limit", "cant-set"
 BROWSER_REMOVED, REPLACED, SUBMITTED, LOGGED_OUT = "browser-removed", "replaced", "submitted", "logged-out"
@@ -109,9 +124,13 @@ def moment(stamp: str | None) -> str | None:
 
 
 def latest(conn: sqlcipher3.Connection, job_id: int) -> dict | None:
-    """The job's newest fill, in plain words; None before its first."""
+    """The job's newest fill, in plain words, with where its tab went after your press while it looks sent; None
+    before its first."""
     row = conn.execute(LATEST, (job_id,)).fetchone()
-    return _plain(row) if row else None
+    if row is None:
+        return None
+    left_to, left_on = row[11:]
+    return _plain(row[:11]) | {"looks_sent_to": left_to if left_on and row[4] != NOT_SENT else None}
 
 
 def recent(conn: sqlcipher3.Connection, limit: int = 20) -> list[dict]:
@@ -120,6 +139,13 @@ def recent(conn: sqlcipher3.Connection, limit: int = 20) -> list[dict]:
         _plain(row[:11]) | {"job": row[11], "title": row[12], "company": row[13]}
         for row in conn.execute(RECENT, (limit,))
     ]
+
+
+def applied_like(conn: sqlcipher3.Connection, job_id: int) -> dict | None:
+    """Another job like this one (the same company, title and places) that you applied to, or may have: its number,
+    the day and whether a record says so; None if there is none. Only words: it blocks nothing."""
+    row = conn.execute(APPLIED_LIKE, (job_id,)).fetchone()
+    return None if row is None else {"id": row[0], "on": row[1], "recorded": bool(row[2])}
 
 
 def total(conn: sqlcipher3.Connection) -> int:

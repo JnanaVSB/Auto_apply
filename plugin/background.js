@@ -28,6 +28,7 @@ const PROOF_LABEL = "auto_apply proof v1"; // the same words in app/web/plugin.p
 // whose fetch has no answer by then, and the page would get no answer at all.
 const LIMIT_MS = 15_000;
 const FILE_LIMIT_MS = 25_000;
+const PRESS_MS = 2 * 60_000; // how long after your press of Submit the page it moves on to counts
 const MANIFEST = chrome.runtime.getManifest();
 const FORM_ORIGINS = new Set(MANIFEST.content_scripts.flatMap((script) => script.matches.map(originOf)));
 const POPUP_PAGE = chrome.runtime.getURL("popup.html");
@@ -337,14 +338,22 @@ async function saidThanks(tabId, record) {
   if (latest) await keep(tabId, { ...latest, said: { ...latest.said, recorded: true } });
 }
 
+// After your press of Submit (less than 2 minutes before, as the dashboard checks again), the page the tab moved on to
+// on the form's own site: its address without ? or #, never anything on the page. A reload of the form isn't one.
+function movedOn(record, tab) {
+  if (!record.clickedAt || Date.now() - record.clickedAt > PRESS_MS || originOf(tab.url) !== originOf(record.address)) return null;
+  const went = new URL(tab.url);
+  return went.pathname === new URL(record.address).pathname ? null : went.origin + went.pathname;
+}
+
 function atThanksPage(record, tab) {
   if (!record.thanks || !record.clickedAt) return false;
   return originOf(tab.url) === originOf(record.address) && new URL(tab.url).pathname.endsWith(record.thanks);
 }
 
-async function leftForm(tabId) {
+async function leftForm(tabId, after = null) {
   const record = await recordOf(tabId);
-  if (record?.ticket) await call("report", { ticket: record.ticket, state: "gone", values: [], left: [] });
+  if (record?.ticket) await call("report", { ticket: record.ticket, state: "gone", values: [], left: [], ...(after ? { after } : {}) });
 }
 
 // No call and no wait between the look and the save, and the page that sent this is still there: the tab hasn't left.
@@ -478,7 +487,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
   const record = await recordOf(tabId);
   if (!record?.ticket || tab.url === record.address) return;
   if (atThanksPage(record, tab)) await saidThanks(tabId, record);
-  await leftForm(tabId);
+  await leftForm(tabId, movedOn(record, tab));
   const latest = await recordOf(tabId); // it may have landed on another form with a new ticket during that call
   if (latest?.ticket === record.ticket) await keep(tabId, noTicket(latest));
 });

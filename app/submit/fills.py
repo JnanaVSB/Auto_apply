@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import sqlcipher3
 
@@ -85,6 +86,12 @@ READ = "UPDATE fills SET values_read = ?, checked_on = ? WHERE id = ?"
 CLICKED = "UPDATE fills SET clicked_on = ? WHERE id = ?"
 ALL_WIPED = "UPDATE fills SET values_read = NULL, checked_on = NULL"
 # Only the job's newest row: a newer press that is still waiting is left alone
+# The job looks sent: its newest fill moved on after your press, and you haven't said "I didn't send it"
+LOOKS_SENT = """SELECT 1 FROM fills WHERE id = (SELECT max(id) FROM fills WHERE job_id = ?)
+    AND left_on IS NOT NULL AND stop_kind IS NOT 'not-sent'"""
+LEFT_TO = "UPDATE fills SET left_to = ?, left_on = ? WHERE id = ?"
+LOOKED_SENT = "This application looks sent: below, say whether the site took it."
+MAX_LEFT_TO = 500  # characters of the address a browser may give
 UNSENT = """UPDATE fills SET stop_kind = ?, values_read = NULL, checked_on = NULL WHERE state IN ('sent', 'filled')
     AND id = (SELECT max(id) FROM fills WHERE job_id = ?)"""
 
@@ -120,6 +127,8 @@ def why_not(conn: sqlcipher3.Connection, job: dict, found: preview.Preview | Non
     nothing new. `found` is the job's preview. The box, the press and /plugin/fill all ask here."""
     if form_address(job) is None or found is None or record.recorded(conn, job["id"]):
         return ""
+    if conn.execute(LOOKS_SENT, (job["id"],)).fetchone():  # free repeats included: you say first
+        return LOOKED_SENT
     if found.open:
         return ANSWER_FIRST
     if conn.execute(CONNECTED).fetchone() is None:
@@ -470,9 +479,15 @@ class Tickets:
             self._end(conn, [(ticket, THANKED)])
         return True
 
-    def gone(self, conn: sqlcipher3.Connection, ticket: Ticket) -> None:
-        """The form's tab closed or moved on: the fill ends, its read stays and nothing is recorded."""
+    def gone(self, conn: sqlcipher3.Connection, ticket: Ticket, left_to: str | None = None) -> None:
+        """The form's tab closed or moved on: the fill ends, its read stays and nothing is recorded. Where it went is
+        kept, and the job looks sent, only when your press of Submit was reported less than 2 minutes before and the
+        browser says it went to another page of the form's own site (see moved_on)."""
+        pressed = ticket.clicked is not None and self.clock() - ticket.clicked <= THANKS_SECONDS
+        where = moved_on(ticket.address, left_to) if pressed else None
         with conn:
+            if where:
+                conn.execute(LEFT_TO, (where, now(), ticket.fill))
             self._end(conn, [(ticket, GONE)])
 
     def not_sent(self, conn: sqlcipher3.Connection, job_id: int) -> None:
@@ -556,6 +571,24 @@ def _unused(conn: sqlcipher3.Connection, job_id: int, moment: str) -> int | None
     """The row of the job's fill made today that no browser took, even if its ticket has gone: nothing went out."""
     row = conn.execute(UNUSED, (job_id, _midnight(moment), moment)).fetchone()
     return row[0] if row else None
+
+
+def moved_on(form: str, address: object) -> str | None:
+    """The page the form's tab moved on to, as kept: the form's own site, another path, no ? or # part, and each path
+    part holding a digit written as * (an application's number stays out). None for anything else, a reload of the
+    form's own page included."""
+    if not isinstance(address, str) or not address.isascii() or len(address) > MAX_LEFT_TO or "?" in address:
+        return None
+    if "#" in address or any(ord(letter) < 33 for letter in address):
+        return None
+    try:
+        went, came = urlsplit(address), urlsplit(form)
+    except ValueError:
+        return None
+    if (went.scheme, went.netloc) != ("https", came.netloc) or not went.path.startswith("/") or went.path == came.path:
+        return None
+    path = "/".join("*" if any(letter.isdigit() for letter in part) else part for part in went.path.split("/"))
+    return f"https://{went.netloc}{path}"
 
 
 def _midnight(moment: str) -> str:

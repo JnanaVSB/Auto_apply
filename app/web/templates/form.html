@@ -202,7 +202,12 @@
   {% for label, address in papers %}<a href="{{ address }}" target="_blank" rel="noopener">{{ label }}</a>{{ " · " if not loop.last }}{% endfor %}
 
   {% if not record %}
-  {% if last_fill and last_fill.looks_sent %}<p role="status">It looks sent. If the site took it, press I submitted it.</p>{% endif %}
+  {% if last_fill and last_fill.looks_sent_to %}<p role="status">This application looks sent: after your press of Submit,
+    the page moved on to <code class="address">{{ last_fill.looks_sent_to }}</code>. Open and fill waits until you say:
+    if the site took it, press I submitted it; if not, press I didn't send it, and the job can be filled again.</p>
+  {% elif last_fill and last_fill.looks_sent %}<p role="status">It looks sent. If the site took it, press I submitted it.</p>{% endif %}
+  {% if "jobs.ashbyhq.com/" in job.apply_url %}<p class="muted">On Ashby a press of Submit isn't noticed, so this job
+    never looks sent by itself: after you apply, press I submitted it.</p>{% endif %}
   {% call form_to("submitted") %}
     <label>Date you applied <input type="date" name="on" value="{{ today }}"></label>
     <button type="submit">I submitted it</button>{% endcall %}

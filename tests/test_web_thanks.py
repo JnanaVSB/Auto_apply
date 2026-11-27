@@ -4,12 +4,14 @@ so each test here switches one on by hand. Made-up jobs and forms; nothing here 
 
 from dataclasses import replace
 from datetime import date
+from pathlib import Path
 
 import pytest
-from helpers import csrf, log_in, one
+from helpers import box, csrf, log_in, one
 from test_web_plugin import (
     BAD_KEYS,
     BAD_VALUES,
+    FILL,
     KNOWN,
     LEFT,
     OTHER_PLUGIN,
@@ -21,6 +23,7 @@ from test_web_plugin import (
     door,  # noqa: F401
     fill_rows,
     held,
+    limits,  # noqa: F401 (a fixture: the settings file the job's box and /plugin/fill read)
     log_out,
     ok,
     owner,  # noqa: F401
@@ -34,8 +37,9 @@ from test_web_plugin import (
     running,
 )
 
-from app.submit import ashby, fill_words, fills, greenhouse, lever, record
-from app.web import security
+from app.config import Config
+from app.submit import ashby, fill_words, fills, greenhouse, lever, preview, record
+from app.web import queries, security
 
 CARD = "INSERT INTO tracker VALUES (?, 'ready', NULL, NULL, 'then')"
 APPLIED = "INSERT INTO tracker VALUES (?, 'applied', NULL, '2026-10-17', 'then')"
@@ -64,6 +68,10 @@ def pressed(door, conn, data_dir, card=CARD):
     ticket = answered(door, conn, data_dir, job)
     assert ok(report(door, ticket, "clicked", values=[VALUE]))
     return job, ticket
+
+
+FOUND = preview.Preview("2026-11-06T09:00:00+00:00", "api", None, (), (), 0, False)
+ONE_A_DAY = Config(data_dir=Path("data"), fills_per_day=1, fill_pause_minutes=0)
 
 
 def recorded(response):
@@ -279,3 +287,95 @@ def test_already_recorded_closes_the_fill_and_records_nothing_new(
     assert held(door) and before is not None
     assert refused(report(door, ticket, "thanked"), 404, "no-ticket")
     assert record.recorded(conn, job) == before and not held(door)
+
+
+# This application looks sent: the tab moved on after your press, and nothing is recorded by itself
+
+CONFIRMATION = "https://job-boards.greenhouse.io/embed/job_app/confirmation"
+LOOKS_SENT_TO = "This application looks sent: after your press of Submit,\n    the page moved on to"
+
+
+def test_a_tab_that_moves_on_after_your_press_makes_the_job_look_sent(owner, door, conn, data_dir, paired, limits):
+    job, ticket = pressed(door, conn, data_dir)
+    assert ok(report(door, ticket, "gone", after=CONFIRMATION))
+    assert one(conn, "SELECT left_to, state, stop_kind FROM fills") == (CONFIRMATION, "sent", "gone")
+    page = box(owner, job)
+    assert LOOKS_SENT_TO in page and f'<code class="address">{CONFIRMATION}</code>' in page
+    assert "form/fill" not in page and fills.LOOKED_SENT in page  # Open and fill waits for you
+    assert nothing_recorded(conn, job)  # nothing written by itself
+
+
+@pytest.mark.parametrize(
+    "case", ["no press", "after 2 minutes", "no recent login", "the form's own page", "another site", "a reload"]
+)
+def test_the_job_looks_sent_only_after_a_press_moments_before_and_another_page_of_the_site(
+    owner, door, conn, data_dir, paired, clock, case
+):
+    job = on_board(conn, data_dir)
+    ticket = answered(door, conn, data_dir, job)
+    if case != "no press":
+        assert ok(report(door, ticket, "clicked", values=[VALUE]))
+    waited = {"after 2 minutes": fills.THANKS_SECONDS + 1, "no recent login": security.IDLE_SECONDS + 1}
+    clock.now += waited.get(case, 0)
+    after = {
+        "the form's own page": "https://job-boards.greenhouse.io/embed/job_app",
+        "another site": "https://thanks.example/embed/job_app/confirmation",
+    }.get(case, CONFIRMATION)
+    if case == "a reload":
+        assert ok(report(door, ticket, "gone"))  # the plugin sends no address for a reload
+    else:
+        assert ok(report(door, ticket, "gone", after=after))
+    assert one(conn, "SELECT left_to, left_on FROM fills") == (None, None)
+    log_in(owner)
+    assert "This application looks sent" not in box(owner, job) and nothing_recorded(conn, job)
+
+
+def test_an_ended_fill_can_t_be_made_to_look_sent(owner, door, conn, data_dir, paired):
+    job, ticket = pressed(door, conn, data_dir)
+    assert ok(report(door, ticket, "gone"))  # the tab closed: the fill ended
+    assert refused(report(door, ticket, "gone", after=CONFIRMATION), 404, "no-ticket")
+    assert one(conn, "SELECT left_to FROM fills") == (None,)
+
+
+def test_another_plugin_with_its_own_key_can_t_mark_this_fill(owner, door, conn, data_dir, paired):
+    job, ticket = pressed(door, conn, data_dir)
+    pair(conn, SECOND_KEY, "Second", plugin=OTHER_PLUGIN)
+    response = report(door, ticket, "gone", key=SECOND_KEY, origin=OTHER_PLUGIN, after=CONFIRMATION)
+    assert refused(response, 404, "no-ticket") and one(conn, "SELECT left_to FROM fills") == (None,)
+
+
+def test_while_it_looks_sent_neither_the_button_nor_the_toolbar_fills_it(owner, door, conn, data_dir, paired, limits):
+    job, ticket = pressed(door, conn, data_dir)
+    assert ok(report(door, ticket, "gone", after=CONFIRMATION))
+    response = call(door, FILL)  # a free repeat (the job was filled today), and still it waits for you
+    assert (response.status_code, response.json()) == (409, {"error": "not-ready", "job": f"/jobs/{job}"})
+    assert fills.why_not(conn, queries.job(conn, job), FOUND, ONE_A_DAY) == fills.LOOKED_SENT
+
+
+def test_i_didn_t_send_it_takes_the_mark_away_and_the_job_can_be_filled_again(
+    owner, door, conn, data_dir, paired, limits
+):
+    job, ticket = pressed(door, conn, data_dir)
+    assert ok(report(door, ticket, "gone", after=CONFIRMATION))
+    owner.post(f"/jobs/{job}/form/unsent", headers={"X-CSRF-Token": csrf(owner)})
+    page = box(owner, job)
+    assert "This application looks sent" not in page and "form/fill" in page
+    assert one(conn, "SELECT left_to, stop_kind FROM fills") == (CONFIRMATION, "not-sent")  # kept, as "it wasn't"
+    assert nothing_recorded(conn, job)
+
+
+def test_i_submitted_it_records_it_as_ever(owner, door, conn, data_dir, paired):
+    job, ticket = pressed(door, conn, data_dir)
+    assert ok(report(door, ticket, "gone", after=CONFIRMATION))
+    owner.post(f"/jobs/{job}/form/submitted", data={"on": "2026-11-26", "csrf_token": csrf(owner)})
+    assert one(conn, "SELECT count(*) FROM submissions")[0] == 1
+    assert one(conn, "SELECT stage FROM tracker WHERE job_id = ?", job) == ("applied",)
+    assert one(conn, "SELECT left_to FROM fills") == (CONFIRMATION,)  # what that site's page after Submit looked like
+
+
+def test_an_ashby_job_says_it_never_looks_sent_by_itself(owner, conn, data_dir):
+    job = ready_job(conn, link="https://jobs.ashbyhq.com/acme/0a1b-2c3d")
+    paper(conn, data_dir, job)
+    with conn:
+        conn.execute(CARD, (job,))
+    assert "On Ashby a press of Submit isn't noticed, so this job" in box(owner, job)

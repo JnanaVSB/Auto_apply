@@ -891,3 +891,36 @@ def test_nothing_that_holds_a_fill_s_changes_logs():
     }
     logs = files_holding(re.compile(r"\bprint\(|\blogging\b|\blogger\b"))
     assert not logs & holding
+
+
+@pytest.mark.parametrize(
+    ("address", "kept"),
+    [
+        ("https://job-boards.greenhouse.io/embed/job_app/confirmation", "https://job-boards.greenhouse.io/embed/job_app/confirmation"),
+        ("https://job-boards.greenhouse.io/acme/jobs/4012345/confirmation", "https://job-boards.greenhouse.io/acme/jobs/*/confirmation"),
+        ("https://job-boards.greenhouse.io/a1b2-c3/thanks", "https://job-boards.greenhouse.io/*/thanks"),
+        ("https://job-boards.greenhouse.io/embed/job_app", None),  # the form's own page: a reload, or an error there
+        ("https://job-boards.greenhouse.io/embed/job_app/confirmation?application=9", None),
+        ("https://job-boards.greenhouse.io/embed/job_app/confirmation#done", None),
+        ("http://job-boards.greenhouse.io/embed/job_app/confirmation", None),
+        ("https://thanks.example/embed/job_app/confirmation", None),
+        ("https://job-boards.greenhouse.io", None),
+        ("https://job-boards.greenhouse.io/thanks\n", None),
+        ("https://job-boards.greenhouse.io/merci-é", None),
+        ("https://job-boards.greenhouse.io/" + "a" * 500, None),
+        (None, None), (7, None), (["https://job-boards.greenhouse.io/thanks"], None),
+    ],
+)  # fmt: skip
+def test_only_another_page_of_the_form_s_own_site_is_kept_and_its_numbers_go(address, kept):
+    assert fills.moved_on(ADDRESS, address) == kept
+
+
+def test_where_the_tab_went_is_kept_only_within_2_minutes_of_a_reported_press(conn, laptop, at, tickets, clock):
+    found = job(conn)
+    tickets.make(conn, found, READY, LIMITS)
+    ticket = tickets.take(conn, ADDRESS, laptop, "Laptop")
+    ticket.clicked = clock.now
+    clock.now += fills.THANKS_SECONDS + 1
+    tickets.gone(conn, ticket, "https://job-boards.greenhouse.io/embed/job_app/confirmation")
+    assert one(conn, "SELECT left_to, left_on FROM fills") == (None, None)
+    assert fills.why_not(conn, found, READY, LIMITS) is None

@@ -127,7 +127,7 @@ def test_comments_are_taken_out_and_strings_stay():
 
 
 def test_the_manifest_s_frame(manifest):
-    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.3.1")
+    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.4.0")
     assert manifest["minimum_chrome_version"] == "120"
     assert manifest["background"] == {"service_worker": "background.js"}
     assert manifest["action"]["default_popup"] == "popup.html"
@@ -954,12 +954,13 @@ def test_closing_the_tab_says_so_and_forgets_its_record():
 
 def test_a_reload_isn_t_leaving():
     updated = listener("onUpdated")
-    assert updated.index("tab.url === record.address") < updated.index("leftForm(tabId)")
+    assert updated.index("tab.url === record.address") < updated.index("leftForm(tabId")
 
 
 def test_leaving_never_wipes_a_ticket_the_tab_took_meanwhile():
     updated = listener("onUpdated")
-    assert updated.index("await leftForm(tabId);") < updated.rindex("await recordOf(tabId)") < updated.index("keep(")
+    gone = "await leftForm(tabId, movedOn(record, tab));"
+    assert updated.index(gone) < updated.rindex("await recordOf(tabId)") < updated.index("keep(")
     assert "latest?.ticket === record.ticket" in updated
 
 
@@ -993,7 +994,18 @@ def test_an_address_sign_needs_a_press_and_the_same_origin_and_comes_before_gone
     assert "record.thanks" in at and "record.clickedAt" in at
     assert "originOf(tab.url) === originOf(record.address)" in at and ".endsWith(" in at
     updated = listener("onUpdated")
-    assert updated.index("atThanksPage(record, tab)") < updated.index("saidThanks(") < updated.index("leftForm(tabId)")
+    assert updated.index("atThanksPage(record, tab)") < updated.index("saidThanks(") < updated.index("leftForm(tabId")
+
+
+def test_where_the_tab_went_after_a_press_is_sent_as_its_site_and_path_alone():
+    moved = function("movedOn")
+    assert "record.clickedAt" in moved and "Date.now() - record.clickedAt > PRESS_MS" in moved
+    assert "originOf(tab.url) !== originOf(record.address)" in moved
+    assert "went.pathname === new URL(record.address).pathname ? null : went.origin + went.pathname" in moved
+    assert "search" not in moved and "hash" not in moved and "href" not in moved  # never the part after ? or #
+    assert "const PRESS_MS = 2 * 60_000;" in code(BACKGROUND)
+    assert "...(after ? { after } : {})" in function("leftForm")
+    assert "leftForm(tabId);" in listener("onRemoved")  # a closed tab went nowhere
 
 
 # Reading a form

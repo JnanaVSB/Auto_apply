@@ -809,6 +809,13 @@ UPGRADES = (
     ALTER TABLE jobs ADD COLUMN personal INTEGER NOT NULL DEFAULT 0 CHECK (personal IN (0, 1));
     CREATE INDEX jobs_personal ON jobs (personal) WHERE personal = 1;  -- the Personal page reads only the marked jobs
     """,
+    """
+    -- Where the form's tab went right after your press of Submit, when it moved on to another page of the same site
+    -- within 2 minutes: the site and path only (never the part after ? or #), each path part holding a digit as *.
+    -- The job then looks sent until you say whether it was; nothing is recorded by itself. NULL otherwise.
+    ALTER TABLE fills ADD COLUMN left_to TEXT;
+    ALTER TABLE fills ADD COLUMN left_on TEXT;  -- when
+    """,
 )
 SCHEMA_VERSION = len(UPGRADES)
 
