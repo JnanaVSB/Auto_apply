@@ -12,6 +12,7 @@ from app.fetch import FetchError, Refused
 from app.keychain import KeychainError, get_secret
 from app.sources import (
     Job,
+    Pay,
     Skipped,
     SourceError,
     day_from_iso,
@@ -19,6 +20,7 @@ from app.sources import (
     parse_each,
     required_name,
     required_text,
+    stated_pay,
     untagged_json,
     yearly_pay,
 )
@@ -34,7 +36,7 @@ KEY_REFUSED = "refused the key: check it in Settings → USAJobs key"
 CANT_SEND = "the saved key or e-mail can't be sent: save them again in Settings → USAJobs key"
 SENDABLE = re.compile(r"[!-~]+")  # a request's headers carry visible plain characters only
 COUNT = re.compile(r"[0-9]{1,9}")  # any longer is no real count, and reading thousands of digits would raise
-YEARLY = {"PA", "Per Year"}
+PERIODS = {"PA": "year", "Per Year": "year", "PH": "hour", "Per Hour": "hour"}  # by its code or its own words
 CITIZENS_ONLY = re.compile(r"(all )?(united states|u\.s\.|us) citizens", re.IGNORECASE)
 TEXT_FIELDS = (
     "JobSummary",
@@ -122,6 +124,7 @@ def _job(item: dict) -> Job:
         for place in entry.get("PositionLocation") or []
         if isinstance(place, dict) and isinstance(place.get("LocationName"), str) and place["LocationName"].strip()
     ]
+    pay = _pay(entry.get("PositionRemuneration"))
     return Job(
         source=SOURCE,
         source_job_id=link,  # stays with the job when a board's link replaces this one
@@ -132,7 +135,8 @@ def _job(item: dict) -> Job:
         place_checks=[(name, country if isinstance(country, str) else None) for name, country in places],
         sponsorship=_sponsorship(details.get("WhoMayApply")),
         description="\n\n".join(filter(None, (_text(details.get(name)) for name in TEXT_FIELDS))) or None,
-        salary=_salary(entry.get("PositionRemuneration")),
+        salary=yearly_pay(pay.low, pay.high) if pay and pay.period == "year" else None,
+        pay=pay,
         date_posted=day_from_iso(entry.get("PublicationStartDate")),
     )
 
@@ -150,15 +154,20 @@ def _sponsorship(who: Any) -> str:
     return "citizens only" if isinstance(name, str) and CITIZENS_ONLY.fullmatch(name.strip()) else "unknown"
 
 
-def _salary(pay: Any) -> str | None:
-    """A yearly range only: some posts pay by the hour. The numbers arrive as text."""
+def _pay(pay: Any) -> Pay | None:
+    """The first range, by the year or the hour only, and only when its code and its words don't disagree. The
+    numbers arrive as text."""
     first = pay[0] if isinstance(pay, list) and pay else None
-    if not isinstance(first, dict) or not {str(first.get("RateIntervalCode")), str(first.get("Description"))} & YEARLY:
+    if not isinstance(first, dict):
+        return None
+    periods = {PERIODS.get(str(first.get(name))) for name in ("RateIntervalCode", "Description")} - {None}
+    if len(periods) != 1:
         return None
     try:
-        return yearly_pay(*(float(str(first.get(end)).replace(",", "")) for end in ("MinimumRange", "MaximumRange")))
+        low, high = (float(str(first.get(end)).replace(",", "")) for end in ("MinimumRange", "MaximumRange"))
     except ValueError:
         return None
+    return stated_pay(low, high, "USD", periods.pop())
 
 
 def _text(value: Any) -> str:

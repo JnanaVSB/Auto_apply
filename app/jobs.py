@@ -13,7 +13,7 @@ import sqlcipher3
 
 from app import places
 from app.config import RoleSettings
-from app.sources import Job, gh_jid_of, is_simplify_site, posting_of
+from app.sources import Job, Pay, gh_jid_of, is_simplify_site, posting_of
 from app.sources.boards import BOARDS
 
 LEVELS = (  # first match wins, so "Associate Director" is staff+ and "Engineer II" is mid
@@ -28,21 +28,31 @@ LEVEL_PATTERNS = [(level, places.whole_words(words)) for level, words in LEVELS]
 TRACKING = {"ref", "src", "source", "gh_src", "lever-source", "lever-origin", "trk"}
 NOT_KNOWN = (None, "", "[]", "unknown", "unclear")  # never replace a known value when merging
 SIMPLIFY_OWNS = {"company", "level", "role_category", "sponsorship", "terms"}  # company boards own the rest
+MAX_TEXT = 100_000  # characters of a board's or a feed's text kept for one job, its mark included; never yours
+CUT_NOTE = f"\n\n[The job's text was cut here: it is longer than {MAX_TEXT:,} characters. The rest is on its page.]"
 FIELDS = (
     "company", "title", "locations", "us_location", "remote", "level", "role_category", "sponsorship", "terms",
     "description", "salary", "date_posted",
 )  # fmt: skip
-SELECT_FIELDS = (
-    f"SELECT {', '.join(FIELDS)}, added_by_you, check_location, location_by_you, text_by_you FROM jobs WHERE id = ?"  # noqa: S608 (fixed names)
-)
+PAY = ("salary_min", "salary_max", "salary_currency", "salary_period", "salary_yearly")  # one unit: never mixed
+SORTED_CURRENCY = "USD"  # only pay in this currency gets a sort key: there is no exchange rate
+# A sort key is the range's low end times its period's factor. Only pay stated per year has one; adding
+# "hour": 2080, "month": 12, "week": 52, "day": 260 here would give those a yearly key too (the owner's choice).
+YEARLY_FACTOR = {"year": 1}
+SELECT_FIELDS = f"""SELECT {", ".join(FIELDS + PAY)}, added_by_you, check_location, location_by_you, text_by_you
+    FROM jobs WHERE id = ?"""  # noqa: S608 (fixed names)
 INSERT_JOB = """INSERT INTO jobs (apply_url, match_key, first_seen, last_seen, status, open_manually_only,
     added_by_you, company, title, locations, us_location, remote, level, role_category, sponsorship, terms,
-    description, salary, date_posted, text_by_you)
+    description, salary, date_posted, text_by_you, salary_min, salary_max, salary_currency, salary_period,
+    salary_yearly)
     VALUES (:apply_url, :match_key, :now, :now, 'open', :manual, :chosen, :company, :title, :locations, :us_location,
-    :remote, :level, :role_category, :sponsorship, :terms, :description, :salary, :date_posted, :text_by_you)"""
+    :remote, :level, :role_category, :sponsorship, :terms, :description, :salary, :date_posted, :text_by_you,
+    :salary_min, :salary_max, :salary_currency, :salary_period, :salary_yearly)"""
 UPDATE_JOB = """UPDATE jobs SET last_seen = :now, company = :company, title = :title, locations = :locations,
     us_location = :us_location, remote = :remote, level = :level, role_category = :role_category,
     sponsorship = :sponsorship, terms = :terms, description = :description, salary = :salary,
+    salary_min = :salary_min, salary_max = :salary_max, salary_currency = :salary_currency,
+    salary_period = :salary_period, salary_yearly = :salary_yearly,
     date_posted = :date_posted, added_by_you = :added, check_location = :check, text_by_you = :text_by_you
     WHERE id = :id"""
 # Who owns a job's details: the first Simplify entry / company-board entry that found it (see SIMPLIFY_OWNS),
@@ -241,6 +251,23 @@ def match_key(job: Job) -> str:
     return "|".join((_squash(job.company), _squash(job.title), ",".join(sorted(map(_squash, job.locations)))))
 
 
+def _pay_columns(pay: Pay | None) -> dict:
+    """The five pay columns; a sort key only for pay in SORTED_CURRENCY whose period has a factor."""
+    if pay is None:
+        return dict.fromkeys(PAY)
+    factor = YEARLY_FACTOR.get(pay.period) if pay.currency == SORTED_CURRENCY else None
+    return dict(zip(PAY, (pay.low, pay.high, pay.currency, pay.period, factor and pay.low * factor), strict=True))
+
+
+def _capped(text: str | None) -> str | None:
+    """A source's text of at most MAX_TEXT characters: a longer one is cut at its last space or line end, marked."""
+    if text is None or len(text) <= MAX_TEXT:
+        return text
+    head = text[: MAX_TEXT - len(CUT_NOTE)]
+    end = max(head.rfind(" "), head.rfind("\n"))
+    return (head[:end] if end > 0 else head).rstrip() + CUT_NOTE
+
+
 def save(
     conn: sqlcipher3.Connection,
     source: str,
@@ -315,10 +342,11 @@ def _save_one(
         "role_category": job.category,
         "sponsorship": job.sponsorship,
         "terms": json.dumps(job.terms, ensure_ascii=False),
-        "description": job.description,
+        "description": job.description if job.source == "manual" else _capped(job.description),
         "salary": job.salary,
         "date_posted": job.date_posted,
     }
+    pay = _pay_columns(job.pay)
     new = job_id is None
     if not new and _leads(job, url) and conn.execute(TAKES_THE_LINK, (job_id,)).fetchone():
         # the application form is read from the company's own link, so a feed's link gives way; its key goes with it,
@@ -342,7 +370,7 @@ def _save_one(
     if new:
         if not (job.listed and (chosen or wanted(job, roles))):
             return
-        values = fields | {"apply_url": url, "match_key": match_key(job), "now": now, "chosen": chosen}
+        values = fields | pay | {"apply_url": url, "match_key": match_key(job), "now": now, "chosen": chosen}
         values["manual"] = is_simplify_site(url)
         values["text_by_you"] = job.source == "manual" and bool(job.description)  # only Add job makes a manual job
         job_id = conn.execute(INSERT_JOB, values).lastrowid
@@ -354,7 +382,8 @@ def _save_one(
         counts.new += 1
         return
     *row, old_added, old_check, by_you, text_by_you = conn.execute(SELECT_FIELDS, (job_id,)).fetchone()
-    old = dict(zip(FIELDS, row, strict=True))
+    old = dict(zip(FIELDS + PAY, row, strict=True))
+    old_pay = {name: old.pop(name) for name in PAY}
     owners = {"id": job_id, "source": job.source, "source_job_id": job.source_job_id}
     first_simplify, first_board, first, this_entry = conn.execute(OWNERS, owners).fetchone()
 
@@ -375,9 +404,15 @@ def _save_one(
     keep_text = text_by_you and old["description"] not in NOT_KNOWN  # an emptied text is no longer yours
     if keep_text:  # text you pasted is never replaced while it is there
         merged["description"] = old["description"]
+    elif len(old["description"] or "") > MAX_TEXT and (merged["description"] or "").endswith(CUT_NOTE):
+        merged["description"] = old["description"]  # a text saved whole before the cap is never cut afterwards
     yours = keep_text or (job.source == "manual" and merged["description"] != old["description"])  # pasted on a join
-    conn.execute(UPDATE_JOB, merged | {"now": now, "id": job_id, "added": added, "check": check, "text_by_you": yours})
-    counts.updated += merged != old or (added, check, bool(yours)) != (old_added, old_check, bool(text_by_you))
+    if job.pay is None or (old_pay["salary_period"] is not None and not may_replace("salary")):
+        pay = old_pay  # all five or none: no figure never clears one, and only the owner replaces a known one
+    marks = {"now": now, "id": job_id, "added": added, "check": check, "text_by_you": yours}
+    conn.execute(UPDATE_JOB, merged | pay | marks)
+    changed = (merged, pay, added, check, bool(yours)) != (old, old_pay, old_added, old_check, bool(text_by_you))
+    counts.updated += changed
 
 
 def _leads(job: Job, url: str) -> bool:

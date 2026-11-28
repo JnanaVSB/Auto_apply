@@ -6,6 +6,7 @@ import pytest
 from app.fetch import ALLOWED_HOSTS, Fetcher, FetchError
 from app.sources import (
     Job,
+    Pay,
     board_of,
     closed_site,
     day_from_timestamp,
@@ -16,6 +17,7 @@ from app.sources import (
     plain_text,
     posting_of,
     required_text,
+    stated_pay,
 )
 
 
@@ -312,3 +314,38 @@ def test_an_entry_too_big_to_read_is_a_broken_entry():
 def test_text_of_nothing_but_broken_characters_counts_as_empty(value):
     with pytest.raises(ValueError, match="company is empty"):
         required_text({"company": value}, "company")
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "currency", "period"),
+    [
+        (85000, 120000, "USD", "year"), (60000, 60000, "EUR", "year"), (10_000, 10_000_000, "USD", "year"),
+        (7, 1_000, "USD", "hour"), (45, 50.5, "USD", "hour"), (800, 1_000_000, "USD", "month"),
+        (200, 250_000, "USD", "week"), (40, 50_000, "USD", "day"),
+    ],
+)  # fmt: skip
+def test_a_stated_range_is_kept_as_stated(low, high, currency, period):
+    assert stated_pay(low, high, currency, period) == Pay(float(low), float(high), currency, period)
+
+
+def test_a_currency_code_is_read_in_capitals():
+    assert stated_pay(85000, 120000, " usd ", "year") == Pay(85000.0, 120000.0, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "currency", "period"),
+    [
+        (120000, 85000, "USD", "year"),  # upside down: no figure, never swapped
+        (0, 0, "USD", "year"), (9_999, 20_000, "USD", "year"), (20_000, 10_000_001, "USD", "year"),
+        (45, 50, "USD", "year"),  # an hourly figure in a yearly field
+        (85000, 120000, "USD", "hour"), (6, 10, "USD", "hour"), (799, 900, "USD", "month"),
+        (199, 300, "USD", "week"), (39, 50, "USD", "day"),
+        ("85000", 120000, "USD", "year"), (True, 120000, "USD", "year"), (None, 120000, "USD", "year"),
+        (float("nan"), 120000, "USD", "year"), (85000, float("inf"), "USD", "year"), (85000, 10**400, "USD", "year"),
+        (85000, 120000, "US$", "year"), (85000, 120000, "", "year"), (85000, 120000, None, "year"),
+        (85000, 120000, "DOLLARS", "year"), (85000, 120000, ["USD"], "year"),
+        (85000, 120000, "USD", None), (85000, 120000, "USD", "fortnight"),
+    ],
+)  # fmt: skip
+def test_anything_else_gives_no_figure(low, high, currency, period):
+    assert stated_pay(low, high, currency, period) is None

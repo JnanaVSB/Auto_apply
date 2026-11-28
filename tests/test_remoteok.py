@@ -9,7 +9,7 @@ import pytest
 from helpers import FakeWeb
 
 from app import fetch, jobs
-from app.sources import SourceError, remoteok
+from app.sources import Pay, SourceError, remoteok
 from app.sources.boards import BOARDS
 from app.sources.feeds import FEEDS
 
@@ -226,3 +226,12 @@ def test_every_feed_has_a_label_and_a_reader_and_none_is_a_board():
     assert not FEEDS.keys() & BOARDS.keys()
     for feed in FEEDS.values():
         assert feed.LABEL and callable(feed.read)
+
+
+def test_pay_is_kept_as_a_yearly_range_in_dollars():
+    assert one_job().pay == Pay(120000.0, 150000.0, "USD", "year")
+
+
+@pytest.mark.parametrize(("low", "high"), [(30, 36), (0, 0), (150000, 120000), (None, 150000)])
+def test_pay_that_cannot_be_a_years_gives_no_figure(low, high):
+    assert one_job(salary_min=low, salary_max=high).pay is None

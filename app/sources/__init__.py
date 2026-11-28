@@ -29,6 +29,12 @@ CLOSED_SITE = re.compile(
 )
 MIN_YEARLY = 10_000  # some listings put hourly pay in the same fields, which must not read as a year's
 MAX_YEARLY = 10_000_000  # past any real salary: a mistyped or hostile number
+# What one period's pay can be, both ends included: outside it a figure is a typo, a mix-up of periods, or none
+PAY_BOUNDS = {
+    "year": (MIN_YEARLY, MAX_YEARLY), "month": (800, 1_000_000), "week": (200, 250_000), "day": (40, 50_000),
+    "hour": (7, 1_000),
+}  # fmt: skip
+CURRENCY = re.compile(r"[A-Z]{3}")  # a code as ISO 4217 writes it, e.g. USD
 WORKPLACES = {"remote": "remote", "hybrid": "hybrid", "onsite": "on-site"}
 
 
@@ -38,6 +44,16 @@ class SourceError(Exception):
 
 class Skipped(Exception):
     """A feed has nothing it may do this run, e.g. no key: said in one line, it closes nothing and is no failure."""
+
+
+@dataclass(frozen=True)
+class Pay:
+    """A pay range exactly as a source's own fields state it: never guessed, never converted."""
+
+    low: float
+    high: float
+    currency: str  # e.g. USD
+    period: str  # year, month, week, day or hour
 
 
 @dataclass
@@ -58,7 +74,8 @@ class Job:
     sponsorship: str = "unknown"
     terms: list[str] = field(default_factory=list)
     description: str | None = None  # plain text
-    salary: str | None = None
+    salary: str | None = None  # the pay line as people read it
+    pay: Pay | None = None  # the same pay as figures, only from the source's own pay fields
     date_posted: str | None = None  # YYYY-MM-DD
     listed: bool = True  # False when the source marks the job inactive
 
@@ -114,6 +131,18 @@ def yearly_pay(low: Any, high: Any) -> str | None:
     if not all(type(end) in (int, float) and MIN_YEARLY <= end <= MAX_YEARLY for end in (low, high)) or low > high:
         return None
     return f"USD {low:,.0f}–{high:,.0f} per year"
+
+
+def stated_pay(low: Any, high: Any, currency: Any, period: str | None) -> Pay | None:
+    """The range as stated; None unless both ends are numbers, in order, within the period's bounds, in a currency
+    code. An upside-down range is no figure, never swapped."""
+    bounds = PAY_BOUNDS.get(period)
+    code = currency.strip().upper() if isinstance(currency, str) else ""
+    if bounds is None or not CURRENCY.fullmatch(code):
+        return None
+    if not all(type(end) in (int, float) and bounds[0] <= end <= bounds[1] for end in (low, high)) or low > high:
+        return None
+    return Pay(float(low), float(high), code, period)
 
 
 def required_name(entry: dict, key: str) -> str:

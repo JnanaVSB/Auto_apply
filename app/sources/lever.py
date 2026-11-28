@@ -3,10 +3,14 @@
 import html
 from typing import Any
 
-from app.sources import Job, day_from_timestamp, html_to_text, parse_each, required_text, workplace
+from app.sources import Job, Pay, day_from_timestamp, html_to_text, parse_each, required_text, stated_pay, workplace
 
 BOARD_PAGE = "https://jobs.lever.co/{}"  # the board's public page, to check by hand
 JOB_LINK = "https://jobs.lever.co/{}/{}"  # one standard link per job: board, then job id
+PERIODS = {  # Lever's own interval words; any other gives no figure
+    "per-year-salary": "year", "per-month-salary": "month", "per-week-salary": "week", "per-day-wage": "day",
+    "per-hour-wage": "hour",
+}  # fmt: skip
 
 
 def api_url(board: str) -> str:
@@ -41,6 +45,7 @@ def _job(entry: dict, board: str) -> Job:
         level="intern" if isinstance(commitment, str) and "intern" in commitment.lower() else None,
         description=html_to_text("".join(sections)) or None,
         salary=_salary(entry.get("salaryRange")),
+        pay=_pay(entry.get("salaryRange")),
         date_posted=day_from_timestamp(entry.get("createdAt")),
     )
 
@@ -51,3 +56,11 @@ def _salary(pay: Any) -> str | None:
         return None
     interval = str(pay.get("interval") or "").removesuffix("-salary").replace("-", " ")
     return f"{pay.get('currency') or ''} {pay['min']:,.0f}–{pay['max']:,.0f} {interval}".strip()
+
+
+def _pay(pay: Any) -> Pay | None:
+    if not isinstance(pay, dict):
+        return None
+    interval = pay.get("interval")
+    period = PERIODS.get(interval) if isinstance(interval, str) else None
+    return stated_pay(pay.get("min"), pay.get("max"), pay.get("currency"), period)

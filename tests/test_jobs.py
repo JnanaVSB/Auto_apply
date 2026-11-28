@@ -7,7 +7,7 @@ import sqlcipher3
 
 from app import jobs, tracker
 from app.config import RoleSettings
-from app.sources import Job, gh_jid_of
+from app.sources import Job, Pay, gh_jid_of
 from app.submit import fills
 
 ROLES = jobs.Roles.from_settings(
@@ -1039,3 +1039,110 @@ def test_a_job_only_on_a_feed_still_takes_the_boards_link_and_key_as_before(conn
     jobs.save(conn, "greenhouse:acme", [job()], ROLES, LATER)
     assert rows(conn, "apply_url, match_key, open_manually_only") == [(BOARD_LINK, jobs.match_key(job()), 0)]
     assert entry_links(conn) == [(FEED, LISTING, LIST_TITLE), ("greenhouse:acme", BOARD_LINK, job().title)]
+
+
+LONG = "word " * 30_000  # 150,000 characters
+
+
+@pytest.mark.parametrize("make", [job, feed_job])
+def test_a_long_text_from_a_board_or_a_feed_is_cut_at_a_space_and_marked(conn, make):
+    found = make(description=LONG)
+    jobs.save(conn, found.source, [found], ROLES, NOW)
+    [(text,)] = rows(conn, "description")
+    kept = text.removesuffix(jobs.CUT_NOTE)
+    assert len(text) <= jobs.MAX_TEXT and text.endswith(jobs.CUT_NOTE)
+    assert kept.endswith("word") and LONG.startswith(kept)  # cut between two words, nothing changed before it
+
+
+@pytest.mark.parametrize(
+    ("text", "saved"),
+    [
+        ("x" * jobs.MAX_TEXT, "x" * jobs.MAX_TEXT),  # up to the cap: kept whole
+        ("x" * (jobs.MAX_TEXT + 1), "x" * (jobs.MAX_TEXT - len(jobs.CUT_NOTE)) + jobs.CUT_NOTE),  # no space: at the cap
+    ],
+)
+def test_text_up_to_the_cap_is_whole_and_text_with_no_space_is_cut_at_the_cap(conn, text, saved):
+    jobs.save(conn, "greenhouse:acme", [job(description=text)], ROLES, NOW)
+    assert rows(conn, "description") == [(saved,)]
+
+
+def test_text_you_pasted_is_never_cut(conn):
+    link = "https://acme.example/jobs/1"
+    jobs.save(conn, "manual", [job(source="manual", source_job_id=link, url=link, description=LONG)], ROLES, NOW,
+              complete=False, chosen=True)  # fmt: skip
+    assert rows(conn, "description") == [(LONG,)]
+
+
+def test_a_long_text_saved_before_the_cap_is_never_cut_and_the_same_text_changes_nothing(conn):
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET description = ?", (LONG,))  # as a save from before the cap left it
+    assert jobs.save(conn, "greenhouse:acme", [job(description=LONG)], ROLES, LATER).updated == 0
+    assert rows(conn, "description") == [(LONG,)]
+    jobs.save(conn, "greenhouse:acme", [job(description="Short now.")], ROLES, LATER)
+    assert rows(conn, "description") == [("Short now.",)]  # a real change of text still replaces it
+
+
+def test_a_cut_text_read_again_changes_nothing(conn):
+    jobs.save(conn, "greenhouse:acme", [job(description=LONG)], ROLES, NOW)
+    assert jobs.save(conn, "greenhouse:acme", [job(description=LONG)], ROLES, LATER).updated == 0
+
+
+PAY_COLUMNS = "salary_min, salary_max, salary_currency, salary_period, salary_yearly"
+YEARLY = Pay(85000.0, 120000.0, "USD", "year")
+OTHER_YEARLY = Pay(90000.0, 95000.0, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    ("pay", "saved"),
+    [
+        (YEARLY, (85000.0, 120000.0, "USD", "year", 85000.0)),  # the sort key is the low end
+        (Pay(45.0, 50.0, "USD", "hour"), (45.0, 50.0, "USD", "hour", None)),  # by the hour: kept, no sort key
+        (Pay(60000.0, 70000.0, "EUR", "year"), (60000.0, 70000.0, "EUR", "year", None)),  # no exchange rate
+        (None, (None,) * 5),
+    ],
+)
+def test_pay_is_saved_with_a_sort_key_only_for_a_years_pay_in_dollars(conn, pay, saved):
+    jobs.save(conn, "greenhouse:acme", [job(pay=pay)], ROLES, NOW)
+    assert rows(conn, PAY_COLUMNS) == [saved]
+
+
+def test_the_factor_table_is_where_hourly_pay_would_get_a_yearly_key(conn, monkeypatch):
+    monkeypatch.setattr(jobs, "YEARLY_FACTOR", {"year": 1, "hour": 2080})
+    jobs.save(conn, "greenhouse:acme", [job(pay=Pay(45.0, 50.0, "USD", "hour"))], ROLES, NOW)
+    assert rows(conn, "salary_yearly") == [(93600.0,)]
+
+
+def test_pay_is_one_unit_its_owner_states_and_others_only_fill_a_gap(conn):
+    jobs.save(conn, FEED, [feed_job(pay=OTHER_YEARLY)], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, NOW)
+    assert rows(conn, PAY_COLUMNS) == [(90000.0, 95000.0, "USD", "year", 90000.0)]  # the board has none: the feed's
+    jobs.save(conn, "greenhouse:acme", [job(pay=Pay(85000.0, 120000.0, "EUR", "year"))], ROLES, LATER)
+    assert rows(conn, PAY_COLUMNS) == [(85000.0, 120000.0, "EUR", "year", None)]  # the owner's, whole: no key left
+    jobs.save(conn, FEED, [feed_job(pay=OTHER_YEARLY)], ROLES, LATER)
+    assert rows(conn, PAY_COLUMNS) == [(85000.0, 120000.0, "EUR", "year", None)]  # a feed never replaces the owner's
+
+
+def test_a_source_with_no_figure_never_clears_one(conn):
+    jobs.save(conn, "greenhouse:acme", [job(pay=YEARLY)], ROLES, NOW)
+    assert jobs.save(conn, "greenhouse:acme", [job()], ROLES, LATER).updated == 0
+    jobs.save(conn, SIMPLIFY, [simplify_job(url=job().url)], ROLES, LATER)
+    assert rows(conn, PAY_COLUMNS) == [(85000.0, 120000.0, "USD", "year", 85000.0)]
+
+
+def test_new_pay_counts_as_an_update_and_never_sends_the_job_back_to_scoring(conn):
+    jobs.save(conn, "greenhouse:acme", [job(pay=YEARLY)], ROLES, NOW)
+    with conn:
+        conn.execute(
+            "INSERT INTO stage_a (job_id, setup, keywords, job_skills, shared_skills, meaning, title_only, passed, "
+            "checked_on) SELECT id, 'fp', '[]', 0, '[]', 0.5, 0, 1, 'now' FROM jobs"
+        )
+    assert jobs.save(conn, "greenhouse:acme", [job(pay=OTHER_YEARLY)], ROLES, LATER).updated == 1
+    assert rows(conn, "salary_min") == [(90000.0,)]
+    assert conn.execute("SELECT changed FROM stage_a").fetchall() == [(0,)]
+
+
+def test_a_keyword_past_the_cap_still_matches_since_your_roles_read_the_whole_text(conn):
+    text = "x " * 60_000 + "You will use RL daily."  # the keyword sits after the first 100,000 characters
+    assert jobs.save(conn, "greenhouse:acme", [job(title="Data Engineer", description=text)], ROLES, NOW).new == 1
+    assert rows(conn, "description")[0][0].endswith(jobs.CUT_NOTE)

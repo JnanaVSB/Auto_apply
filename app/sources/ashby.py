@@ -2,10 +2,11 @@
 
 from typing import Any
 
-from app.sources import Job, day_from_iso, html_to_text, parse_each, required_text, workplace
+from app.sources import Job, Pay, day_from_iso, html_to_text, parse_each, required_text, stated_pay, workplace
 
 BOARD_PAGE = "https://jobs.ashbyhq.com/{}"  # the board's public page, to check by hand
 JOB_LINK = "https://jobs.ashbyhq.com/{}/{}"  # one standard link per job: board, then job id
+PERIODS = {"1 YEAR": "year", "1 MONTH": "month", "1 WEEK": "week", "1 DAY": "day", "1 HOUR": "hour"}
 
 
 def api_url(board: str) -> str:
@@ -43,5 +44,18 @@ def _job(entry: dict, board: str) -> Job | None:
         level="intern" if entry.get("employmentType") == "Intern" else None,
         description=html_to_text(entry.get("descriptionHtml") or "") or None,
         salary=salary if isinstance(salary, str) else None,
+        pay=_pay(pay.get("summaryComponents")),
         date_posted=day_from_iso(entry.get("publishedAt")),
     )
+
+
+def _pay(parts: Any) -> Pay | None:
+    """The one Salary part of the job's pay summary; none, or more than one, gives no figure."""
+    if not isinstance(parts, list):
+        return None
+    salaries = [part for part in parts if isinstance(part, dict) and part.get("compensationType") == "Salary"]
+    if len(salaries) != 1:
+        return None
+    part, interval = salaries[0], salaries[0].get("interval")
+    period = PERIODS.get(interval) if isinstance(interval, str) else None
+    return stated_pay(part.get("minValue"), part.get("maxValue"), part.get("currencyCode"), period)

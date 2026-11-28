@@ -11,7 +11,7 @@ from helpers import FakeWeb, one, settings
 
 from app import collect, fetch, jobs, keychain
 from app.config import SourceSettings
-from app.sources import Skipped, SourceError, remoteok, usajobs
+from app.sources import Pay, Skipped, SourceError, remoteok, usajobs
 from app.sources.feeds import FEEDS
 from app.web import queries
 
@@ -544,3 +544,25 @@ def test_remote_ok_still_reads_and_counts_as_complete():
 def test_usajobs_is_a_feed_and_off_by_default():
     assert "usajobs" in FEEDS and FEEDS["usajobs"].LABEL == "USAJobs"
     assert SourceSettings().feeds == ["remoteok"]
+
+
+@pytest.mark.usefixtures("key")
+@pytest.mark.parametrize(
+    ("pay", "found"),
+    [
+        ({"MinimumRange": "85,000", "MaximumRange": "120,000", "RateIntervalCode": "PA"},
+         Pay(85000.0, 120000.0, "USD", "year")),
+        ({"MinimumRange": "85000", "MaximumRange": "120000", "Description": "Per Year"},
+         Pay(85000.0, 120000.0, "USD", "year")),
+        ({"MinimumRange": "30", "MaximumRange": "36.5", "RateIntervalCode": "PH"}, Pay(30.0, 36.5, "USD", "hour")),
+        ({"MinimumRange": "30", "MaximumRange": "36", "Description": "Per Hour"}, Pay(30.0, 36.0, "USD", "hour")),
+        ({"MinimumRange": "30", "MaximumRange": "36", "RateIntervalCode": "PA", "Description": "Per Hour"}, None),
+        ({"MinimumRange": "2000", "MaximumRange": "3000", "RateIntervalCode": "BW"}, None),  # bi-weekly: not taken
+        ({"MinimumRange": "85000", "MaximumRange": "120000", "RateIntervalCode": "PH"}, None),
+        ({"MinimumRange": "abc", "MaximumRange": "36", "RateIntervalCode": "PH"}, None),
+    ],
+)  # fmt: skip
+def test_pay_by_the_year_or_the_hour_is_kept_as_stated_and_only_a_year_has_a_line(pay, found):
+    job = one_job(PositionRemuneration=[pay])
+    yearly = found is not None and found.period == "year"
+    assert (job.pay, job.salary) == (found, "USD 85,000–120,000 per year" if yearly else None)

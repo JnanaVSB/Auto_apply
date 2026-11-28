@@ -7,7 +7,7 @@ from helpers import ashby_job, lever_job
 
 from app import jobs as rules
 from app.fetch import COLLECT_HOSTS
-from app.sources import SourceError, ashby, greenhouse, lever, posting_of
+from app.sources import Pay, SourceError, ashby, greenhouse, lever, posting_of
 from app.sources.boards import BOARDS
 
 
@@ -162,3 +162,59 @@ def test_every_board_kind_is_connected(kind):
     assert posting_of(link) == (kind, "acme", "123")
     assert link.startswith(reader.BOARD_PAGE.format("acme") + "/")
     assert urlsplit(reader.api_url("acme")).hostname in COLLECT_HOSTS
+
+
+def test_lever_pay_is_kept_as_its_fields_state_it():
+    assert lever.parse([lever_job()], "globex")[0][0].pay == Pay(50000.0, 60000.0, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    ("interval", "low", "period"),
+    [("per-year-salary", 50000, "year"), ("per-month-salary", 5000, "month"), ("per-week-salary", 1000, "week"),
+     ("per-day-wage", 300, "day"), ("per-hour-wage", 40, "hour")],
+)  # fmt: skip
+def test_each_lever_interval_names_its_period(interval, low, period):
+    pay = {"min": low, "max": low, "currency": "USD", "interval": interval}
+    assert lever.parse([lever_job(salaryRange=pay)], "globex")[0][0].pay == Pay(float(low), float(low), "USD", period)
+
+
+@pytest.mark.parametrize("interval", ["per-semester", "", None, ["per-year-salary"], "PER-YEAR-SALARY"])
+def test_another_lever_interval_gives_no_figure_and_keeps_the_job_and_its_line(interval):
+    pay = {"min": 50000, "max": 60000, "currency": "USD", "interval": interval}
+    job = lever.parse([lever_job(salaryRange=pay)], "globex")[0][0]
+    assert job.pay is None and job.salary.startswith("USD 50,000–60,000")
+
+
+SALARY = {"compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "USD", "minValue": 150000,
+          "maxValue": 200000}  # fmt: skip
+EQUITY = {"compensationType": "EquityPercentage", "interval": "NONE", "currencyCode": None, "minValue": 0.1,
+          "maxValue": 0.5}  # fmt: skip
+
+
+def ashby_pay(parts):
+    pay = {"scrapeableCompensationSalarySummary": "$150K - $200K", "summaryComponents": parts}
+    return ashby.parse({"jobs": [ashby_job(compensation=pay)]}, "initech")[0][0]
+
+
+def test_ashby_pay_is_its_one_salary_part_and_its_line_stays():
+    job = ashby_pay([EQUITY, SALARY])
+    assert (job.pay, job.salary) == (Pay(150000.0, 200000.0, "USD", "year"), "$150K - $200K")
+
+
+def test_ashby_pay_by_the_hour():
+    hourly = SALARY | {"interval": "1 HOUR", "minValue": 40, "maxValue": 50}
+    assert ashby_pay([hourly]).pay == Pay(40.0, 50.0, "USD", "hour")
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [[], [EQUITY], [SALARY, SALARY | {"currencyCode": "EUR"}], [SALARY, SALARY], [SALARY | {"currencyCode": None}],
+     [SALARY | {"interval": "NONE"}], [SALARY | {"interval": 1}], [SALARY | {"minValue": None}], None, "x",
+     {"a": 1}, ["x"]],
+)  # fmt: skip
+def test_ashby_with_no_single_clear_salary_gives_no_figure_and_keeps_the_job(parts):
+    assert ashby_pay(parts).pay is None
+
+
+def test_ashby_with_no_summary_parts_gives_no_figure():
+    assert ashby.parse({"jobs": [ashby_job()]}, "initech")[0][0].pay is None

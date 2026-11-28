@@ -13,6 +13,7 @@ from app.sources import (
     parse_each,
     required_name,
     required_text,
+    stated_pay,
     untagged_json,
     yearly_pay,
 )
@@ -52,6 +53,7 @@ def _job(entry: dict) -> Job:
         remote="remote",
         description=(html_to_text(html.unescape(text)) or None) if isinstance(text, str) else None,  # some come escaped
         salary=yearly_pay(entry.get("salary_min"), entry.get("salary_max")),
+        pay=stated_pay(entry.get("salary_min"), entry.get("salary_max"), "USD", "year"),  # yearly, as above
         date_posted=day_from_iso(entry.get("date")) or day_from_timestamp(entry.get("epoch")),
     )
 

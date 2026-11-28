@@ -817,6 +817,22 @@ UPGRADES = (
     ALTER TABLE fills ADD COLUMN left_to TEXT;
     ALTER TABLE fills ADD COLUMN left_on TEXT;  -- when
     """,
+    """
+    -- A job's pay as its source's own fields state it, for the jobs list to show and sort. Nothing is rewritten: the
+    -- salary line stays as it was, and a job gets its figures on its source's next read. Pay is not part of the job's
+    -- text, so it never sends a job back to scoring: job_text_changed is not touched.
+    ALTER TABLE jobs ADD COLUMN salary_min REAL;  -- NULL: no figure stated
+    ALTER TABLE jobs ADD COLUMN salary_max REAL;
+    ALTER TABLE jobs ADD COLUMN salary_currency TEXT CHECK (salary_currency GLOB '[A-Z][A-Z][A-Z]');
+    ALTER TABLE jobs ADD COLUMN salary_period TEXT CHECK (salary_period IN ('year', 'month', 'week', 'day', 'hour'));
+    ALTER TABLE jobs ADD COLUMN salary_yearly REAL;  -- the sort key (jobs.YEARLY_FACTOR); NULL: none
+    -- The jobs list's own index gains them, so sorting and showing pay never reads the long descriptions. A later
+    -- upgrade that rebuilds the jobs table must create it again like this.
+    DROP INDEX jobs_list;
+    CREATE INDEX jobs_list ON jobs (not_interested, status, status_reason, us_location, check_location, level, remote,
+        added_by_you, role_category, sponsorship, terms, date_posted, first_seen, company, title, locations, salary,
+        salary_yearly, salary_min, salary_max, salary_currency, salary_period);
+    """,
 )
 SCHEMA_VERSION = len(UPGRADES)
 

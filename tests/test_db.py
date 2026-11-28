@@ -1765,3 +1765,46 @@ def test_the_next_new_job_gets_a_fresh_id(old_jobs, monkeypatch):
     with _open_as_is(old_jobs / db.DB_FILE) as conn, conn:
         highest = conn.execute("SELECT max(id) FROM jobs").fetchone()[0]
         assert add_job(conn, "ML Intern") == highest + 1
+
+
+def test_version_33_adds_the_pay_columns_to_jobs_and_its_list_index_and_changes_nothing_else(tmp_path, monkeypatch):
+    path = tmp_path / "upgraded"
+    with monkeypatch.context() as version_32:
+        version_32.setattr(db, "UPGRADES", db.UPGRADES[:32])
+        version_32.setattr(db, "SCHEMA_VERSION", 32)
+        db.setup(path, MASTER_PASSWORD)
+        with closing(db.connect(path)) as conn:
+            with conn:
+                _scored_job(conn)
+                conn.execute("UPDATE jobs SET salary = 'USD 85,000–120,000 per year'")
+            before = _everything(conn)
+            old = [row[1] for row in conn.execute("PRAGMA table_info(jobs)")]
+            trigger = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'job_text_changed'").fetchone()
+    with monkeypatch.context() as version_33:
+        version_33.setattr(db, "UPGRADES", db.UPGRADES[:33])
+        version_33.setattr(db, "SCHEMA_VERSION", 33)
+        with closing(db.connect(path)) as conn:  # a database from before opens, is backed up, then gains five columns
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == 33
+            found, rows = _everything(conn)
+            assert [row for row in found if row[1] not in ("jobs", "jobs_list")] == [
+                row for row in before[0] if row[1] not in ("jobs", "jobs_list")
+            ]
+            assert {name: rows[name] for name in rows if name != "jobs"} == {
+                name: before[1][name] for name in before[1] if name != "jobs"
+            }
+            pay = ["salary_min", "salary_max", "salary_currency", "salary_period", "salary_yearly"]
+            assert [row[1] for row in conn.execute("PRAGMA table_info(jobs)")] == [*old, *pay]
+            assert rows["jobs"] == [(*before[1]["jobs"][0], None, None, None, None, None)]  # the line stays, unparsed
+            assert conn.execute("SELECT sql FROM sqlite_master WHERE name = 'job_text_changed'").fetchone() == trigger
+            listed = [row[2] for row in conn.execute("PRAGMA index_info(jobs_list)")]
+            assert listed[-6:] == ["salary", *pay[-1:], *pay[:4]]
+            plan = conn.execute(
+                "EXPLAIN QUERY PLAN SELECT id, salary, salary_min, salary_max, salary_currency, salary_period "
+                "FROM jobs "
+                "WHERE not_interested = 0 AND status = 'open' ORDER BY salary_yearly IS NULL, salary_yearly DESC"
+            ).fetchall()
+            assert "COVERING INDEX jobs_list" in str(plan)  # sorting by pay never reads the long descriptions
+            for column, value in (("salary_period", "fortnight"), ("salary_currency", "usd")):
+                with pytest.raises(sqlcipher3.IntegrityError), conn:
+                    conn.execute(f"UPDATE jobs SET {column} = ?", (value,))  # noqa: S608 (test, fixed names)
+        assert [backup.name for backup in path.glob(f"{db.DB_FILE}.bak-v*")] == [f"{db.DB_FILE}.bak-v32"]
