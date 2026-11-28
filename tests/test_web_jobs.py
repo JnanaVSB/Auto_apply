@@ -249,7 +249,12 @@ def pay(**values):
     ("job", "words"),
     [
         (pay(salary_min=45.0, salary_max=45.0, salary_currency="USD", salary_period="hour"), "$45 an hour"),
-        (pay(salary_min=30.0, salary_max=36.5, salary_currency="USD", salary_period="hour"), "$30–36.50 an hour"),
+        (pay(salary_min=30.0, salary_max=36.5, salary_currency="USD", salary_period="hour"), "$30.00–36.50 an hour"),
+        (pay(salary_min=59999.5, salary_max=60000.0, salary_currency="USD", salary_period="year"),
+         "$59,999.50–60,000.00 a year"),  # cents on one end: both show them
+        (pay(salary_min=45.0, salary_max=45.004, salary_currency="USD", salary_period="hour"), "$45 an hour"),
+        (pay(salary_min=59999.999, salary_max=60000.0, salary_currency="USD", salary_period="year"),
+         "$60,000 a year"),  # equal once rounded: one figure
         (pay(salary_min=60000.0, salary_max=70000.0, salary_currency="EUR", salary_period="year"),
          "EUR 60,000–70,000 a year"),
         (pay(salary_min=5000.0, salary_max=6000.0, salary_currency="USD", salary_period="month",
@@ -288,6 +293,14 @@ def test_sorting_by_salary_puts_the_highest_yearly_dollars_first_and_no_salary_l
         ("salary_from=90000", {"Low", "High"}),
         ("salary_from=abc", {"Low", "High", "Hourly", "Euros", "Line", "None"}),  # not a number: ignored
         ("salary_from=1e9", {"Low", "High", "Hourly", "Euros", "Line", "None"}),
+        ("salary_from=0", {"Low", "High", "Hourly", "Euros", "Line", "None"}),  # 0 is no minimum
+        ("salary_from=0000", {"Low", "High", "Hourly", "Euros", "Line", "None"}),
+        ("salary_from=", {"Low", "High", "Hourly", "Euros", "Line", "None"}),
+        ("salary_from=-5", {"Low", "High", "Hourly", "Euros", "Line", "None"}),
+        ("salary_from=1234567890", {"Low", "High", "Hourly", "Euros", "Line", "None"}),  # 10 digits: ignored
+        ("salary_from=+90000+", {"Low", "High"}),  # spaces around it are dropped
+        ("salary_from=90+000", {"Low", "High", "Hourly", "Euros", "Line", "None"}),
+        ("salary_from=85500", {"High", "Low"}),  # not a whole thousand: accepted
     ],
 )
 def test_the_salary_filters(conn, paid, address, expected):
@@ -321,3 +334,16 @@ def test_a_list_sorted_by_salary_says_what_is_put_in_order_and_no_other_sort_doe
     log_in(client)
     assert queries.SALARY_SORT in client.get("/", params={"sort": "salary"}).text
     assert queries.SALARY_SORT not in client.get("/", params={"sort": "posted"}).text
+
+
+def test_the_salary_box_takes_any_whole_amount_and_0_is_no_minimum(client):
+    log_in(client)
+    text = client.get("/", params={"salary_from": "0"}).text
+    assert '<input name="salary_from" type="number" min="0" value="">' in text  # no step: 85,500 is a valid entry
+
+
+def test_the_sort_sentence_comes_after_the_toolbar_on_its_own_row(client, conn, paid):
+    log_in(client)
+    text = client.get("/", params={"sort": "salary"}).text
+    assert text.index('class="score-these"') < text.index(queries.SALARY_SORT) < text.index('<table class="jobs">')
+    assert f'<p class="muted sort-note">{queries.SALARY_SORT}</p>' in text

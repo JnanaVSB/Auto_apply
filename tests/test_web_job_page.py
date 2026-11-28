@@ -256,7 +256,14 @@ def test_the_pay_is_shown_in_its_own_words_and_none_is_said(conn, page):
             "https://careers.acme.example/jobs/1",
             "Its link is on a site the app does not read (the company itself, or another job site).",
         ),
-        (ACME_JOB, "Its board sent no text for it: the posting may be closed, or the board is no longer read."),
+        (ACME_JOB, "Its board sent no text: the posting may be closed, or the app is not reading that board."),
+        ("https://acme.icims.com/jobs/1/job", "Its link is on iCIMS, which the app does not read."),
+        ("https://jobs.smartrecruiters.com/Acme/1", "Its link is on SmartRecruiters, which the app does not read."),
+        ("https://apply.workable.com/acme/j/1", "Its link is on Workable, which the app does not read."),
+        (
+            "https://notmyworkdayjobs.com/acme/1",  # a look-alike name is no Workday
+            "Its link is on a site the app does not read (the company itself, or another job site).",
+        ),
         ("https://simplify.jobs/p/1", "Its link is on simplify.jobs, which the app never opens."),
     ],
 )
@@ -270,3 +277,31 @@ def test_a_job_with_a_description_gives_no_reason(conn, page):
     with conn:
         job_id = add_job(conn, "With text", description="Train models.")
     assert "No description." not in page(job_id).text
+
+
+HOURLY = {"salary_min": 45.0, "salary_max": 50.0, "salary_currency": "USD", "salary_period": "hour"}
+
+
+@pytest.mark.parametrize(
+    ("line", "shown"),
+    [
+        ("$45 - $50/hour + Offers Equity", True),  # words beyond the figures
+        ("$45 - $50 an hour, $60 in New York", True),  # a number that is not one of them
+        ("USD 45–50 per hour wage", False),  # the app's own line of the same figures
+        ("$45 - $50 hourly", False),
+        (None, False),
+    ],
+)
+def test_the_pay_line_is_shown_beside_the_figures_only_when_it_says_more(conn, page, line, shown):
+    with conn:
+        job_id = add_job(conn, "Paid", salary=line, **HOURLY)
+    text = page(job_id).text
+    assert "<dt>Salary</dt><dd>$45–50 an hour" in text
+    assert ("(the posting says:" in text) is shown
+
+
+def test_a_k_figure_in_the_line_counts_as_the_same_number(conn, page):
+    with conn:
+        job_id = add_job(conn, "Paid", salary="$150K – $200K", salary_min=150000.0, salary_max=200000.0,
+                         salary_currency="USD", salary_period="year")  # fmt: skip
+    assert "(the posting says:" not in page(job_id).text

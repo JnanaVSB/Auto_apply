@@ -75,7 +75,7 @@
       </select>
     </label>
     <label><input type="checkbox" name="salary" value="1"{% if view.salary %} checked{% endif %}> with a salary stated only</label>
-    <label>Yearly salary from $ <input name="salary_from" type="number" min="0" step="1000" value="{{ view.salary_from }}"></label>
+    <label>Yearly salary from $ <input name="salary_from" type="number" min="0" value="{{ view.salary_from }}"></label>
     <label>Sort
       <select name="sort">
         {% for value, label in SORT_LABELS.items() %}
@@ -91,7 +91,6 @@
 </form>
 </details>
 
-{% if view.sort == "salary" %}<p class="muted">{{ SALARY_SORT }}</p>{% endif %}
 <p class="summary">
   {% if page.total %}Showing {{ "{:,}".format(page.first) }}–{{ "{:,}".format(page.first + page.jobs | length - 1) }} of {{ "{:,}".format(page.total) }} jobs.{% else %}No jobs match these filters.{% endif %}
   {% if page.other_statuses %}<a href="{{ view.address(status=(), page=1) }}">+{{ "{:,}".format(page.other_statuses) }} with another status</a>{% endif %}
@@ -105,6 +104,7 @@
     the chosen model; does not use up the day's scoring time</span>
 </form>
 {% endif %}
+{% if view.sort == "salary" %}<p class="muted sort-note">{{ SALARY_SORT }}</p>{% endif %}
 
 {% if page.jobs %}
 <div class="list-{{ list_view }}">

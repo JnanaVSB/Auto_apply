@@ -155,13 +155,14 @@ def _sponsorship(who: Any) -> str:
 
 
 def _pay(pay: Any) -> Pay | None:
-    """The first range, by the year or the hour only, and only when its code and its words don't disagree. The
-    numbers arrive as text."""
+    """The first range, by the year or the hour only, and only when its code and its words (whichever it gives) both
+    name that period. The numbers arrive as text."""
     first = pay[0] if isinstance(pay, list) and pay else None
     if not isinstance(first, dict):
         return None
-    periods = {PERIODS.get(str(first.get(name))) for name in ("RateIntervalCode", "Description")} - {None}
-    if len(periods) != 1:
+    given = [str(first[name]) for name in ("RateIntervalCode", "Description") if first.get(name) not in (None, "")]
+    periods = {PERIODS.get(word) for word in given}
+    if len(periods) != 1 or None in periods:  # none given, one unknown (e.g. Bi-weekly), or two that disagree
         return None
     try:
         low, high = (float(str(first.get(end)).replace(",", "")) for end in ("MinimumRange", "MaximumRange"))

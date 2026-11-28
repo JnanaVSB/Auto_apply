@@ -1036,6 +1036,7 @@ main:has(.view-switch) > .filters-fold[open] { flex-basis: 100%; }
 main:has(.view-switch) > .filters-fold > summary { width: fit-content; }
 main:has(.view-switch) > h1 { margin-bottom: 0; }
 main:has(.view-switch) > :is(.counts, .score-these) { margin-top: var(--space-2); }
+main:has(.view-switch) > .sort-note { max-width: none; }  /* its own row under the toolbar, never squeezed into it */
 /* The Table | Cards switch: the chosen view (Cards until one is chosen) looks chosen: a lozenge, bold. With large
    text on a phone the two buttons stack, each as wide as the switch. */
 .view-switch { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 100%; border-radius: var(--radius-pill); }

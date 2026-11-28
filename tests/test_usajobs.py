@@ -566,3 +566,24 @@ def test_pay_by_the_year_or_the_hour_is_kept_as_stated_and_only_a_year_has_a_lin
     job = one_job(PositionRemuneration=[pay])
     yearly = found is not None and found.period == "year"
     assert (job.pay, job.salary) == (found, "USD 85,000–120,000 per year" if yearly else None)
+
+
+@pytest.mark.usefixtures("key")
+@pytest.mark.parametrize(
+    ("words", "found"),
+    [
+        ({"RateIntervalCode": "PA", "Description": "Bi-weekly"}, None),  # one of the two unknown: no figure
+        ({"RateIntervalCode": "PD", "Description": "Per Hour"}, None),
+        ({"RateIntervalCode": "PH", "Description": "Per Hour"}, Pay(30.0, 36.0, "USD", "hour")),
+        ({"RateIntervalCode": "PH", "Description": ""}, Pay(30.0, 36.0, "USD", "hour")),  # empty words: not given
+        ({"RateIntervalCode": None, "Description": "Per Hour"}, Pay(30.0, 36.0, "USD", "hour")),
+    ],
+)
+def test_every_word_given_must_name_the_period(words, found):
+    assert one_job(PositionRemuneration=[{"MinimumRange": "30", "MaximumRange": "36"} | words]).pay == found
+
+
+@pytest.mark.usefixtures("key")
+def test_a_yearly_code_with_unknown_words_gives_no_figure_even_for_a_yearly_amount():
+    pay = {"MinimumRange": "85000", "MaximumRange": "120000", "RateIntervalCode": "PA", "Description": "Bi-weekly"}
+    assert one_job(PositionRemuneration=[pay]).pay is None

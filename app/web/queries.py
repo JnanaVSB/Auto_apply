@@ -45,6 +45,12 @@ MAX_ID = 2**63 - 1  # the largest number the database can hold
 PAGE_NUMBER = re.compile(r"[0-9]{1,9}")  # plain digits only: Python's isdigit() also accepts "²"
 PERIOD_WORDS = {"year": "a year", "month": "a month", "week": "a week", "day": "a day", "hour": "an hour"}
 NO_SALARY = "no salary stated"
+AMOUNT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s?([kKmM]\b)?")  # 120,000 or $150K: a number in a pay line
+UNITS = {"k": 1_000, "m": 1_000_000}
+PLAIN_PAY_WORDS = {  # a pay line of only these words and the figures says nothing more than the figures
+    "per", "a", "an", "to", "and", "year", "yearly", "annual", "annually", "hour", "hourly", "month", "monthly",
+    "week", "weekly", "day", "daily", "salary", "wage", "pay", "range", "base",
+}  # fmt: skip
 SALARY_SORT = (  # said above the list sorted by salary, so hourly pay low in the list doesn't look like a mistake
     "Sorted by salary: only pay stated per year in US dollars is put in order, by its lowest figure. Pay by the "
     "hour or in another currency is shown, but comes after it, not in order."
@@ -206,7 +212,7 @@ class Filters:
             score_from=score("score_from"),
             score_to=score("score_to"),
             salary=one("salary") == "1",
-            salary_from=one("salary_from") if PAGE_NUMBER.fullmatch(one("salary_from")) else "",
+            salary_from=str(int(lowest)) if PAGE_NUMBER.fullmatch(lowest := one("salary_from")) and int(lowest) else "",
             sort=one("sort") or cls.sort,
             page=max(1, int(page)) if PAGE_NUMBER.fullmatch(page) else 1,
         )
@@ -339,9 +345,28 @@ def pay_words(job: dict) -> str:
     that none is stated."""
     if job["salary_period"] is None:
         return job["salary"] or NO_SALARY
-    low, high = (f"{end:,.0f}" if end == int(end) else f"{end:,.2f}" for end in (job["salary_min"], job["salary_max"]))
+    ends = (job["salary_min"], job["salary_max"])
+    cents = any(round(end, 2) != round(end) for end in ends)  # then both ends show cents, else neither does
+    low, high = (f"{end:,.2f}" if cents else f"{round(end):,}" for end in ends)
     money = "$" if job["salary_currency"] == "USD" else f"{job['salary_currency']} "
     return f"{money}{low if low == high else f'{low}–{high}'} {PERIOD_WORDS[job['salary_period']]}"
+
+
+def line_says_more(job: dict) -> bool:
+    """Whether the pay line tells more than the figures shown: a number that is not one of them, or a word other than
+    a currency and a period (e.g. "Offers equity"). Then the job's page shows the line too."""
+    line = job["salary"] or ""
+    if not line or job["salary_period"] is None:
+        return False
+    figures = {round(job["salary_min"], 2), round(job["salary_max"], 2)}
+    for number, unit in AMOUNT.findall(line):
+        if round(float(number.replace(",", "")) * UNITS.get(unit.lower(), 1), 2) not in figures:
+            return True
+    return bool(
+        set(re.findall(r"[a-z]+", AMOUNT.sub(" ", line).casefold()))
+        - PLAIN_PAY_WORDS
+        - {job["salary_currency"].casefold()}
+    )
 
 
 def no_text_reason(link: str) -> str:
@@ -349,7 +374,7 @@ def no_text_reason(link: str) -> str:
     if is_simplify_site(link):
         return "Its link is on simplify.jobs, which the app never opens."
     if posting_of(link):
-        return "Its board sent no text for it: the posting may be closed, or the board is no longer read."
+        return "Its board sent no text: the posting may be closed, or the app is not reading that board."
     host = host_of(link) or ""
     site = next((name for end, name in OTHER_SITES.items() if host == end or host.endswith(f".{end}")), None)
     if site:
@@ -436,6 +461,7 @@ def job(conn: sqlcipher3.Connection, job_id: int) -> dict | None:
     # checked again here, not only when the job was first saved: the app must never open simplify.jobs
     found["open_manually_only"] = bool(found["open_manually_only"]) or is_simplify_site(found["apply_url"])
     found["pay"] = pay_words(found)
+    found["pay_line"] = found["salary"] if line_says_more(found) else None
     found["no_text_reason"] = None if found["description"] else no_text_reason(found["apply_url"])
     titles = {" ".join(found["title"].split()).casefold()}  # each title said once, capitals and spaces ignored
     found["sources"] = []

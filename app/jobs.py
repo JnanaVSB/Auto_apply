@@ -30,6 +30,7 @@ NOT_KNOWN = (None, "", "[]", "unknown", "unclear")  # never replace a known valu
 SIMPLIFY_OWNS = {"company", "level", "role_category", "sponsorship", "terms"}  # company boards own the rest
 MAX_TEXT = 100_000  # characters of a board's or a feed's text kept for one job, its mark included; never yours
 CUT_NOTE = f"\n\n[The job's text was cut here: it is longer than {MAX_TEXT:,} characters. The rest is on its page.]"
+CLEAN_CUT = 200  # a cut goes back at most this far to a space or line end; else it is made at the cap
 FIELDS = (
     "company", "title", "locations", "us_location", "remote", "level", "role_category", "sponsorship", "terms",
     "description", "salary", "date_posted",
@@ -260,12 +261,13 @@ def _pay_columns(pay: Pay | None) -> dict:
 
 
 def _capped(text: str | None) -> str | None:
-    """A source's text of at most MAX_TEXT characters: a longer one is cut at its last space or line end, marked."""
+    """A source's text of at most MAX_TEXT characters: a longer one is cut at a space or line end near the cap (else
+    at the cap itself), and marked."""
     if text is None or len(text) <= MAX_TEXT:
         return text
     head = text[: MAX_TEXT - len(CUT_NOTE)]
     end = max(head.rfind(" "), head.rfind("\n"))
-    return (head[:end] if end > 0 else head).rstrip() + CUT_NOTE
+    return (head[:end] if end > len(head) - CLEAN_CUT else head).rstrip() + CUT_NOTE
 
 
 def save(
@@ -407,8 +409,13 @@ def _save_one(
     elif len(old["description"] or "") > MAX_TEXT and (merged["description"] or "").endswith(CUT_NOTE):
         merged["description"] = old["description"]  # a text saved whole before the cap is never cut afterwards
     yours = keep_text or (job.source == "manual" and merged["description"] != old["description"])  # pasted on a join
-    if job.pay is None or (old_pay["salary_period"] is not None and not may_replace("salary")):
-        pay = old_pay  # all five or none: no figure never clears one, and only the owner replaces a known one
+    # The five figures always belong to the stored pay line, and move all five or none
+    owner = may_replace("salary")
+    if job.pay is None:  # its owner's new line with no figure: the old figures were for the old line
+        new_line = owner and job.salary not in NOT_KNOWN and job.salary != old["salary"]
+        pay = dict.fromkeys(PAY) if new_line else old_pay
+    elif not owner and (old_pay["salary_period"] is not None or merged["salary"] not in (*NOT_KNOWN, job.salary)):
+        pay = old_pay  # another entry only fills a gap, and only under its own line
     marks = {"now": now, "id": job_id, "added": added, "check": check, "text_by_you": yours}
     conn.execute(UPDATE_JOB, merged | pay | marks)
     changed = (merged, pay, added, check, bool(yours)) != (old, old_pay, old_added, old_check, bool(text_by_you))

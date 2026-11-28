@@ -1146,3 +1146,60 @@ def test_a_keyword_past_the_cap_still_matches_since_your_roles_read_the_whole_te
     text = "x " * 60_000 + "You will use RL daily."  # the keyword sits after the first 100,000 characters
     assert jobs.save(conn, "greenhouse:acme", [job(title="Data Engineer", description=text)], ROLES, NOW).new == 1
     assert rows(conn, "description")[0][0].endswith(jobs.CUT_NOTE)
+
+
+LINE = "USD 85,000–120,000 per year salary"
+
+
+@pytest.mark.parametrize(
+    "new_line",
+    ["$80K – $120K and a second tier", "USD 85,000–120,000 per semester"],  # Ashby's second tier; Lever's unknown word
+)
+def test_the_owners_new_line_with_no_figure_clears_its_old_figures(conn, new_line):
+    jobs.save(conn, "greenhouse:acme", [job(salary=LINE, pay=YEARLY)], ROLES, NOW)
+    assert jobs.save(conn, "greenhouse:acme", [job(salary=new_line)], ROLES, LATER).updated == 1
+    assert rows(conn, f"salary, {PAY_COLUMNS}") == [(new_line, *(None,) * 5)]
+
+
+def test_the_owners_same_line_with_no_figure_keeps_the_figures(conn):
+    jobs.save(conn, "greenhouse:acme", [job(salary=LINE, pay=YEARLY)], ROLES, NOW)
+    assert jobs.save(conn, "greenhouse:acme", [job(salary=LINE)], ROLES, LATER).updated == 0
+    assert rows(conn, "salary_min") == [(85000.0,)]
+
+
+def test_a_feeds_figures_give_way_to_the_owner_boards_new_line(conn):
+    jobs.save(conn, FEED, [feed_job(salary="USD 90,000–95,000 per year", pay=OTHER_YEARLY)], ROLES, NOW)
+    jobs.save(conn, "greenhouse:acme", [job(salary="$150K - $200K")], ROLES, LATER)
+    assert rows(conn, f"salary, {PAY_COLUMNS}") == [("$150K - $200K", *(None,) * 5)]
+
+
+def test_a_feeds_figures_never_go_under_the_owner_boards_line(conn):
+    jobs.save(conn, "greenhouse:acme", [job(salary="$150K - $200K")], ROLES, NOW)
+    jobs.save(conn, FEED, [feed_job(salary="USD 90,000–95,000 per year", pay=OTHER_YEARLY)], ROLES, LATER)
+    assert rows(conn, f"salary, {PAY_COLUMNS}") == [("$150K - $200K", *(None,) * 5)]
+
+
+def test_a_feeds_figures_fill_a_job_with_no_line_together_with_its_line(conn):
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, NOW)
+    jobs.save(conn, FEED, [feed_job(salary="USD 90,000–95,000 per year", pay=OTHER_YEARLY)], ROLES, LATER)
+    assert rows(conn, "salary, salary_min, salary_yearly") == [("USD 90,000–95,000 per year", 90000.0, 90000.0)]
+
+
+def test_a_cut_goes_back_to_a_space_only_near_the_cap(conn):
+    text = "Intro text " + "字" * 150_000  # one early space, then none: never cut down to "Intro"
+    jobs.save(conn, "greenhouse:acme", [job(description=text)], ROLES, NOW)
+    assert rows(conn, "description") == [(text[: jobs.MAX_TEXT - len(jobs.CUT_NOTE)] + jobs.CUT_NOTE,)]
+
+
+def test_one_character_over_the_cap_is_cut_at_a_space_near_it(conn):
+    text = "x" * (jobs.MAX_TEXT - 150) + " " + "x" * 150  # MAX_TEXT + 1 in all, the space 151 from the end
+    jobs.save(conn, "greenhouse:acme", [job(description=text)], ROLES, NOW)
+    assert rows(conn, "description") == [("x" * (jobs.MAX_TEXT - 150) + jobs.CUT_NOTE,)]
+
+
+def test_a_long_text_saved_before_the_cap_stays_when_the_board_changes_it_but_stays_over_the_cap(conn):
+    jobs.save(conn, "greenhouse:acme", [job()], ROLES, NOW)
+    with conn:
+        conn.execute("UPDATE jobs SET description = ?", (LONG,))
+    jobs.save(conn, "greenhouse:acme", [job(description="changed " * 20_000)], ROLES, LATER)
+    assert rows(conn, "description") == [(LONG,)]  # the accepted trade-off (Manager 9): never shortened

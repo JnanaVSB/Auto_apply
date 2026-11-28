@@ -1808,3 +1808,22 @@ def test_version_33_adds_the_pay_columns_to_jobs_and_its_list_index_and_changes_
                 with pytest.raises(sqlcipher3.IntegrityError), conn:
                     conn.execute(f"UPDATE jobs SET {column} = ?", (value,))  # noqa: S608 (test, fixed names)
         assert [backup.name for backup in path.glob(f"{db.DB_FILE}.bak-v*")] == [f"{db.DB_FILE}.bak-v32"]
+
+
+def test_version_33_with_no_jobs_list_index_rolls_back_whole_and_keeps_version_32(tmp_path, monkeypatch):
+    path = tmp_path / "upgraded"
+    with monkeypatch.context() as version_32:
+        version_32.setattr(db, "UPGRADES", db.UPGRADES[:32])
+        version_32.setattr(db, "SCHEMA_VERSION", 32)
+        db.setup(path, MASTER_PASSWORD)
+        with closing(db.connect(path)) as conn, conn:
+            conn.execute("DROP INDEX jobs_list")
+            old = [row[1] for row in conn.execute("PRAGMA table_info(jobs)")]
+    with monkeypatch.context() as version_33:
+        version_33.setattr(db, "UPGRADES", db.UPGRADES[:33])
+        version_33.setattr(db, "SCHEMA_VERSION", 33)
+        with pytest.raises(sqlcipher3.OperationalError, match="jobs_list"):
+            db.connect(path)
+    with _open_as_is(path / db.DB_FILE) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 32
+        assert [row[1] for row in conn.execute("PRAGMA table_info(jobs)")] == old  # no column added

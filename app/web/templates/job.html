@@ -115,7 +115,7 @@
   <dt>Sponsorship</dt><dd>{{ job.sponsorship }}</dd>
   {% if job.terms %}<dt>Terms</dt><dd>{{ job.terms | join(", ") }}</dd>{% endif %}
   {% if job.role_category %}<dt>Role category</dt><dd>{{ job.role_category }}</dd>{% endif %}
-  <dt>Salary</dt><dd>{{ job.pay }}</dd>
+  <dt>Salary</dt><dd>{{ job.pay }}{% if job.pay_line %} <span class="muted">(the posting says: {{ job.pay_line }})</span>{% endif %}</dd>
   <dt>Posted</dt><dd>{{ job.date_posted or "not given" }}</dd>
   <dt>First found</dt><dd>{{ job.first_seen[:10] }}</dd>
   <dt>Last seen</dt><dd>{{ job.last_seen[:10] }}</dd>
