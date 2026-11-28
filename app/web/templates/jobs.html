@@ -74,6 +74,8 @@
         {% endfor %}
       </select>
     </label>
+    <label><input type="checkbox" name="salary" value="1"{% if view.salary %} checked{% endif %}> with a salary stated only</label>
+    <label>Yearly salary from $ <input name="salary_from" type="number" min="0" step="1000" value="{{ view.salary_from }}"></label>
     <label>Sort
       <select name="sort">
         {% for value, label in SORT_LABELS.items() %}
@@ -89,6 +91,7 @@
 </form>
 </details>
 
+{% if view.sort == "salary" %}<p class="muted">{{ SALARY_SORT }}</p>{% endif %}
 <p class="summary">
   {% if page.total %}Showing {{ "{:,}".format(page.first) }}–{{ "{:,}".format(page.first + page.jobs | length - 1) }} of {{ "{:,}".format(page.total) }} jobs.{% else %}No jobs match these filters.{% endif %}
   {% if page.other_statuses %}<a href="{{ view.address(status=(), page=1) }}">+{{ "{:,}".format(page.other_statuses) }} with another status</a>{% endif %}
@@ -107,7 +110,7 @@
 <div class="list-{{ list_view }}">
 <table class="jobs">
   <thead>
-    <tr><th>Title</th><th>Company</th><th>Location</th><th>Level</th><th>Remote</th><th>US</th><th>Posted</th><th>Status</th>
+    <tr><th>Title</th><th>Company</th><th>Location</th><th>Level</th><th>Remote</th><th>US</th><th>Posted</th><th>Salary</th><th>Status</th>
       <th>Score</th><th>Scoring</th></tr>
   </thead>
   <tbody>
@@ -123,6 +126,7 @@
       <td class="meta" data-label="Remote">{{ job.remote }}</td>
       <td class="meta" data-label="US location">{{ US_LABELS[job.us_location] }}{% if job.check_location %} <span class="mark warn">please check</span>{% endif %}</td>
       <td class="meta date" data-label="Posted">{{ job.date_posted or "" }}</td>
+      <td class="meta" data-label="Salary">{% if job.pay == NO_SALARY %}<span class="muted">{{ job.pay }}</span>{% else %}{{ job.pay }}{% endif %}</td>
       <td class="meta" data-label="Status">{{ job.status }}{% if job.status_reason %}: {{ job.status_reason }}{% endif %}</td>
       <td class="num" data-label="Score">{{ job.score if job.score is not none else "–" }}
         {% if job.other %}<span class="muted">(another model: {{ job.other }})</span>{% endif %}</td>

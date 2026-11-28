@@ -233,3 +233,91 @@ def test_a_busy_database_says_try_again(client, monkeypatch):
     monkeypatch.setattr(queries, "list_jobs", locked)
     response = client.get("/")
     assert (response.status_code, "The database is busy" in response.text) == (503, True)
+
+
+def pay(**values):
+    return {
+        "salary": None,
+        "salary_min": None,
+        "salary_max": None,
+        "salary_currency": None,
+        "salary_period": None,
+    } | values
+
+
+@pytest.mark.parametrize(
+    ("job", "words"),
+    [
+        (pay(salary_min=45.0, salary_max=45.0, salary_currency="USD", salary_period="hour"), "$45 an hour"),
+        (pay(salary_min=30.0, salary_max=36.5, salary_currency="USD", salary_period="hour"), "$30–36.50 an hour"),
+        (pay(salary_min=60000.0, salary_max=70000.0, salary_currency="EUR", salary_period="year"),
+         "EUR 60,000–70,000 a year"),
+        (pay(salary_min=5000.0, salary_max=6000.0, salary_currency="USD", salary_period="month",
+             salary="USD 5,000–6,000 per month salary"), "$5,000–6,000 a month"),  # the figures win over the line
+        (pay(salary="$150K - $200K"), "$150K - $200K"),  # only a line: shown as the source wrote it
+        (pay(), queries.NO_SALARY),
+    ],
+)  # fmt: skip
+def test_pay_is_said_in_its_own_words(job, words):
+    assert queries.pay_words(job) == words
+
+
+@pytest.fixture
+def paid(conn):
+    """Jobs paid every way: by the year in dollars, by the hour, in euros, only a line, and none."""
+    with conn:
+        add_job(conn, "Low", salary_min=90000.0, salary_max=100000.0, salary_currency="USD", salary_period="year",
+                salary_yearly=90000.0)  # fmt: skip
+        add_job(conn, "High", salary_min=150000.0, salary_max=200000.0, salary_currency="USD", salary_period="year",
+                salary_yearly=150000.0)  # fmt: skip
+        add_job(conn, "Hourly", salary_min=45.0, salary_max=50.0, salary_currency="USD", salary_period="hour")
+        add_job(conn, "Euros", salary_min=60000.0, salary_max=70000.0, salary_currency="EUR", salary_period="year")
+        add_job(conn, "Line", salary="$150K - $200K")
+        add_job(conn, "None")
+
+
+def test_sorting_by_salary_puts_the_highest_yearly_dollars_first_and_no_salary_last(conn, paid):
+    assert titles(conn, "sort=salary") == ["High", "Low", "Euros", "Hourly", "Line", "None"]
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("salary=1", {"Low", "High", "Hourly", "Euros", "Line"}),
+        ("salary_from=100000", {"High"}),
+        ("salary_from=90000", {"Low", "High"}),
+        ("salary_from=abc", {"Low", "High", "Hourly", "Euros", "Line", "None"}),  # not a number: ignored
+        ("salary_from=1e9", {"Low", "High", "Hourly", "Euros", "Line", "None"}),
+    ],
+)
+def test_the_salary_filters(conn, paid, address, expected):
+    assert set(titles(conn, address)) == expected
+
+
+def test_the_salary_sort_and_filters_read_only_the_speed_index(conn):
+    view = queries.Filters(salary=True, salary_from="50000", sort="salary")
+    where, values = queries._where(view)
+    sql = f"EXPLAIN QUERY PLAN SELECT {queries.LIST_COLUMNS} FROM jobs WHERE {where} ORDER BY {queries.SORTS['salary']}"  # noqa: S608
+    plan = str(conn.execute(sql, values).fetchall())
+    assert "COVERING INDEX jobs_list" in plan and "PRIMARY KEY" not in plan
+
+
+def test_the_salary_filters_survive_the_address_and_are_named():
+    view = queries.Filters(salary=True, salary_from="80000", sort="salary")
+    assert queries.Filters.from_address(view.address().removeprefix("/?")) == view
+    assert view.active() == ["with a salary stated", "salary from $80,000 a year", "Sort: highest salary"]
+
+
+def test_the_list_shows_each_jobs_pay_and_says_when_none_is_stated(client, conn, paid):
+    log_in(client)
+    text = client.get("/", params={"sort": "salary"}).text
+    assert "<th>Salary</th>" in text
+    for shown in ("$150,000–200,000 a year", "$45–50 an hour", "EUR 60,000–70,000 a year", "$150K - $200K",
+                  f'<span class="muted">{queries.NO_SALARY}</span>'):  # fmt: skip
+        assert shown in text
+
+
+def test_a_list_sorted_by_salary_says_what_is_put_in_order_and_no_other_sort_does(client, conn, paid):
+    log_in(client)
+    assert queries.SALARY_SORT in client.get("/", params={"sort": "salary"}).text
+    assert queries.SALARY_SORT not in client.get("/", params={"sort": "posted"}).text

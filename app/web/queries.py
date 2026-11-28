@@ -14,7 +14,7 @@ from app import db, jobs
 from app.collect import DISCOVERED, source_label, source_state
 from app.config import AISettings, ScoringSettings
 from app.scoring.ready import AT_READY, PREPARABLE, STATUS
-from app.sources import is_simplify_site
+from app.sources import host_of, is_simplify_site, posting_of
 from app.sources.boards import BOARDS
 from app.sources.feeds import FEEDS
 
@@ -31,7 +31,7 @@ OPTIONS = {  # every value a list filter accepts; anything else in the address i
         jobs.INACTIVE, jobs.NOT_RECORDED, jobs.NOT_IN_FEED, jobs.FEED_OFF,
     ),
     "hidden": ("hide", "show", "only"),
-    "sort": ("posted", "found", "company", "title", "score"),
+    "sort": ("posted", "found", "company", "title", "score", "salary"),
     "scoring": ("ready", "low", "quick", "failed", "waiting"),
 }  # fmt: skip
 SCORING_LABELS = {
@@ -43,6 +43,17 @@ SCORING_LABELS = {
 }
 MAX_ID = 2**63 - 1  # the largest number the database can hold
 PAGE_NUMBER = re.compile(r"[0-9]{1,9}")  # plain digits only: Python's isdigit() also accepts "²"
+PERIOD_WORDS = {"year": "a year", "month": "a month", "week": "a week", "day": "a day", "hour": "an hour"}
+NO_SALARY = "no salary stated"
+SALARY_SORT = (  # said above the list sorted by salary, so hourly pay low in the list doesn't look like a mistake
+    "Sorted by salary: only pay stated per year in US dollars is put in order, by its lowest figure. Pay by the "
+    "hour or in another currency is shown, but comes after it, not in order."
+)
+# Job sites the app has no reader for, by the end of their address, to say why a job has no description
+OTHER_SITES = {
+    "myworkdayjobs.com": "Workday", "icims.com": "iCIMS", "smartrecruiters.com": "SmartRecruiters",
+    "workable.com": "Workable",
+}  # fmt: skip
 SCORE = re.compile(r"[0-9]{1,3}")
 SOURCE = re.compile(rf"(simplify|feed|{'|'.join(BOARDS)})(:[\w.-]+)?|manual")  # a kind, or one list, board or feed
 SORTS = {
@@ -51,11 +62,14 @@ SORTS = {
     "company": "company COLLATE NOCASE, title COLLATE NOCASE, id",
     "title": "title COLLATE NOCASE, company COLLATE NOCASE, id",
     "score": "s.score IS NULL, s.score DESC, id DESC",  # unscored jobs go last
+    # a year's pay in dollars by its low end, highest first; then pay with no sort key (by the hour, another
+    # currency); then only a pay line; jobs that state none last
+    "salary": "salary_yearly IS NULL, salary_yearly DESC, salary_period IS NULL, coalesce(salary, '') = '', id DESC",
 }
 HIDDEN = {"hide": "not_interested = 0", "only": "not_interested = 1", "show": ""}
 US_LABELS = {"yes": "US", "unclear": "unclear", "no": "not US"}
 SORT_LABELS = {"posted": "newest posted", "found": "newest found", "company": "company A-Z", "title": "title A-Z",
-               "score": "highest score"}  # fmt: skip
+               "score": "highest score", "salary": "highest salary"}  # fmt: skip
 HIDDEN_LABELS = {"hide": "hidden", "show": "shown too", "only": "only those"}  # the "Not interested" choices
 SOURCE_LABELS = {
     "simplify": "Simplify lists", **{kind: kind.title() for kind in BOARDS}, "feed": "Job feeds",
@@ -64,7 +78,8 @@ SOURCE_LABELS = {
 # Columns of the jobs_list index. The score columns added to them (SCORE_COLUMNS) are not all in it, so a listing
 # still reads each job's row.
 LIST_COLUMNS = """id, title, company, locations, level, remote, us_location, check_location, date_posted, status,
-    status_reason, added_by_you, not_interested"""
+    status_reason, added_by_you, not_interested, salary, salary_yearly, salary_min, salary_max, salary_currency,
+    salary_period"""
 # Every jobs query joins each job's quick check, its score from the chosen model and a failed new try (when a new
 # try failed, the older score stays). The first three values of every query are that model, the ready threshold and
 # your resume's fingerprint; a job's scoring status is worked out from them when it is shown.
@@ -79,7 +94,8 @@ SCORE_COLUMNS = f""", s.score, s.reasons, {ODD} AS odd, a.title_only, s.resume, 
         AND o.model != chosen.model AND o.score IS NOT NULL ORDER BY o.scored_on DESC LIMIT 1) AS other"""  # noqa: S608 (fixed text)
 JOB_COLUMNS = """id, apply_url, company, title, locations, us_location, remote, level, role_category, sponsorship,
     terms, description, salary, date_posted, first_seen, last_seen, status, status_reason, open_manually_only,
-    added_by_you, check_location, location_by_you, not_interested, for_computer, personal"""
+    added_by_you, check_location, location_by_you, not_interested, for_computer, personal, salary_min, salary_max,
+    salary_currency, salary_period"""
 JOB_SCORING = f"""{STATUS} AS status, s.score, s.reasons, s.failed, s.odd, s.scored_on, s.resume,
     s.changed AS ad_changed, f.failed AS new_try_failed, f.resume AS new_try_resume, f.tried_on AS new_try_on,
     a.keywords, a.job_skills, a.shared_skills, a.meaning, a.title_only, a.trick, a.passed, a.checked_on,
@@ -139,6 +155,8 @@ class Filters:
     at_ready: bool = False  # set only by the Ready page, never by the address: PREPARABLE and AT_READY
     score_from: str = ""  # whole numbers 0 to 100, kept as typed
     score_to: str = ""
+    salary: bool = False  # only jobs that state a salary
+    salary_from: str = ""  # a year's pay in dollars, at least; plain digits as typed
     sort: str = "posted"
     page: int = 1
 
@@ -187,6 +205,8 @@ class Filters:
             odd=one("odd") == "1",
             score_from=score("score_from"),
             score_to=score("score_to"),
+            salary=one("salary") == "1",
+            salary_from=one("salary_from") if PAGE_NUMBER.fullmatch(one("salary_from")) else "",
             sort=one("sort") or cls.sort,
             page=max(1, int(page)) if PAGE_NUMBER.fullmatch(page) else 1,
         )
@@ -214,6 +234,10 @@ class Filters:
                  ("posted to", self.posted_to))  # fmt: skip
         found += [f"{words} {value}" for words, value in ranges if value]
         found += [value for value in (self.category, self.term) if value]
+        if self.salary:
+            found.append("with a salary stated")
+        if self.salary_from:
+            found.append(f"salary from ${int(self.salary_from):,} a year")
         if self.added:
             found.append("added by you only")
         if self.hidden != Filters.hidden:
@@ -303,7 +327,34 @@ def _where(view: Filters, *, status: bool = True) -> tuple[str, list]:
         add("s.score >= ?", int(view.score_from))
     if view.score_to:
         add("s.score <= ?", int(view.score_to))
+    if view.salary:
+        add("(salary_period IS NOT NULL OR coalesce(salary, '') != '')")
+    if view.salary_from:  # only a year's pay in dollars has a figure to compare
+        add("salary_yearly >= ?", int(view.salary_from))
     return " AND ".join(rules) or "1", values
+
+
+def pay_words(job: dict) -> str:
+    """A job's pay as people say it ("$45 an hour", "EUR 60,000–70,000 a year"), else its source's own pay line, else
+    that none is stated."""
+    if job["salary_period"] is None:
+        return job["salary"] or NO_SALARY
+    low, high = (f"{end:,.0f}" if end == int(end) else f"{end:,.2f}" for end in (job["salary_min"], job["salary_max"]))
+    money = "$" if job["salary_currency"] == "USD" else f"{job['salary_currency']} "
+    return f"{money}{low if low == high else f'{low}–{high}'} {PERIOD_WORDS[job['salary_period']]}"
+
+
+def no_text_reason(link: str) -> str:
+    """Why a job has no description, from its link: the app reads only the boards and feeds it knows."""
+    if is_simplify_site(link):
+        return "Its link is on simplify.jobs, which the app never opens."
+    if posting_of(link):
+        return "Its board sent no text for it: the posting may be closed, or the board is no longer read."
+    host = host_of(link) or ""
+    site = next((name for end, name in OTHER_SITES.items() if host == end or host.endswith(f".{end}")), None)
+    if site:
+        return f"Its link is on {site}, which the app does not read."
+    return "Its link is on a site the app does not read (the company itself, or another job site)."
 
 
 def list_jobs(conn: sqlcipher3.Connection, view: Filters, scoring: Scoring = DEFAULT_SCORING) -> Page:
@@ -321,6 +372,7 @@ def list_jobs(conn: sqlcipher3.Connection, view: Filters, scoring: Scoring = DEF
     found = [db.as_dict(rows, row) for row in rows]
     for job in found:
         job["locations"], job["reasons"] = json.loads(job["locations"]), json.loads(job["reasons"] or "[]")
+        job["pay"] = pay_words(job)
         _resume_marks(job, scoring)
     page = Page(found, total, number, pages)
     if view.status and not view.at_ready:  # Ready to Apply holds open jobs only and never shows this number
@@ -383,6 +435,8 @@ def job(conn: sqlcipher3.Connection, job_id: int) -> dict | None:
     found["locations"], found["terms"] = json.loads(found["locations"]), json.loads(found["terms"])
     # checked again here, not only when the job was first saved: the app must never open simplify.jobs
     found["open_manually_only"] = bool(found["open_manually_only"]) or is_simplify_site(found["apply_url"])
+    found["pay"] = pay_words(found)
+    found["no_text_reason"] = None if found["description"] else no_text_reason(found["apply_url"])
     titles = {" ".join(found["title"].split()).casefold()}  # each title said once, capitals and spaces ignored
     found["sources"] = []
     for source, listed, since, reason, retired, read, stopped, board, source_job_id, url, title in conn.execute(

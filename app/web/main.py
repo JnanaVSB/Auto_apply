@@ -119,6 +119,8 @@ templates.env.globals |= {
     "SOURCE_LABELS": queries.SOURCE_LABELS,  # the filter form's words, shared with its "Filters" summary
     "MAX_PASTED": MAX_PASTED,
     "SORT_LABELS": queries.SORT_LABELS,
+    "NO_SALARY": queries.NO_SALARY,  # shown muted in the jobs list
+    "SALARY_SORT": queries.SALARY_SORT,
     "HIDDEN_LABELS": queries.HIDDEN_LABELS,
     "SCHEMES": look.SCHEMES,  # the Look form on Settings
     "MODES": look.MODES,

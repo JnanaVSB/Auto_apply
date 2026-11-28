@@ -115,7 +115,7 @@
   <dt>Sponsorship</dt><dd>{{ job.sponsorship }}</dd>
   {% if job.terms %}<dt>Terms</dt><dd>{{ job.terms | join(", ") }}</dd>{% endif %}
   {% if job.role_category %}<dt>Role category</dt><dd>{{ job.role_category }}</dd>{% endif %}
-  {% if job.salary %}<dt>Salary</dt><dd>{{ job.salary }}</dd>{% endif %}
+  <dt>Salary</dt><dd>{{ job.pay }}</dd>
   <dt>Posted</dt><dd>{{ job.date_posted or "not given" }}</dd>
   <dt>First found</dt><dd>{{ job.first_seen[:10] }}</dd>
   <dt>Last seen</dt><dd>{{ job.last_seen[:10] }}</dd>
@@ -166,7 +166,7 @@
 {% if job.description %}
 <div class="description">{{ job.description }}</div>
 {% else %}
-<p class="muted">No description: paste it with <a href="/add">Add job</a>.</p>
+<p class="muted">No description. {{ job.no_text_reason }} You can paste it with <a href="/add">Add job</a>.</p>
 {% endif %}
 <script src="/static/notify.js" defer></script>
 {% endblock %}

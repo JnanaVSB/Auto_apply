@@ -101,7 +101,8 @@ def test_every_source_is_shown_with_its_own_state(conn, page):
 def test_a_missing_description_says_so(conn, page):
     with conn:
         job_id = add_job(conn, "Data Scientist")
-    assert "No description: paste it with" in page(job_id).text and 'href="/add"' in page(job_id).text
+    text = page(job_id).text
+    assert "No description. Its link is on" in text and "You can paste it with" in text and 'href="/add"' in text
 
 
 def test_job_text_is_shown_as_plain_text_with_its_line_breaks(conn, page):
@@ -234,3 +235,38 @@ def test_a_simplify_jobs_link_saved_without_its_mark_is_still_never_a_link(conn,
         job_id = add_job(conn, "ML Intern", apply_url="https://simplify.jobs./p/9", open_manually_only=0)
     text = page(job_id).text
     assert 'href="https://simplify.jobs./p/9"' not in text and "the app never opens this site" in text
+
+
+def test_the_pay_is_shown_in_its_own_words_and_none_is_said(conn, page):
+    with conn:
+        paid = add_job(conn, "Paid", salary_min=45.0, salary_max=50.0, salary_currency="USD", salary_period="hour")
+        unpaid = add_job(conn, "Unpaid")
+    assert "<dt>Salary</dt><dd>$45–50 an hour</dd>" in page(paid).text
+    assert f"<dt>Salary</dt><dd>{queries.NO_SALARY}</dd>" in page(unpaid).text
+
+
+@pytest.mark.parametrize(
+    ("link", "reason"),
+    [
+        (
+            "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/1",
+            "Its link is on Workday, which the app does not read.",
+        ),
+        (
+            "https://careers.acme.example/jobs/1",
+            "Its link is on a site the app does not read (the company itself, or another job site).",
+        ),
+        (ACME_JOB, "Its board sent no text for it: the posting may be closed, or the board is no longer read."),
+        ("https://simplify.jobs/p/1", "Its link is on simplify.jobs, which the app never opens."),
+    ],
+)
+def test_a_job_with_no_description_says_why(conn, page, link, reason):
+    with conn:
+        job_id = add_job(conn, "No text", apply_url=link)
+    assert f"No description. {reason} You can paste it with" in page(job_id).text
+
+
+def test_a_job_with_a_description_gives_no_reason(conn, page):
+    with conn:
+        job_id = add_job(conn, "With text", description="Train models.")
+    assert "No description." not in page(job_id).text
