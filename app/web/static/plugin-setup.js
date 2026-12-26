@@ -23,8 +23,7 @@ for (const button of document.querySelectorAll("button[data-copy]")) {
       await navigator.clipboard.writeText(text.textContent);
       said.textContent = "Copied.";
     } catch {  // the clipboard is refused: select the text, shown, for the keyboard
-      const eye = document.querySelector(`button[data-show="${button.dataset.copy}"]`);
-      if (eye) show(eye, text, document.getElementById(`${button.dataset.copy}-dots`), true);
+      if (text.hidden) document.querySelector(`button[data-show="${button.dataset.copy}"]`)?.click();
       getSelection().selectAllChildren(text);
       said.textContent = "Selected. Now press Ctrl+C (on a Mac, ⌘C).";
     }

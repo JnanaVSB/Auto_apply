@@ -2,11 +2,12 @@
 script's hooks. No JavaScript engine here. Made-up browsers and plugin folders only."""
 
 import re
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from helpers import csrf, log_in
-from test_web_phone import laptop, phone, phone_login, serve  # noqa: F401 (laptop, phone and serve are fixtures)
+from test_web_phone import PHONE, laptop, phone, phone_login, serve  # noqa: F401 (laptop, phone and serve are fixtures)
 from test_web_plugin_download import fake_plugin
 
 from app.web import main, plugin_settings
@@ -48,19 +49,18 @@ def test_with_no_browser_the_first_stage_shows(owner):
 
 
 @pytest.mark.parametrize(
-    ("step", "number", "shows"),
+    ("step", "number", "marker"),
     [
-        ("get", "1", "it holds no key"),
+        ("get", "1", "Make a Chrome profile"),
         ("load", "2", "Turn on Developer mode"),
-        ("connect", "3", 'value="Laptop Chrome"'),
+        ("connect", "3", "Make my connect"),
     ],
 )
-def test_each_stage_shows_alone_and_works_without_a_script(owner, step, number, shows):
+def test_each_stage_shows_alone_and_works_without_a_script(owner, step, number, marker):
     page = read(owner, f"{PAGE}?step={step}")
-    assert stage(page) == [number] and shows in page
-    for other in ("Make a Chrome profile", "Turn on Developer mode", "Make my connect code"):
-        assert (other in page) == (other in {"1": "Make a Chrome profile", "2": "Turn on Developer mode"}.get(
-            number, "Make my connect code"))  # fmt: skip
+    assert stage(page) == [number]
+    markers = ("Make a Chrome profile", "Turn on Developer mode", "Make my connect")
+    assert [other for other in markers if other in page] == [marker]
     # the stages are plain links and a plain form: the only hidden controls are the script's own Copy and Show
     assert all("data-copy" in tag or "data-show" in tag for tag in re.findall(r"<button[^>]* hidden>", page))
 
@@ -71,6 +71,32 @@ def test_an_unknown_step_or_id_shows_the_usual_page(owner, conn, asked):
     browser(conn, version="0.5.0", ago=0)
     page = read(owner, f"{PAGE}?step={asked}")
     assert "Your browsers" in page and not stage(page)
+
+
+def test_the_main_laptop_too_says_to_open_this_page_in_the_plugin_s_window(owner):
+    page = read(owner, f"{PAGE}?step=get")
+    assert "Open this page in the plugin&#39;s window" in page
+    here = str(owner.base_url).rstrip("/")  # to copy into that window
+    assert f'<code id="page-address" class="address">{here}{PAGE}</code>' in page
+
+
+def test_the_added_day_is_this_computer_s_as_the_connected_day_is(owner, conn, monkeypatch):
+    number = browser(conn)
+    with conn:
+        conn.execute("UPDATE paired_browsers SET added_on = '2026-11-05T23:30:00+00:00' WHERE id = ?", (number,))
+    monkeypatch.setenv("TZ", "Etc/GMT-2")  # two hours ahead of UTC
+    time.tzset()
+    try:
+        assert "Laptop Chrome: added 2026-11-06." in read(owner)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_the_plugin_id_advice_is_seen_without_opening_anything(owner, conn):
+    browser(conn, linked="chrome-extension://" + "a" * 32)
+    folded = re.sub(r"<details.*?</details>", "", read(owner))
+    assert "if it's different, remove that browser" in folded
 
 
 def test_a_browser_that_never_connected_has_nothing_to_update(owner, conn):
@@ -118,12 +144,11 @@ def test_without_a_usable_plugin_folder_nothing_is_called_old(owner, conn, tmp_p
     if damage == "no manifest":
         (fake_plugin(folder) / "manifest.json").write_text("not json", encoding="utf-8")
     monkeypatch.setattr(plugin_settings, "PLUGIN_DIR", folder)
-    browser(conn, version="0.1", ago=0)
+    number = browser(conn, version="0.1", ago=0)
     page = read(owner)
     assert "version 0.1" in page and "An update is available" not in page and "up to date" not in page
-    refused = owner.get(plugin_settings.DOWNLOAD)
-    assert refused.status_code == 404 and plugin_settings.NO_PLUGIN in refused.text
-    assert stage(" ".join(refused.text.split())) == ["1"]
+    update = read(owner, f"{PAGE}?step=update&id={number}")
+    assert "Update the plugin in Laptop Chrome" in update and "is up to date" not in update
 
 
 def test_the_just_added_answer_shows_the_code_once_and_readable_without_a_script(owner):
@@ -137,9 +162,7 @@ def test_the_just_added_answer_shows_the_code_once_and_readable_without_a_script
 
 def fetched(page):
     """The browser ids the page fetches a state for."""
-    return re.findall(
-        r'<div id="plugin-state" class="set-status" hx-get="/settings/plugin/state\?id=(\d+)" hx-trigger="load"', page
-    )
+    return re.findall(r'<div id="plugin-state" hx-get="/settings/plugin/state\?id=(\d+)" hx-trigger="load"', page)
 
 
 def test_only_a_just_added_browser_and_an_old_one_on_its_update_step_are_waited_for(owner, conn):
@@ -175,7 +198,8 @@ def test_through_the_phone_address_the_words_are_for_that_computer(phone):  # no
         for step in ("get", "load", "connect")
     }
     assert "These steps are for this other computer" in pages["get"] and "On a Mac" in pages["get"]
-    assert "Open this page in that profile" in pages["get"] and "To add another computer" not in pages["get"]
+    assert "Open this page in the plugin&#39;s window" in pages["get"] and "To add another computer" not in pages["get"]
+    assert f'<code id="page-address" class="address">{PHONE}{PAGE}</code>' in pages["get"]
     assert 'value="Other computer Chrome"' in pages["connect"]
 
 

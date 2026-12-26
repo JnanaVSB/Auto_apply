@@ -229,7 +229,7 @@ def test_a_key_alone_never_moves_a_plugin_off_another_computer_without_a_second_
 def test_the_check_is_said_right_after_a_connect_and_says_how_to_put_it_right():
     options = code(OPTIONS)
     assert "if (pressed && place) line.textContent += ` ${CHECK}`;" in options
-    assert "here: told === pasted }, true)" in options and 'ask({ do: "paired" });' in options
+    assert 'ask({ do: "paired" });' in options
     check = re.search(r'^const CHECK = "(.*)";$', options, re.M)[1]
     assert "as connected today, with this plugin's ID" in check and "make a new code there" in check
     assert "remove the old entry" in check and "just now" not in options

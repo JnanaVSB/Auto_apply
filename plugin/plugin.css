@@ -6,6 +6,7 @@
   --text: light-dark(#1b2128, #e6e9ed); --muted: light-dark(#56606b, #a1aab4);
   --line: light-dark(#e1e5ea, #2b3138); --line-strong: light-dark(#7e8894, #6e7884);
   --accent: light-dark(#0f6a80, #6fc8dd);
+  --warn: light-dark(#9a6700, #d29922);
   --go: #1a7f37; --on-go: #ffffff;  /* the one button, green in both: 5:1 */
   --radius-s: 10px; --radius: 14px; --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --press: 120ms; --quick: 160ms;  /* the dashboard's timings */
@@ -19,7 +20,7 @@
   :root {
     color-scheme: light;
     --bg: #f3f5f7; --surface: #ffffff; --text: #1b2128; --muted: #56606b; --line: #e1e5ea; --line-strong: #7e8894;
-    --accent: #0f6a80; --fields: none;
+    --accent: #0f6a80; --warn: #9a6700; --fields: none;
   }
 }
 
@@ -52,8 +53,8 @@ body.card { box-sizing: border-box; width: min(27.5rem, 100% - 2rem); min-width:
   padding: 1.75rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: 0 18px 40px -24px rgb(0 0 0 / 45%); }
 .card h1 { margin-bottom: 0.75rem; font-size: 1.5rem; }
-.card .warn { padding: 0.625rem 0.75rem; border-left: 3px solid light-dark(#9a6700, #d29922);
-  background: color-mix(in srgb, light-dark(#9a6700, #d29922) 10%, transparent); }
+.card .warn { padding: 0.625rem 0.75rem; border-left: 3px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, transparent); }
 .card button { width: 100%; }
 .card #status:not(:empty) { padding: 0.625rem 0.75rem; border: 1px solid var(--line-strong);
   border-radius: var(--radius-s); background: var(--bg); font-weight: 600; overflow-wrap: anywhere; }

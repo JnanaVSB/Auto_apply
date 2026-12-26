@@ -4,35 +4,43 @@
 {% block head %}{{ assets() }}<script src="/static/plugin-setup.js" defer></script>{% endblock %}
 {% block content %}
 {% from "settings_nav.html" import place %}
-{% set stages = [("get", "Get the plugin"), ("load", "Load it in Chrome"), ("connect", "Connect")] %}
 {% set download %}<a class="button" href="/settings/plugin/download">Download the plugin</a>{% endset %}
+{% set other_computers %}
+<p class="hint">To add another computer, open this page there: <a href="/settings/phone">Settings → Phone</a> has its
+  address. It needs Tailscale (your own private network between your devices), set up once with the phone guide.</p>
+{% endset %}
 
 {# A row with nothing to press. #}
 {% macro line(name, description) %}{% call row(name, description) %}{% endcall %}{% endmacro %}
 
-{# Chrome allows no link to its own plugin page: the address, with Copy. #}
-{% macro chrome_page() %}
-{% call row("Open Chrome's plugin page", "Copy this address and paste it into a new tab of the plugin's Chrome profile.") %}
-<code id="chrome-address" class="address">chrome://extensions</code>
-<button type="button" data-copy="chrome-address" hidden>Copy<span class="sr-only"> the address</span></button>
-<span id="chrome-address-said" class="muted" role="status"></span>
+{# An address to paste into the plugin's window, with Copy. #}
+{% macro address_row(id, name, description, address) %}
+{% call row(name, description) %}
+<code id="{{ id }}" class="address">{{ address }}</code>
+<button type="button" data-copy="{{ id }}" hidden>Copy<span class="sr-only"> the address</span></button>
+<span id="{{ id }}-said" class="muted" role="status"></span>
 {% endcall %}
+{% endmacro %}
+
+{# Chrome allows no link to its own plugin page. #}
+{% macro chrome_page() %}
+{{ address_row("chrome-address", "Open Chrome's plugin page", "Copy this address and paste it into a new tab of the plugin's window.", "chrome://extensions") }}
 {% endmacro %}
 
 {# A row that fetches how one browser stands, then keeps asking by itself. No live region around it: it is replaced
    every 3 seconds. #}
-{% macro waiting(new_id) %}
-{% if new_id %}<div id="plugin-state" class="set-status" hx-get="/settings/plugin/state?id={{ new_id }}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
+{% macro state_row(browser_id) %}
+{% if browser_id %}<div id="plugin-state" hx-get="/settings/plugin/state?id={{ browser_id }}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
 {% endmacro %}
 
 <div class="set-page">
 {% call place("/settings/plugin") %}Browser plugin{% endcall %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 
-{% if step in ("get", "load", "connect") %}
+{% if step in stages %}
 <nav aria-label="Setup stages">
   <ol class="set-stages">
-    {% for slug, words in stages %}
+    {% for slug, words in stages.items() %}
     <li><a href="/settings/plugin?step={{ slug }}"{% if slug == step %} aria-current="step"{% endif %}>{{ loop.index }}. {{ words }}</a></li>
     {% endfor %}
   </ol>
@@ -44,20 +52,18 @@
 {% if remote %}
 <p>These steps are for this other computer. A phone can't run the plugin.</p>
 {% endif %}
-{{ line("Make a Chrome profile for the plugin alone", "Press your picture at the top right of Chrome, then Add. Use it for nothing else: another plugin there could read what gets filled in.") }}
-{% if remote %}
-{{ line("Open this page in that profile", "Log in to the dashboard there, then come to Settings → Browser plugin.") }}
-{% endif %}
+{{ line("Make a Chrome profile for the plugin alone", "Your picture at the top right, then Add. A second Chrome window opens: that is the plugin's window. Put no other plugin there: it could read what gets filled in. No Google account needed.") }}
+{# the host is one the gate has checked: this computer, or the phone address #}
+{{ address_row("page-address", "Open this page in the plugin's window", "Copy this address and paste it there. Log in once more, do all the steps in that window, and later press Open and fill there too. Your usual window stays as it is.", ("https" if remote else "http") ~ "://" ~ request.url.netloc ~ "/settings/plugin") }}
 {% call row("Download the plugin", "A zip of the plugin's own program files, the same for everyone: it holds no key, none of your answers and none of your data.") %}
 {{ download }}
 {% endcall %}
-{{ line("Unzip it and keep the folder auto-apply-plugin for good", "Move it somewhere it can stay, such as your home folder. If it moves later, the plugin has to be connected again. Good result: a folder named auto-apply-plugin that you won't move.") }}
+{{ line("Unzip it and keep the folder auto-apply-plugin for good", "In Downloads, right-click the zip, then Extract (or double-click it). Drag auto-apply-plugin to your home folder, the one with your name. If it moves later, connect again. Good result: the folder is there.") }}
 {% if remote %}
 <p class="hint">On a Mac (not tried in this project): the zip lands in Downloads, Safari may unzip it by itself, and
   Chrome's own menus sit in the menu bar at the top of the screen.</p>
 {% else %}
-<p class="hint">To add another computer, open this page there: <a href="/settings/phone">Settings → Phone</a> has its
-  address.</p>
+{{ other_computers }}
 {% endif %}
 {% endcall %}
 <details class="filters-fold">
@@ -76,8 +82,8 @@
 {% elif step == "load" %}
 {% call group("Load it in Chrome", level=2) %}
 {{ chrome_page() }}
-{{ line("Turn on Developer mode", "The switch is at the top right of that page.") }}
-{{ line("Press Load unpacked and choose the folder auto-apply-plugin", "Keep the folder where it is: if it moves later, the plugin has to be connected again.") }}
+{{ line("Turn on Developer mode", "The switch is at the top right of that page. Load unpacked then appears.") }}
+{{ line("Press Load unpacked and choose the folder auto-apply-plugin", "Click it once and press Select (Open on some computers); don't go inside. If it moves later, connect again.") }}
 {{ line("Good result", "Auto Apply appears in the list" ~ (", at version " ~ latest if latest else "") ~ ", and its Connect page opens by itself.") }}
 {% endcall %}
 <details class="filters-fold">
@@ -93,19 +99,19 @@
 {% if code %}
 <p class="result" role="status">Added {{ added }}. Its connect code is below.</p>
 {% call group("Connect", level=2) %}
-{% call row("Copy your connect code", "Shown once, for this browser only. Give it to nobody.", wide=true) %}
+{% call row("Copy your connect code", "Shown once, for this browser only. Give it to nobody. Copy works while the dots hide it. Closed or reloaded this page before pasting? Make a new code.", wide=true) %}
 <code id="key" class="address">{{ code }}</code>
 <span id="key-dots" hidden><span aria-hidden="true">••••••••••••••••</span><span class="sr-only">Code hidden</span></span>
 <button type="button" data-show="key" hidden>Show</button>
 <button type="button" class="primary" data-copy="key" hidden>Copy<span class="sr-only"> the code</span></button>
 <span id="key-said" class="muted" role="status"></span>
 {% endcall %}
-{{ line("Paste it into the plugin and press Connect", "Its Connect page is already open. If not, press the plugin's icon in Chrome (it may be under the puzzle piece), then Connect.") }}
+{{ line("Paste it into the plugin and press Connect", "Its Connect page is already open. If not, right-click the plugin's icon in Chrome, then Options. The icon may be under the puzzle piece, Chrome's list of plugins at the top right.") }}
 {% if remote %}
-{{ line("Allow the one address Chrome asks about", "Chrome asks whether the plugin may reach your dashboard's address. Check it is yours, then allow it.") }}
+{{ line("Allow the one address Chrome asks about", "Chrome asks something like whether the plugin may reach an address. Allow it only if it is the one in Settings → Phone on the main laptop.") }}
 {% endif %}
-{{ line("Good result", "The line below changes to Connected by itself. If it doesn't, Connect didn't finish, or that plugin is talking to something else.") }}
-{{ waiting(new_id) }}
+{{ line("Good result", "In a few seconds the line below changes to Connected. Still waiting after a minute? Read the plugin's page: Connect didn't finish, or that plugin is talking to something else.") }}
+{{ state_row(new_id) }}
 {% endcall %}
 <p class="hint">A new code adds a new entry. The one you leave behind stays in your list as Not connected yet: remove
   it there.</p>
@@ -135,7 +141,7 @@
 </details>
 
 {% elif step == "update" %}
-{% if not updating.old %}
+{% if latest and not updating.old %}
 <p class="result" role="status">{{ updating.name }} is up to date (version {{ updating.version }}).</p>
 {% endif %}
 {% call group("Update the plugin in " ~ updating.name, level=2) %}
@@ -143,10 +149,10 @@
 {% call row("Download the plugin", "Unzip it. Good result: a folder named auto-apply-plugin.") %}
 {{ download }}
 {% endcall %}
-{{ line("Put the new folder in place of the old one", "Replace the old folder, in the same place. Do not put one inside the other.") }}
+{{ line("Put the new folder in place of the old one", "Replace the old folder with the new one: same place, same name. Do not put one inside the other.") }}
 {{ chrome_page() }}
-{{ line("Press Reload on Auto Apply", "Good result: it shows " ~ ("version " ~ latest if latest else "the new version") ~ " there.") }}
-{{ waiting(updating.id if updating.old else none) }}
+{{ line("Press Reload on Auto Apply", "The round arrow there; the dashboard must be running." ~ (" If the line below doesn't change, press Reload once more." if updating.old) ~ " Good result: it shows " ~ ("version " ~ latest if latest else "the new version") ~ ", still connected.") }}
+{{ state_row(updating.id if updating.old else none) }}
 {% endcall %}
 <div class="set-steps-nav">
   <a class="button" href="/settings/plugin">Back to your browsers</a>
@@ -168,9 +174,12 @@
 {% endfor %}
 <div class="set-row set-end"><a class="button primary" href="/settings/plugin?step=get">Add another browser</a></div>
 <p class="hint">If the plugin says it was refused, remove that browser here and add it again.</p>
+{% if browsers | selectattr("plugin") | list %}
+<p class="hint">Compare each plugin ID with the ID on your browser's extensions page: if it's different, remove that browser.
+  The IDs are under Added dates and plugin IDs, below.</p>
+{% endif %}
 {% if not remote %}
-<p class="hint">To add another computer, open this page there: <a href="/settings/phone">Settings → Phone</a> has its
-  address.</p>
+{{ other_computers }}
 {% endif %}
 {% endcall %}
 <details class="filters-fold">
@@ -181,9 +190,6 @@
     {% if browser.plugin %}<br>Plugin ID <code class="address">{{ browser.plugin }}</code>{% endif %}</li>
   {% endfor %}
 </ul>
-{% if browsers | selectattr("plugin") | list %}
-<p class="hint">Compare each plugin ID with the ID on your browser's extensions page: if it's different, remove that browser.</p>
-{% endif %}
 </details>
 <details class="filters-fold">
 <summary>Another computer, an older plugin or a wrong address</summary>
@@ -192,9 +198,9 @@
     that plugin is talking to something else.</li>
   <li>A plugin older than 0.2.0 can only reach a dashboard on its own computer. From 0.3.0 it sends the key to another
     computer only once that address has proved it is this dashboard.</li>
-  <li>A browser connected to another computer with an older plugin is only sure with a new connect code: on that
-    computer, open this dashboard at the address in Settings → Phone, add the browser again there, connect it, then
-    remove the old entry.</li>
+  <li>A browser connected to another computer with an older plugin is only sure with a new connect code: update the
+    plugin there first (to 0.5.0 or later), then, on that computer, open this dashboard at the address in
+    Settings → Phone, add the browser again there, connect it, then remove the old entry.</li>
   <li>If a plugin was connected to a wrong address: on its computer, open this dashboard (another computer: at the
     address in Settings → Phone), make a new connect code there, connect the plugin with it, check it shows here, then
     remove the old entry.</li>

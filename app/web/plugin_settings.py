@@ -34,7 +34,8 @@ ADD = "INSERT INTO paired_browsers (name, key_hash, added_on) VALUES (?, ?, ?)"
 DOWNLOAD = PAGE + "/download"
 STATE = PAGE + "/state"
 WAIT_SECONDS = 10 * 60  # how long a page goes on asking for a browser's state
-STAGES = ("get", "load", "connect")  # the guided steps, one shown; ?step=update&id=N is the fourth
+# The guided steps and their words, one shown; ?step=update&id=N is the fourth
+STAGES = {"get": "Get the plugin", "load": "Load it in Chrome", "connect": "Connect"}
 PLUGIN_DIR = PROJECT_DIR / "plugin"  # fixed: nothing from a request names a file, a folder or a version
 # What the zip holds, listed by hand so nothing hidden or stray is ever sent: the manifest, every file it names, and
 # the script and style its two pages load (a test checks this list against them).
@@ -161,15 +162,21 @@ def _numbers(version: str) -> list[int]:
     return numbers
 
 
+def _day(stamp: str) -> date:
+    """The day of a kept time, on this computer's clock."""
+    return datetime.fromisoformat(stamp).astimezone().date()
+
+
 def _browser(row: tuple, latest: str | None, today: date) -> dict:
     """One browser as the page shows it. "old" only when both versions are known."""
     browser_id, name, added_on, last_used, version, linked = row
     when = None
     if last_used:
-        day = datetime.fromisoformat(last_used).astimezone().date()
+        day = _day(last_used)
         when = {0: "today", 1: "yesterday"}.get((today - day).days, day.isoformat())
     return {
-        "id": browser_id, "name": name, "added": added_on[:10], "when": when, "version": version if when else None,
+        "id": browser_id, "name": name, "added": _day(added_on).isoformat(),
+        "when": when, "version": version if when else None,
         "old": bool(when and latest) and _numbers(version) < _numbers(latest),
         "plugin": linked and linked.removeprefix("chrome-extension://"),
     }  # fmt: skip
@@ -203,7 +210,8 @@ def _view(
     if step not in STAGES and not updating:  # none asked, or one that doesn't exist
         step = "status" if browsers else "get"
     return page(
-        request, "plugin_settings.html", status, step=step, browsers=browsers, updating=updating, latest=latest,
+        request, "plugin_settings.html", status, stages=STAGES, step=step, browsers=browsers, updating=updating,
+        latest=latest,
         suggested=_free_name(browsers, "Other computer Chrome" if request.state.remote else "Laptop Chrome"),
         recent=fill_words.recent(conn), all_fills=fill_words.total(conn), problem=problem, code=code, added=added,
         new_id=new_id,

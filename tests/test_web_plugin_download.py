@@ -105,6 +105,7 @@ def refused(owner, tmp_path):
 def test_no_plugin_folder_is_a_plain_message(owner, tmp_path, monkeypatch):
     monkeypatch.setattr(plugin_settings, "PLUGIN_DIR", tmp_path / "plugin")
     assert refused(owner, tmp_path)
+    assert 'aria-current="step">1. ' in owner.get(DOWNLOAD).text  # the message shows on the step with the button
 
 
 @pytest.mark.parametrize(

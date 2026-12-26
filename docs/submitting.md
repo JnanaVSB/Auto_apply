@@ -12,50 +12,60 @@ The setup page has three steps: **1. Get the plugin**, **2. Load it in Chrome**,
 
 ### 1. Get the plugin
 1. In Chrome, press your picture at the top right, then **Add**, to make a profile (a separate Chrome with its own
-   plugins) for this plugin alone. *Good:* a new Chrome window opens.
-2. In that window, open the dashboard (on the main laptop it is at `http://127.0.0.1:8765`, started with
-   `python -m app.web`), log in and open **Settings → Browser plugin**. *Good:* you see **Get the
+   plugins). Put no other plugin there: it could read what gets filled in. *Good:* a second window opens. This is **the
+   plugin's window**. If Chrome asks you to sign in to a Google account: not needed, carry on without one.
+2. Your usual window stays as it is. In the plugin's window, open the dashboard (on the main laptop it is at
+   `http://127.0.0.1:8765`, started with `python -m app.web`) and log in once more there. Do all the steps there, and
+   press **Open and fill** there too. *Good:* your dashboard, in the plugin's window.
+3. Press the gear at the left, then the **Integrations** tab, then **Browser plugin**. *Good:* you see **Get the
    plugin**. If you see a list of browsers instead, press **Add another browser**.
-3. Press **Download the plugin**. *Good:* a zip file (a packed folder) is in your downloads.
-4. Unzip it. *Good:* a folder named `auto-apply-plugin`.
-5. Move that folder somewhere it can stay for good, such as your home folder. *Good:* you won't move it again.
-6. Press **Next**. *Good:* you see **Load it in Chrome**.
+4. Press **Download the plugin**. *Good:* a zip file (a packed folder) is in **Downloads**.
+5. Right-click it, then something like **Extract** (or double-click it). *Good:* a folder named `auto-apply-plugin`
+   (on some computers it sits inside a folder named after the zip).
+6. Drag the folder `auto-apply-plugin` to your home folder, the one with your name, and keep it there for good. If it
+   moves later, the plugin has to be connected again. *Good:* the folder is there.
+7. Press **Next**. *Good:* you see **Load it in Chrome**.
 
 ### 2. Load it in Chrome
-1. Press **Copy** next to `chrome://extensions`, paste it into a new tab of the same window and press Enter. *Good:*
-   Chrome's list of plugins (it calls them extensions).
+1. Press **Copy** next to `chrome://extensions`, paste it into a new tab of the plugin's window and press Enter.
+   *Good:* Chrome's list of plugins (it calls them extensions).
 2. Turn on **Developer mode**, at the top right. *Good:* a **Load unpacked** button appears.
-3. Press **Load unpacked** and choose the folder `auto-apply-plugin`. *Good:* **Auto Apply** is in the list, and its
-   **Connect** page opens by itself.
+3. Press **Load unpacked**, click the folder `auto-apply-plugin` once and press **Select** (**Open** on some
+   computers); don't go inside it. *Good:* **Auto Apply** is in the list, and its **Connect** page opens by itself.
 4. Back on the dashboard, press **I can see it in the list**. *Good:* you see **Connect**.
 
 ### 3. Connect
 1. A name is filled in; change it if you like. Press **Make my connect code**. *Good:* a code shows as dots.
-2. Press **Copy**. *Good:* the page says it was copied.
+2. Press **Copy**: it works while the dots hide the code. *Good:* the page says it was copied. If you close or reload
+   the page before pasting, make a new code.
 3. On the plugin's **Connect** page, paste the code into the box. *Good:* dots in the box.
-4. Press **Connect**. *Good:* the plugin says it is connected, and on the dashboard "Waiting for the plugin…" turns into
-   "Connected" by itself.
+4. Press **Connect**. *Good:* a few seconds later the plugin says it is connected, and on the dashboard "Waiting for the
+   plugin…" turns into "Connected" by itself. Still waiting after a minute? Look at what the plugin's page says.
 
-If the plugin's Connect page isn't open, press the plugin's icon (it may be under the puzzle piece), then **Connect**.
+If the plugin's Connect page isn't open, right-click the plugin's icon in Chrome, then **Options**. The icon may be
+under the puzzle piece, Chrome's list of plugins at the top right.
 
 ### On another computer
-The dashboard and your data stay on the main laptop. First set up Tailscale (your own private network between your
-devices), as in [second-laptop.md](second-laptop.md). Then, on the other computer:
-1. Make a Chrome profile for the plugin alone, as above. *Good:* a new Chrome window.
+The dashboard and your data stay on the main laptop. This needs Tailscale (your own private network between your
+devices), set up once with the [phone guide](phone-setup.md), then on the other computer as in
+[second-laptop.md](second-laptop.md). Then, on the other computer:
+1. Make a Chrome profile for the plugin alone, as above. *Good:* a second window, the plugin's window.
 2. In it, open the address that **Settings → Phone** shows on the main laptop (it looks like
    `https://laptop.tail0000.ts.net`) and log in. *Good:* your dashboard.
 3. Follow the same three steps there. The code you make this way holds the address and the key. *Good:* when you press
-   **Connect**, Chrome asks whether the plugin may reach one address. Check that it is yours, then allow it.
+   **Connect**, Chrome asks something like whether the plugin may reach one address. Allow it only if it is the one in
+   **Settings → Phone** on the main laptop.
 
 ### Update the plugin
 **Settings → Browser plugin** says "An update is available" next to a browser whose plugin is old. Do these on the
 computer where that browser is:
 1. Press **Update** next to it. *Good:* the update steps show.
 2. Press **Download the plugin** and unzip it. *Good:* a folder named `auto-apply-plugin`.
-3. Put the new folder in place of the old one, at the same place. Replace it; don't put one inside the other. *Good:*
-   still one `auto-apply-plugin` folder there.
-4. Open `chrome://extensions` in the plugin's profile and press **Reload** on **Auto Apply**. *Good:* it shows the new
-   version, and the dashboard turns to "up to date" by itself.
+3. Replace the old folder with the new one: same place, same name. Do not put one inside the other. *Good:* still one
+   `auto-apply-plugin` folder there.
+4. Open `chrome://extensions` in the plugin's window and press **Reload**, the round arrow on **Auto Apply**. The
+   dashboard must be running when you press it. *Good:* it shows the new version, the browser stays connected, and the
+   dashboard turns to "up to date" by itself. If that line doesn't change, press **Reload** once more.
 
 ## Read this before your first fill
 1. **A site's own script sees what is filled.** The moment a box is filled, the site's own script can see it, send it

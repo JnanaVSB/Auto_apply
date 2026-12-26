@@ -126,8 +126,7 @@ main:has(> .set-page) { max-width: 72rem; margin-inline: auto; }
   padding: var(--settings-gap) var(--settings-pad) var(--settings-gap) calc(var(--settings-pad) + 1.2rem); }
 /* Nothing to tell yet: the heading alone. (A :has() inside a :has() is thrown away by browsers, so it is two tests.) */
 .set-rows:has(> .set-status):not(:has(> .set-status > *)) { display: none; }
-/* The plugin's row is still to be fetched: its panel stays, and the empty row draws no line. */
-.set-rows:has(> #plugin-state) { display: block; }
+/* The plugin's row is still to be fetched: the empty row draws no line. */
 #plugin-state:empty { display: none; }
 /* The older folds inside a panel stay as quiet as the panel: no lit ring, the panel's own line. */
 .set-page .filters-fold > summary { border-color: var(--settings-line); box-shadow: none; }
