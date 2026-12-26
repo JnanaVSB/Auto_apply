@@ -1,0 +1,16 @@
+{# How one browser's plugin stands, for the steps that wait for it. Until it is connected and up to date, HTMX asks
+   again every 3 seconds, for 10 minutes at most. Never the key, and nothing of another browser. #}
+{% set waiting = browser and (not browser.when or browser.old) %}
+<div id="plugin-state" class="set-status"{% if waiting and asking %} hx-get="/settings/plugin/state?id={{ browser.id }}&since={{ since }}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% if not browser %}
+  <p role="status">This browser is no longer in the list. <a href="/settings/plugin?step=connect">Make a new code</a></p>
+  {% elif not waiting %}
+  <p class="result" role="status">{% if latest %}Connected and up to date (version {{ browser.version }}).{% else %}Connected.{% endif %}</p>
+  {% else %}
+  <p{% if not asking %} role="status"{% endif %}>{% if browser.old %}Connected, with plugin version {{ browser.version }}. Waiting for version {{ latest }}…{% else %}Waiting for the plugin…{% endif %}</p>
+  {% if not asking %}
+  <p>Still waiting? This page has stopped checking. Look at what the plugin itself says, then
+    <button type="button" hx-get="/settings/plugin/state?id={{ browser.id }}" hx-target="#plugin-state" hx-swap="outerHTML">Check again</button></p>
+  {% endif %}
+  {% endif %}
+</div>

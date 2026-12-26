@@ -126,6 +126,9 @@ main:has(> .set-page) { max-width: 72rem; margin-inline: auto; }
   padding: var(--settings-gap) var(--settings-pad) var(--settings-gap) calc(var(--settings-pad) + 1.2rem); }
 /* Nothing to tell yet: the heading alone. (A :has() inside a :has() is thrown away by browsers, so it is two tests.) */
 .set-rows:has(> .set-status):not(:has(> .set-status > *)) { display: none; }
+/* The plugin's row is still to be fetched: its panel stays, and the empty row draws no line. */
+.set-rows:has(> #plugin-state) { display: block; }
+#plugin-state:empty { display: none; }
 /* The older folds inside a panel stay as quiet as the panel: no lit ring, the panel's own line. */
 .set-page .filters-fold > summary { border-color: var(--settings-line); box-shadow: none; }
 #main .set-page .filters-fold > summary::before { content: none; }
@@ -188,6 +191,24 @@ ol.set-rows .set-name::before { content: counter(step) ". "; }
   font-size: var(--settings-small); }
 .set-wide .list-row :is(input, select) { font-size: var(--settings-ui); }
 .set-wide .list-row input[type="url"] { width: 100%; }
+
+/* ---------- The plugin's guided steps and browser list ---------- */
+.set-stages { display: flex; flex-wrap: wrap; gap: var(--settings-gap); margin: var(--settings-section) 0 0;
+  padding: 0; list-style: none; }
+.set-stages a { display: flex; align-items: center; min-height: var(--settings-tab); padding: 0 0.75rem;
+  border: 1px solid var(--settings-field-line); border-radius: var(--radius-pill); background: var(--settings-panel);
+  color: var(--settings-muted); font-size: var(--settings-ui); text-decoration: none; }
+.set-stages a[aria-current="step"] { border-color: var(--accent); background: var(--settings-solid); color: var(--text);
+  font-weight: 600; box-shadow: inset 0 -3px 0 var(--accent); }
+.set-steps-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--settings-gap);
+  margin: var(--settings-space) 0 0; }
+.set-steps-nav > :only-child { margin-left: auto; }
+.set-page > .filters-fold { margin-top: var(--settings-space); }
+.set-dot, #plugin-state > p:first-child::before { display: inline-block; width: 0.625rem; height: 0.625rem;
+  border: 2px solid var(--settings-muted); border-radius: 50%; }  /* hollow or filled; the words beside it say the same */
+#plugin-state > p:first-child::before { content: ""; margin-right: var(--settings-gap); }
+.set-dot.set-on, #plugin-state > p.result::before { border-color: var(--accent); background: var(--accent); }
+#plugin-state > p.result { border: 0; border-radius: 0; box-shadow: none; }
 
 /* ---------- Switch and segmented: the native checkbox and radios, redrawn ---------- */
 .set-page input.set-switch { appearance: none; position: relative; width: 2.5rem; height: 1.5rem; margin: 0;

@@ -57,7 +57,7 @@ it works without any other step.
    (see [docs/own-ai-address.md](own-ai-address.md)).
 4. **The browser plugin**, which fills job forms for you to check and submit. Read
    [Read this before your first fill](submitting.md#read-this-before-your-first-fill) first, then follow
-   [Install](submitting.md#install).
+   [Install](submitting.md#quick-start).
 
 The README's commands start with `python`: put the Python path from setup's start command in its place. If setup
 installed Miniforge, `conda` isn't on your PATH either (setup changes no shell settings), so where the README says

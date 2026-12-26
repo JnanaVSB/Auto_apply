@@ -1,100 +1,208 @@
 {% extends "base.html" %}
 {% from "settings_ui.html" import assets, group, danger_zone, row %}
 {% block title %}Browser plugin{% endblock %}
-{% block head %}{{ assets() }}{% endblock %}
+{% block head %}{{ assets() }}<script src="/static/plugin-setup.js" defer></script>{% endblock %}
 {% block content %}
 {% from "settings_nav.html" import place %}
+{% set stages = [("get", "Get the plugin"), ("load", "Load it in Chrome"), ("connect", "Connect")] %}
+{% set download %}<a class="button" href="/settings/plugin/download">Download the plugin</a>{% endset %}
+
+{# A row with nothing to press. #}
+{% macro line(name, description) %}{% call row(name, description) %}{% endcall %}{% endmacro %}
+
+{# Chrome allows no link to its own plugin page: the address, with Copy. #}
+{% macro chrome_page() %}
+{% call row("Open Chrome's plugin page", "Copy this address and paste it into a new tab of the plugin's Chrome profile.") %}
+<code id="chrome-address" class="address">chrome://extensions</code>
+<button type="button" data-copy="chrome-address" hidden>Copy<span class="sr-only"> the address</span></button>
+<span id="chrome-address-said" class="muted" role="status"></span>
+{% endcall %}
+{% endmacro %}
+
+{# A row that fetches how one browser stands, then keeps asking by itself. No live region around it: it is replaced
+   every 3 seconds. #}
+{% macro waiting(new_id) %}
+{% if new_id %}<div id="plugin-state" class="set-status" hx-get="/settings/plugin/state?id={{ new_id }}" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
+{% endmacro %}
+
 <div class="set-page">
 {% call place("/settings/plugin") %}Browser plugin{% endcall %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
-{% if key %}
-<p class="result" role="status">Added {{ added }}. Its key: <code id="key" class="address">{{ key }}</code></p>
-<p><strong>Paste this into the plugin: copy it now, it won't be shown again.</strong></p>
+
+{% if step in ("get", "load", "connect") %}
+<nav aria-label="Setup stages">
+  <ol class="set-stages">
+    {% for slug, words in stages %}
+    <li><a href="/settings/plugin?step={{ slug }}"{% if slug == step %} aria-current="step"{% endif %}>{{ loop.index }}. {{ words }}</a></li>
+    {% endfor %}
+  </ol>
+</nav>
 {% endif %}
-<div class="set-rows">
-<p>Each browser with the plugin gets its own key. The plugin fills job forms in that browser.</p>
-<p><a class="button" href="/settings/plugin/download">Download the plugin</a></p>
-<p class="hint">One zip of the plugin's own program files, the same for everyone: it holds no key, none of your
-  answers and none of your data.</p>
-<details class="filters-fold">
-<summary>Put the plugin on this computer</summary>
-<ol class="reasons">
-  <li>Make a separate Chrome profile for the plugin alone: your picture at the top right of Chrome, then
-    <strong>Add</strong>.</li>
-  <li>In that profile, open the dashboard (on another computer, the address in Settings → Phone), log in, come back to
-    this page and press <strong>Download the plugin</strong> above.</li>
-  <li>Unzip it and move the folder it holds, <code>auto-apply-plugin</code>, to a place you keep for good, such as your
-    home folder. Chrome names the plugin by where its folder is: if it moves later, its key is refused.</li>
-  <li>In that profile, open <code>chrome://extensions</code>, turn on <strong>Developer mode</strong>, press
-    <strong>Load unpacked</strong> and pick the folder. It must show version 0.3.0 or later.</li>
-  <li>Add this browser under <strong>Add a browser</strong> below and copy its key: it is shown only once.</li>
-  <li>Press the plugin's icon in Chrome (it may be under the puzzle piece), then <strong>Connect</strong>, and paste
-    the key.</li>
-  <li>On the laptop that runs the dashboard, leave <strong>This computer</strong>. On another computer of yours,
-    choose <strong>Another computer of mine</strong> and paste the address copied from Settings → Phone.</li>
-  <li>Press <strong>Connect</strong>. On another computer, Chrome asks whether the plugin may reach that one
-    address: allow it.</li>
-  <li>Back here, this browser must show today's date under Last connected and the plugin's ID. If not, Connect
-    didn't finish, or that plugin is talking to something else: see below.</li>
-</ol>
+
+{% if step == "get" %}
+{% call group("Get the plugin", level=2) %}
+{% if remote %}
+<p>These steps are for this other computer. A phone can't run the plugin.</p>
+{% endif %}
+{{ line("Make a Chrome profile for the plugin alone", "Press your picture at the top right of Chrome, then Add. Use it for nothing else: another plugin there could read what gets filled in.") }}
+{% if remote %}
+{{ line("Open this page in that profile", "Log in to the dashboard there, then come to Settings → Browser plugin.") }}
+{% endif %}
+{% call row("Download the plugin", "A zip of the plugin's own program files, the same for everyone: it holds no key, none of your answers and none of your data.") %}
+{{ download }}
+{% endcall %}
+{{ line("Unzip it and keep the folder auto-apply-plugin for good", "Move it somewhere it can stay, such as your home folder. If it moves later, the plugin has to be connected again. Good result: a folder named auto-apply-plugin that you won't move.") }}
+{% if remote %}
 <p class="hint">On a Mac (not tried in this project): the zip lands in Downloads, Safari may unzip it by itself, and
-  Chrome's own menus sit in the menu bar at the top of the screen. The full guide, with the checks after connecting, is
-  <code>docs/submitting.md</code> in the app's folder (or on GitHub).</p>
+  Chrome's own menus sit in the menu bar at the top of the screen.</p>
+{% else %}
+<p class="hint">To add another computer, open this page there: <a href="/settings/phone">Settings → Phone</a> has its
+  address.</p>
+{% endif %}
+{% endcall %}
+<details class="filters-fold">
+<summary>Why these steps</summary>
+<ul class="hint reasons">
+  <li>A profile of its own keeps your other plugins away from what gets filled in.</li>
+  <li>Chrome names a plugin like this by where its folder is, so a moved folder is a new plugin to the dashboard.</li>
+  <li>The full guide is <code>docs/submitting.md</code> in the app's folder (or on GitHub).</li>
+</ul>
 </details>
+<div class="set-steps-nav">
+  {% if browsers %}<a class="button" href="/settings/plugin">Back to your browsers</a>{% endif %}
+  <a class="button primary" href="/settings/plugin?step=load">Next</a>
 </div>
-{% call group("Add a browser", level=2) %}
+
+{% elif step == "load" %}
+{% call group("Load it in Chrome", level=2) %}
+{{ chrome_page() }}
+{{ line("Turn on Developer mode", "The switch is at the top right of that page.") }}
+{{ line("Press Load unpacked and choose the folder auto-apply-plugin", "Keep the folder where it is: if it moves later, the plugin has to be connected again.") }}
+{{ line("Good result", "Auto Apply appears in the list" ~ (", at version " ~ latest if latest else "") ~ ", and its Connect page opens by itself.") }}
+{% endcall %}
+<details class="filters-fold">
+<summary>Why these steps</summary>
+<p class="hint">The plugin isn't in Chrome's store, so Chrome loads it only from a folder, with Developer mode on.</p>
+</details>
+<div class="set-steps-nav">
+  <a class="button" href="/settings/plugin?step=get">Back</a>
+  <a class="button primary" href="/settings/plugin?step=connect">I can see it in the list</a>
+</div>
+
+{% elif step == "connect" %}
+{% if code %}
+<p class="result" role="status">Added {{ added }}. Its connect code is below.</p>
+{% call group("Connect", level=2) %}
+{% call row("Copy your connect code", "Shown once, for this browser only. Give it to nobody.", wide=true) %}
+<code id="key" class="address">{{ code }}</code>
+<span id="key-dots" hidden><span aria-hidden="true">••••••••••••••••</span><span class="sr-only">Code hidden</span></span>
+<button type="button" data-show="key" hidden>Show</button>
+<button type="button" class="primary" data-copy="key" hidden>Copy<span class="sr-only"> the code</span></button>
+<span id="key-said" class="muted" role="status"></span>
+{% endcall %}
+{{ line("Paste it into the plugin and press Connect", "Its Connect page is already open. If not, press the plugin's icon in Chrome (it may be under the puzzle piece), then Connect.") }}
+{% if remote %}
+{{ line("Allow the one address Chrome asks about", "Chrome asks whether the plugin may reach your dashboard's address. Check it is yours, then allow it.") }}
+{% endif %}
+{{ line("Good result", "The line below changes to Connected by itself. If it doesn't, Connect didn't finish, or that plugin is talking to something else.") }}
+{{ waiting(new_id) }}
+{% endcall %}
+<p class="hint">A new code adds a new entry. The one you leave behind stays in your list as Not connected yet: remove
+  it there.</p>
+<div class="set-steps-nav">
+  <a class="button" href="/settings/plugin?step=connect">Start again with a new code</a>
+  <a class="button" href="/settings/plugin">See your browsers</a>
+</div>
+{% else %}
+{% call group("Connect", level=2) %}
 <form method="post" action="/settings/plugin">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  {% call row("Name", "Any name that tells you which browser it is, for example Laptop Chrome.", "browser-name") %}
-  <input id="browser-name" name="name" maxlength="40" autocomplete="off" required aria-describedby="browser-name-about">
+  {% call row("Name this browser", "Any name that tells you which browser it is. We filled one in.", "browser-name") %}
+  <input id="browser-name" name="name" value="{{ suggested }}" maxlength="40" autocomplete="off" required aria-describedby="browser-name-about">
   {% endcall %}
-  <div class="set-row set-end"><button type="submit">Add</button></div>
+  <div class="set-row set-end"><button type="submit" class="primary">Make my connect code</button></div>
 </form>
 {% endcall %}
-<div class="set-rows">
-{% if browsers %}
-<div class="set-table" role="region" aria-label="Browsers" tabindex="0">
-<table>
-  <thead><tr><th>Browser</th><th>Added</th><th>Last connected</th><th>Plugin version</th></tr></thead>
-  <tbody>
-    {% for id, browser, added_on, last_used, version, plugin in browsers %}
-    <tr>
-      <td>{{ browser }}</td>
-      <td>{{ added_on[:10] }}</td>
-      {% if last_used %}<td>{{ last_used[:10] }}</td><td>{{ version }}</td>
-      {% else %}<td colspan="2">{{ "A plugin is linked, but didn't finish connecting" if plugin else "No plugin has connected yet" }}</td>{% endif %}
-    </tr>
-    {% if plugin %}<tr><td colspan="4">Plugin ID<br><code class="address">{{ plugin | replace("chrome-extension://", "") }}</code></td></tr>{% endif %}
-    {% endfor %}
-  </tbody>
-</table>
+<div class="set-steps-nav">
+  <a class="button" href="/settings/plugin?step=load">Back</a>
+  {% if browsers %}<a class="button" href="/settings/plugin">Your browsers</a>{% endif %}
 </div>
+{% endif %}
+<details class="filters-fold">
+<summary>Why these steps</summary>
+<p class="hint">Each browser gets its own code, so you can remove one without touching the others. Whoever holds a
+  code can connect as that browser.</p>
+</details>
+
+{% elif step == "update" %}
+{% if not updating.old %}
+<p class="result" role="status">{{ updating.name }} is up to date (version {{ updating.version }}).</p>
+{% endif %}
+{% call group("Update the plugin in " ~ updating.name, level=2) %}
+<p>Do these on the computer where that browser is.</p>
+{% call row("Download the plugin", "Unzip it. Good result: a folder named auto-apply-plugin.") %}
+{{ download }}
+{% endcall %}
+{{ line("Put the new folder in place of the old one", "Replace the old folder, in the same place. Do not put one inside the other.") }}
+{{ chrome_page() }}
+{{ line("Press Reload on Auto Apply", "Good result: it shows " ~ ("version " ~ latest if latest else "the new version") ~ " there.") }}
+{{ waiting(updating.id if updating.old else none) }}
+{% endcall %}
+<div class="set-steps-nav">
+  <a class="button" href="/settings/plugin">Back to your browsers</a>
+</div>
+
+{% else %}
+{% call group("Your browsers", level=2) %}
+{% for browser in browsers %}
+{% set name %}<span class="set-dot{{ ' set-on' if browser.when }}" aria-hidden="true"></span> {{ browser.name }}{% endset %}
+{% set state %}
+{% if browser.when %}Connected {{ browser.when }} · version {{ browser.version }}
+{% if latest %} · {{ "An update is available" if browser.old else "up to date" }}{% endif %}
+{% else %}Not connected yet{% if browser.plugin %}. A plugin is linked, but didn't finish connecting{% endif %}
+{% endif %}
+{% endset %}
+{% call row(name, state) %}
+{% if browser.old %}<a class="button" href="/settings/plugin?step=update&amp;id={{ browser.id }}">Update<span class="sr-only"> {{ browser.name }}</span></a>{% endif %}
+{% endcall %}
+{% endfor %}
+<div class="set-row set-end"><a class="button primary" href="/settings/plugin?step=get">Add another browser</a></div>
 <p class="hint">If the plugin says it was refused, remove that browser here and add it again.</p>
-{% if browsers | map(attribute=5) | select | list %}
+{% if not remote %}
+<p class="hint">To add another computer, open this page there: <a href="/settings/phone">Settings → Phone</a> has its
+  address.</p>
+{% endif %}
+{% endcall %}
+<details class="filters-fold">
+<summary>Added dates and plugin IDs</summary>
+<ul class="hint reasons">
+  {% for browser in browsers %}
+  <li>{{ browser.name }}: added {{ browser.added }}.
+    {% if browser.plugin %}<br>Plugin ID <code class="address">{{ browser.plugin }}</code>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% if browsers | selectattr("plugin") | list %}
 <p class="hint">Compare each plugin ID with the ID on your browser's extensions page: if it's different, remove that browser.</p>
 {% endif %}
-{% endif %}
-<ul class="hint reasons">
-  <li>A browser on another computer of yours is added from that computer, through the address in
-    <a href="/settings/phone">Settings → Phone</a>: in its plugin, choose "Another computer of mine" and paste that
-    address, copied from there. Then check here that it shows today's date under Last connected and the plugin's ID;
-    if not, that plugin is talking to something else.</li>
-  <li>Removing an entry alone stops its key, but not a plugin that talks to a wrong place; removing the plugin from
-    Chrome does.</li>
-</ul>
+</details>
 <details class="filters-fold">
 <summary>Another computer, an older plugin or a wrong address</summary>
 <ul class="hint reasons">
+  <li>After connecting a browser on another computer, check here that it shows today's date and a plugin ID. If not,
+    that plugin is talking to something else.</li>
   <li>A plugin older than 0.2.0 can only reach a dashboard on its own computer. From 0.3.0 it sends the key to another
     computer only once that address has proved it is this dashboard.</li>
-  <li>A browser connected to another computer with an older plugin is only sure with a new key: add it again here,
-    connect it, then remove the old entry.</li>
-  <li>If a plugin was connected to a wrong address: add that browser again here for a new key, connect the plugin
-    with it and the address from Settings → Phone, check it shows here, then remove the old entry.</li>
+  <li>A browser connected to another computer with an older plugin is only sure with a new connect code: on that
+    computer, open this dashboard at the address in Settings → Phone, add the browser again there, connect it, then
+    remove the old entry.</li>
+  <li>If a plugin was connected to a wrong address: on its computer, open this dashboard (another computer: at the
+    address in Settings → Phone), make a new connect code there, connect the plugin with it, check it shows here, then
+    remove the old entry.</li>
 </ul>
 </details>
-</div>
-{% if recent %}
+{% endif %}
+
+{% if recent and (step == "status" or not browsers) %}
 {% call group("Recent fills", level=2) %}
 {% if all_fills > recent | length %}<p class="muted">The last {{ recent | length }} of {{ all_fills }}.</p>{% endif %}
 <div class="set-table" role="region" aria-label="Recent fills" tabindex="0">
@@ -116,14 +224,16 @@
 <p class="hint">If you see a fill you didn't start, remove that browser.</p>
 {% endcall %}
 {% endif %}
-{% if browsers %}
+{% if step == "status" and browsers %}
 {% call danger_zone(level=2) %}
-{% for id, browser, added_on, last_used, version, plugin in browsers %}
+<p class="hint">Removing an entry alone stops its key, but not a plugin that talks to a wrong place; removing the
+  plugin from Chrome does.</p>
+{% for browser in browsers %}
 <form method="post" action="/settings/plugin/remove">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <input type="hidden" name="id" value="{{ id }}">
-  {% call row(browser, "", "remove-" ~ id, grouped=true) %}
-  <button type="submit" class="danger" aria-describedby="remove-{{ id }}-name">Remove</button>
+  <input type="hidden" name="id" value="{{ browser.id }}">
+  {% call row(browser.name, "", "remove-" ~ browser.id, grouped=true) %}
+  <button type="submit" class="danger" aria-describedby="remove-{{ browser.id }}-name">Remove</button>
   {% endcall %}
 </form>
 {% endfor %}

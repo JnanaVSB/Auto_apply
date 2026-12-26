@@ -21,7 +21,10 @@ SECTION = r'<section class="set-group" id="(\w+)">'  # a group of rows
 TABS = settings_map.TABS
 ENTRIES = [entry for tab in TABS for entry in tab.entries]
 PAGES = [entry for tab in TABS for entry in tab.pages]
-SIDE = {"/settings/gmail/connect", "/settings/gmail/callback", "/settings/export/status", "/settings/plugin/download"}
+SIDE = {
+    "/settings/gmail/connect", "/settings/gmail/callback", "/settings/export/status", "/settings/plugin/download",
+    "/settings/plugin/state",
+}  # fmt: skip
 FORM = '<form method="post" action="/settings?tab='
 LOOK = '<section class="set-group" id="look">'
 TAB = r'<a href="/settings\?tab=([\w-]+)" data-tab="\1"( aria-current="page")?>'

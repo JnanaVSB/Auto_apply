@@ -9,9 +9,8 @@ copied to the other laptop, and nothing outside your Tailscale network can reach
   [phone-setup.md](phone-setup.md). After that, **Settings → Phone** shows your `https://` address, for example
   `https://laptop.tail0000.ts.net`. You don't need a phone for this.
 - **On the other laptop:** only Tailscale and a web browser. Install Tailscale and sign in to the **same** Tailscale
-  account. Don't install auto_apply or Python there. The browser plugin is optional: download it there from
-  **Settings → Browser plugin** (or copy it by USB stick), as [submitting.md](submitting.md) says in "On a second
-  computer".
+  account. Don't install auto_apply or Python there. The browser plugin is optional: to add it, follow "On another
+  computer" in the [Quick start](submitting.md#on-another-computer).
 
 ## Open it
 1. On the main laptop, start the dashboard as usual: `python -m app.web`.
@@ -28,8 +27,8 @@ fill** and **Read the form**:
 - **Works:** jobs, filters, Ready to Apply, the Tracker (a long lane shows 100 cards at a time), Add, E-mails to
   check, Settings, uploading your resume or a background picture, and Gmail's Sync and Disconnect.
 - **Filling forms with the browser plugin works once the plugin is installed on the other laptop too:** see
-  [submitting.md](submitting.md), "On a second computer". It says what then leaves the main laptop (the key, your
-  answers and the resume PDF, only inside your Tailscale network over https). With the plugin, use **Open and
+  [submitting.md](submitting.md), "On a second computer". It says what then leaves the main laptop (the plugin's key,
+  your answers and the resume PDF, only inside your Tailscale network over https). With the plugin, use **Open and
   fill**. Without it, fill the form on the main laptop. **Do this on a computer** shows only on a phone's narrow
   screen; a job already marked still shows **On the computer list** and **Take it off** here, and Ready to Apply still
   lists it under **To do on a computer**.
@@ -48,7 +47,7 @@ fill** and **Read the form**:
   browser save the password.
 - **Lost or sold the other laptop:** first remove it in Tailscale's admin page (**Machines**). Then, on the main laptop,
   open **Settings → Phone** and press **Log out all devices**. It also removes every browser in **Settings → Browser
-  plugin**, the lost laptop's too, so the main laptop's plugin needs a new key.
+  plugin**, the lost laptop's too, so the main laptop's plugin needs a new connect code.
 
 ## Stop using it
 Remove the other laptop from Tailscale's admin page. Nothing needs to change on the main laptop. To turn off remote

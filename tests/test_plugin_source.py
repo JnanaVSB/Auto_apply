@@ -16,6 +16,7 @@ from app.submit import ashby, fill_words, greenhouse, lever
 from app.web import plugin, security
 
 PLUGIN = Path(__file__).parents[1] / "plugin"
+FAKE_CODE = "fake-connect-code_" + "x" * 25  # 43 characters, as long as a real one
 BACKGROUND, PAGE, WATCH, POPUP, OPTIONS = "background.js", "page.js", "watch.js", "popup.js", "options.js"
 DROPDOWN = "dropdown.js"
 HOSTS = {
@@ -127,7 +128,7 @@ def test_comments_are_taken_out_and_strings_stay():
 
 
 def test_the_manifest_s_frame(manifest):
-    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.4.1")
+    assert (manifest["manifest_version"], manifest["version"]) == (3, "0.5.0")
     assert manifest["minimum_chrome_version"] == "120"
     assert manifest["background"] == {"service_worker": "background.js"}
     assert manifest["action"]["default_popup"] == "popup.html"
@@ -151,8 +152,9 @@ def test_another_computer_is_only_ever_asked_for_one_address_at_a_time(manifest)
     press = code(OPTIONS).partition("async function connect() {")[2]
     assert (
         press.index("elsewhere(")
+        < press.index("`Connecting to ${place}…")
         < press.index("permissions.request({ origins: [`${place}/*`] })")
-        < press.index('ask({ do: "pair", key: pasted, place }, true)')
+        < press.index('ask({ do: "pair", key: pasted, place, here: told === pasted }, true)')
     )  # the one cleaned address, asked for on the press, before the key goes anywhere
     click = code(OPTIONS).partition('part("connect").addEventListener("click", async () => {')[2]
     assert (
@@ -163,21 +165,73 @@ def test_another_computer_is_only_ever_asked_for_one_address_at_a_time(manifest)
     assert click.partition("await connect();")[0].count("await") == 0  # the press reaches Chrome's question first
 
 
-def test_the_key_box_keeps_the_key_until_it_is_kept_or_refused_as_a_key():
+def test_the_box_keeps_the_code_until_it_is_kept_or_is_no_code():
     press = code(OPTIONS).partition("async function connect() {")[2]
-    assert press.count('key.value = ""') == 1 and press.index('ask({ do: "pair"') < press.index('key.value = ""')
-    assert 'if (answer?.say === "paired" || answer?.say === "bad-key") key.value = "";' in press
-    listener = code(OPTIONS).partition('part("place").addEventListener("input", () => {')[2].partition("});")[0]
-    # only a typed address picks another computer: emptying the box doesn't
-    assert listener.strip() == 'if (part("place").value.trim()) part("far").checked = true;'
+    refused, _, sent = press.partition("permissions.request(")
+    assert refused.count('key.value = ""') == 1 and 'WORDS.get(pasted ? "bad-place" : "bad-key")' in refused
+    assert sent.count('key.value = ""') == 1 and 'if (answer?.say === "paired") key.value = "";' in sent
+
+
+def read_code(pasted):
+    """(key, place) as `connect` in options.js reads a connect code, place "" for this computer; None if refused."""
+    pattern = re.search(r"^const CODE = /\^(.*)\$/;$", code(OPTIONS), re.M)[1]
+    found = re.search(rf"\A{pattern}\Z", pasted)
+    if not found:
+        return None
+    place = elsewhere(found[1]) if found[1] is not None else ""
+    return None if found[1] is not None and not place else (found[2], place)
+
+
+@pytest.mark.parametrize(
+    ("pasted", "read"),
+    [
+        (FAKE_CODE, (FAKE_CODE, "")),  # a key alone: this computer, as before
+        (f"https://laptop.tail0000.ts.net#{FAKE_CODE}", (FAKE_CODE, "https://laptop.tail0000.ts.net")),
+        (f"HTTPS://Laptop.tail0000.ts.net:8443/#{FAKE_CODE}", (FAKE_CODE, "https://laptop.tail0000.ts.net:8443")),
+        (f"#{FAKE_CODE}", None),  # no address, but not a key alone either
+        (f"https://example.com#{FAKE_CODE}", None),
+        (f"http://127.0.0.1:8765#{FAKE_CODE}", None),
+        (f"https://laptop.tail0000.ts.net/jobs#{FAKE_CODE}", None),
+        (f"https://laptop.tail0000.ts.net#x#{FAKE_CODE}", None),
+        (f"https://laptop.tail0000.ts.net {FAKE_CODE}", None),
+        ("https://laptop.tail0000.ts.net", None),
+        ("https://laptop.tail0000.ts.net#", None),
+        (FAKE_CODE[:31], None),
+        ("x" * 129, None),
+        ("", None),
+    ],
+)
+def test_a_code_is_a_key_alone_or_a_good_address_and_a_key(pasted, read):
+    assert read_code(pasted) == read
+
+
+def test_the_code_is_read_by_the_key_s_one_shape_and_the_one_address_rule():
+    shape = re.search(r"^const KEY_SHAPE = /\^(.*)\$/;$", code(BACKGROUND), re.M)[1]
+    assert rf"const CODE = /^(?:([^#]*)#)?({shape})$/;" in code(OPTIONS)
+    press = code(OPTIONS).partition("async function connect() {")[2]
+    assert "const [, named, pasted] = CODE.exec(key.value.trim()) ?? [];" in press
+    assert "const far = named !== undefined;" in press and 'const place = far ? elsewhere(named) : "";' in press
+    assert press.index("if (!pasted || (far && !place)) {") < press.index("return;") < press.index("await")
+
+
+def test_a_key_alone_never_moves_a_plugin_off_another_computer_without_a_second_press():
+    pair = function("pair")
+    stop = 'if (base === HERE && before && here !== true) return { say: "kept-elsewhere" };'
+    assert pair.index('storage.local.get("place")') < pair.index(stop) < pair.index("await proves(base, key)")
+    assert pair.index(stop) < pair.index('send(base, "hello"')  # before the key goes anywhere
+    options = code(OPTIONS)
+    assert 'if (answer?.say === "kept-elsewhere") told = pasted;' in options
+    assert options.count("told = ") == 2 and 'let told = "";' in options  # a yes is only for the same key
+    said = re.search(r'\["kept-elsewhere", "(.*)"\]', options)[1]
+    assert said.startswith("Nothing was sent.") and "press Connect again" in said
 
 
 def test_the_check_is_said_right_after_a_connect_and_says_how_to_put_it_right():
     options = code(OPTIONS)
     assert "if (pressed && place) line.textContent += ` ${CHECK}`;" in options
-    assert 'ask({ do: "pair", key: pasted, place }, true)' in options and 'ask({ do: "paired" });' in options
+    assert "here: told === pasted }, true)" in options and 'ask({ do: "paired" });' in options
     check = re.search(r'^const CHECK = "(.*)";$', options, re.M)[1]
-    assert "today's date under Last connected" in check and "add this browser again there for a new key" in check
+    assert "as connected today, with this plugin's ID" in check and "make a new code there" in check
     assert "remove the old entry" in check and "just now" not in options
 
 
@@ -428,6 +482,27 @@ def test_a_message_is_checked_for_who_sent_it_before_any_handler():
     assert "sender.url === POPUP_PAGE" in gate and "sender.url === OPTIONS_PAGE" in gate
     assert "sender.frameId === 0 && sender.tab?.url && FORM_ORIGINS.has(sender.origin)" in gate
     assert code(BACKGROUND).count("onMessage.addListener") == 1
+
+
+def test_the_connect_page_opens_by_itself_only_when_first_loaded():
+    installed = code(BACKGROUND).partition("chrome.runtime.onInstalled.addListener(({ reason }) => {")[2]
+    assert 'if (reason === "install") chrome.runtime.openOptionsPage();' in installed
+    assert 'call("hello", { version: MANIFEST.version });' in installed  # after an update, the new version is told
+    assert code(BACKGROUND).count("openOptionsPage(") == 1
+
+
+def test_the_first_status_never_wipes_what_a_press_said():
+    options = code("options.js")
+    assert re.search(r"^let used = false;", options, re.M)
+    listener = options.partition('part("connect").addEventListener("click", async () => {')[2]
+    assert listener.lstrip().startswith("used = true;")
+    assert "if (pressed || !used) draw(answer, pressed);" in options
+
+
+def test_the_popup_offers_connect_wherever_connecting_again_helps():
+    popup = code("popup.js")
+    assert 'const RECONNECT = new Set(["not-connected", "no-dashboard", "no-key", "wrong-plugin"]);' in popup
+    assert 'part("connect").hidden = !RECONNECT.has(answer?.say);' in popup
 
 
 def test_no_other_plugin_or_page_can_reach_the_background_part():
@@ -1047,9 +1122,11 @@ def guide():
 
 def test_the_guide_opens_with_what_to_read_before_a_first_fill():
     text = guide()
-    opening, _, rest = text.partition("## Read this before your first fill")
+    opening, _, rest = text.partition(" ## Read this before your first fill")
     first, _, _ = rest.partition("## ")
-    assert rest and "##" not in opening
+    # only the quick start (connecting, no filling) comes before the warnings, and it sends you to them first
+    assert rest and re.findall(r"(?<!#)## (\w+)", opening) == ["Quick"]
+    assert "Before your first fill, read [Read this before your first fill]" in opening
     for number, words in enumerate(
         (
             "Fill only jobs you would apply to",
@@ -1161,7 +1238,11 @@ def test_the_options_page_s_failure_words_say_nothing_new_was_kept():
 
 
 def test_the_options_page_says_where_the_plugin_talks_and_keeps_no_key():
-    page = code("options.html")
+    page = " ".join(code("options.html").split())
     assert "port 8765" in page and "your own Tailscale network" in page and 'type="password"' in page
-    assert 'id="here" type="radio" name="where" value="here" checked' in page  # this computer unless you choose
+    assert page.count("<input") == 1 and page.count("<button") == 1  # one box, one button
+    warning, _, after = page.partition("<input")  # before the box
+    assert "Use only a code you made yourself" in warning and "what you type into them" in warning
+    assert "remove this plugin from Chrome" in warning
+    assert "if it can't, nothing is sent. Someone else's code would pass that check." in after
     assert "chrome.runtime.sendMessage" in code(OPTIONS) and "chrome.storage" not in code(OPTIONS)

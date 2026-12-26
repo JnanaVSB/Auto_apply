@@ -3,6 +3,60 @@
 The plugin fills a job's form in your browser with the answers you saved in the dashboard. You check the form and press
 Submit yourself: the app never sends an application for you.
 
+## Quick start
+This connects the plugin to your dashboard. Before your first fill, read
+[Read this before your first fill](#read-this-before-your-first-fill). Menus in Chrome change, so a name may differ a
+little.
+
+The setup page has three steps: **1. Get the plugin**, **2. Load it in Chrome**, **3. Connect**.
+
+### 1. Get the plugin
+1. In Chrome, press your picture at the top right, then **Add**, to make a profile (a separate Chrome with its own
+   plugins) for this plugin alone. *Good:* a new Chrome window opens.
+2. In that window, open the dashboard (on the main laptop it is at `http://127.0.0.1:8765`, started with
+   `python -m app.web`), log in and open **Settings → Browser plugin**. *Good:* you see **Get the
+   plugin**. If you see a list of browsers instead, press **Add another browser**.
+3. Press **Download the plugin**. *Good:* a zip file (a packed folder) is in your downloads.
+4. Unzip it. *Good:* a folder named `auto-apply-plugin`.
+5. Move that folder somewhere it can stay for good, such as your home folder. *Good:* you won't move it again.
+6. Press **Next**. *Good:* you see **Load it in Chrome**.
+
+### 2. Load it in Chrome
+1. Press **Copy** next to `chrome://extensions`, paste it into a new tab of the same window and press Enter. *Good:*
+   Chrome's list of plugins (it calls them extensions).
+2. Turn on **Developer mode**, at the top right. *Good:* a **Load unpacked** button appears.
+3. Press **Load unpacked** and choose the folder `auto-apply-plugin`. *Good:* **Auto Apply** is in the list, and its
+   **Connect** page opens by itself.
+4. Back on the dashboard, press **I can see it in the list**. *Good:* you see **Connect**.
+
+### 3. Connect
+1. A name is filled in; change it if you like. Press **Make my connect code**. *Good:* a code shows as dots.
+2. Press **Copy**. *Good:* the page says it was copied.
+3. On the plugin's **Connect** page, paste the code into the box. *Good:* dots in the box.
+4. Press **Connect**. *Good:* the plugin says it is connected, and on the dashboard "Waiting for the plugin…" turns into
+   "Connected" by itself.
+
+If the plugin's Connect page isn't open, press the plugin's icon (it may be under the puzzle piece), then **Connect**.
+
+### On another computer
+The dashboard and your data stay on the main laptop. First set up Tailscale (your own private network between your
+devices), as in [second-laptop.md](second-laptop.md). Then, on the other computer:
+1. Make a Chrome profile for the plugin alone, as above. *Good:* a new Chrome window.
+2. In it, open the address that **Settings → Phone** shows on the main laptop (it looks like
+   `https://laptop.tail0000.ts.net`) and log in. *Good:* your dashboard.
+3. Follow the same three steps there. The code you make this way holds the address and the key. *Good:* when you press
+   **Connect**, Chrome asks whether the plugin may reach one address. Check that it is yours, then allow it.
+
+### Update the plugin
+**Settings → Browser plugin** says "An update is available" next to a browser whose plugin is old. Do these on the
+computer where that browser is:
+1. Press **Update** next to it. *Good:* the update steps show.
+2. Press **Download the plugin** and unzip it. *Good:* a folder named `auto-apply-plugin`.
+3. Put the new folder in place of the old one, at the same place. Replace it; don't put one inside the other. *Good:*
+   still one `auto-apply-plugin` folder there.
+4. Open `chrome://extensions` in the plugin's profile and press **Reload** on **Auto Apply**. *Good:* it shows the new
+   version, and the dashboard turns to "up to date" by itself.
+
 ## Read this before your first fill
 1. **A site's own script sees what is filled.** The moment a box is filled, the site's own script can see it, send it
    and even press its own Submit. The plugin can't stop that. Fill only jobs you would apply to.
@@ -27,108 +81,107 @@ Submit yourself: the app never sends an application for you.
 - Passwords, bot checks and the lines under **Left for you** stay yours.
 
 ## Install
-This takes about ten minutes. Menus in Chrome change, so a name here may differ a little.
+The steps are in the [Quick start](#quick-start). This part says why, and what to check.
 
-1. **Make a separate Chrome profile.** Look for your picture at the top of Chrome, then something like **Add**. Keep
-   this profile for the plugin alone.
-2. **Put the plugin in a folder outside the project.** The easy way: in the dashboard, open **Settings → Browser
-   plugin**, press **Download the plugin**, unzip the file and move the `auto-apply-plugin` folder it holds to your
-   home folder. The zip holds only the plugin's program: no key, no answers, no data. Or, in a terminal, in the
-   project's folder, run:
+**A profile for the plugin alone.** Another plugin there could read what gets filled in. Other plugins must not be able
+to reach `127.0.0.1` (this computer's own address) or your phone's address. If you use a profile with other plugins
+anyway, set each one's site access by hand.
 
-   ```bash
-   mkdir -p "$HOME/auto-apply-plugin" && cp -r plugin/. "$HOME/auto-apply-plugin/"
-   ```
+**A folder outside the project.** The zip holds only the plugin's program: no key, no answers, no data. Or, instead of
+downloading it, in a terminal, in the project's folder, run:
 
-   Copy from a version that you, or someone you trust, have read. Chrome runs the files in the folder you give it, and
-   a change on disk reaches the plugin with no reload. So a folder you work in would be live code.
+```bash
+mkdir -p "$HOME/auto-apply-plugin" && cp -r plugin/. "$HOME/auto-apply-plugin/"
+```
 
-   Keep this path for good. Chrome names the plugin by its folder, and your key is tied to that name. If the folder
-   moves, the plugin gets a new name and its key is refused.
-3. **Load it.** In the new profile, open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and
-   pick that folder.
-4. **Get a key.** In the dashboard, open **Settings → Browser plugin**. Under **Add a browser**, type a name, such as
-   Laptop Chrome, and press **Add**. Copy the key: it is shown only once.
-5. **Connect.** Press the plugin's icon in Chrome (it may be under the puzzle piece), press **Connect**, paste the key
-   and press **Connect** again. Leave **This computer** chosen: the plugin then talks to the dashboard on this
-   computer's port 8765.
-6. **Compare the plugin's ID.** Settings → Browser plugin now shows a Plugin ID. It must match the ID on
-   `chrome://extensions`. If it doesn't, remove that browser.
-7. **Close Chrome and open it again, once.** The plugin should still be connected.
-8. **Check Chrome's site access.** Other plugins must not be able to reach `127.0.0.1` or your phone's address. The
-   separate profile takes care of this. If you use a profile with other plugins, set each one's site access by hand.
+Copy from a version that you, or someone you trust, have read. Chrome runs the files in the folder you give it, and a
+change on disk reaches the plugin with no reload. So a folder you work in would be live code.
 
-**To take a fix:** download it again, unzip it, and put the `auto-apply-plugin` folder it holds in place of the old one
-(replace it, don't put one inside the other), or run the same copy command. Then press **Reload** on the plugin at
-`chrome://extensions` and check that the version shown there is the new one.
+Keep the folder's path for good. Chrome names the plugin by its folder, and your key is tied to that name. If the folder
+moves, the plugin gets a new name and its key is refused: connect it again with a new code.
+
+**The connect code** is what you paste to connect a browser. It holds that browser's key: a long secret the plugin shows
+your dashboard. Made on the main laptop, the code is the key alone. Made through the address in Settings → Phone, it is
+that address, a `#`, then the key.
+- It is shown once. If you lose it, make a new one.
+- Give it to nobody, and use only a code you made yourself, in your own dashboard.
+- Each browser gets its own code, so you can remove one without touching the others. A new code adds a new entry. One
+  you leave unused stays in the list as "Not connected yet": remove it there.
+- Copying it leaves it in your clipboard.
+- **If you pasted it into an address bar by mistake,** remove that browser in the list and make a new code. A code with
+  an address opens your own dashboard, and the part after `#` is not sent there, but it stays in the browser's history
+  (which may be synced, or shared for search suggestions). A key alone goes to the search engine.
+
+**To connect a plugin that is already connected,** right-click its icon and choose **Options**: the Connect page opens.
+
+**A plugin connected to another computer sends nothing when you paste a code without an address.** It says so: such a
+code is for the dashboard on this computer. To stay with the other computer, make the code in its dashboard, opened here
+at the address in its Settings → Phone. To switch to this computer, press **Connect** a second time.
+
+**Check what connected.** In **Settings → Browser plugin**, open **Added dates and plugin IDs**. Each browser's Plugin ID
+must match the ID on `chrome://extensions`. If it doesn't, remove that browser. Then close Chrome and open it again,
+once: the plugin should still be connected.
 
 ## On a second computer
 The plugin can also fill forms on another computer of yours, for example a Mac, while the dashboard and all your data
 stay on the main laptop. The other computer reaches the dashboard through its private Tailscale address, as in
 [second-laptop.md](second-laptop.md). Set that up first: the phone setup on the main laptop, then Tailscale and the
-login on the other computer. This has not been tried on macOS in this project: if a step differs there, follow Chrome's
-own words.
+login on the other computer. Then follow "On another computer" in the [Quick start](#on-another-computer).
+
+This has not been tried on macOS in this project: if a step differs there, follow Chrome's own words. On macOS, not
+tried here: the zip lands in **Downloads**, Safari may unzip it by itself, a double-click in Finder unzips it otherwise,
+and Chrome's own menus sit in the menu bar at the top of the screen. Instead of downloading there, you can copy the
+`plugin` folder from the project on the main laptop with a USB stick.
 
 **What leaves the main laptop:** the plugin's key, and during a fill the answers it fills (your name, e-mail, phone and
 the rest you saved) and the resume PDF. They travel only inside your own Tailscale network, over https, and never over
 the open internet, as long as the address is your own. Anyone you let into your Tailscale network can reach that
 address too. The other computer's Chrome profile keeps the key unencrypted, as on the main laptop.
 
-1. **On the other computer, make a separate Chrome profile** for the plugin alone, as in "Install" step 1.
-2. **Download the plugin there.** In that profile, open the dashboard's https address, log in, open **Settings →
-   Browser plugin** and press **Download the plugin**. Unzip it and move the `auto-apply-plugin` folder it holds to a
-   place you keep for good, such as your home folder. The zip holds only the plugin's program: no key, no answers, no
-   data. (Or copy the `plugin` folder from the project on the main laptop, with a USB stick.) On macOS, not tried
-   here: the zip lands in **Downloads**, Safari may unzip it by itself, and a double-click in Finder unzips it
-   otherwise; drag the folder to your home folder.
-3. **Load it.** In that profile, open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and
-   pick that folder. Its version must be **0.3.0** or later. An older copy sends the key without asking the address to
-   prove itself (0.2.0), or can only reach a dashboard on its own computer (before 0.2.0).
-4. **Get a key from that computer.** In that profile, open the dashboard's https address, log in, open **Settings →
-   Browser plugin**, add a browser with a name such as Mac Chrome, and copy the key.
-5. **Connect.** Press the plugin's icon, then **Connect**. Choose **Another computer of mine**. Paste the address
-   **copied from Settings → Phone** (it looks like `https://laptop.tail0000.ts.net`), paste the key, and press
-   **Connect**. Chrome asks whether the plugin may reach that one address: allow it. The page then says the key is kept
-   for that address.
-6. **Check that it reached your dashboard.** On the main laptop's **Settings → Browser plugin**, this browser must now
-   show today's date under **Last connected** and a **Plugin ID** equal to the one on the other computer's
-   `chrome://extensions`. If it shows "No plugin has connected yet", the plugin is talking to something else: follow
-   "If you used a wrong address" below. Connect has already refused any address that couldn't prove it is your
-   dashboard (below); this check shows that the right browser arrived.
+**The plugin's version** there must be **0.5.0** or later, to read a code that holds an address. (A copy older than
+0.3.0 sends the key without asking the address to prove itself, and one older than 0.2.0 can only reach a dashboard on
+its own computer.)
 
-**Always copy the address from Settings → Phone.** The plugin refuses anything but an `https://….ts.net` address, and
-before the key leaves it asks that address to prove it is the dashboard that gave you this key, at that very address.
-Someone else's address can't, so the key isn't sent and nothing is kept ("didn't prove it is the dashboard"). "This
-computer" needs no proof: whatever answers on its port 8765 gets the key, as before.
+**Check that it reached your dashboard.** On the main laptop's **Settings → Browser plugin**, this browser must show as
+connected today, with a **Plugin ID** equal to the one on the other computer's `chrome://extensions`. If it shows "Not
+connected yet", Connect didn't finish, or the plugin is talking to something else: see "If you used a wrong address"
+below. Connect has already refused any address that couldn't prove it is your dashboard; this check shows that the right
+browser arrived.
+
+**The address in the code is your own.** It comes from your dashboard's Settings → Phone. The plugin refuses anything
+but an `https://….ts.net` address, and before the key leaves it asks that address to prove it is the dashboard that made
+the code, at that very address. Someone else's address can't prove that about your code, so the key isn't sent and
+nothing is kept ("didn't prove it is the dashboard"). The plugin names the address as it connects, and so does Chrome's
+question (Chrome asks nothing if you already allowed that address). A code without an address needs no proof: whatever
+answers on this computer's port 8765 gets the key.
 
 What the proof does **not** stop:
-- a key **and** an address both given to you by someone else: their address can prove it holds their own key. Use
-  only a key from your own Settings → Browser plugin.
+- **a code given to you by someone else:** their address can prove it holds their own key. Use only a code from your
+  own Settings → Browser plugin.
 - someone inside your Tailscale network who already has the key: keep the network to your own devices.
 - a proved address that later changes hands (a Tailscale name given to another machine): the proof is made once, at
   Connect.
 - plugins older than 0.3.0: they send the key at Connect without asking for a proof, so update them.
 - **a second computer connected with an older plugin:** updating doesn't make that pairing safe. After the update the
-  plugin asks the kept place for the proof, without the key and with no press, but a wrong place that took the key
-  back then holds it and passes. The sure way is a new key: on the main laptop add that browser again in Settings →
-  Browser plugin, press Connect with the new key and the address copied from Settings → Phone, check it arrived (step
-  6), then remove the old entry. A place that can't prove itself gets nothing until it does or you connect again.
+  plugin asks the kept place for the proof, without the key and with no press, but a wrong place that took the key back
+  then holds it and passes. The sure way is a new code: on that computer, open your dashboard at the address in
+  Settings → Phone, add the browser again, connect with the new code, check it arrived (above), then remove the old
+  entry. A place that can't prove itself gets nothing until it does or you connect again.
 - someone who has a copy of your dashboard's data and its password: with it they can make the proof for every browser
   paired there.
 
 A wrong place that did get the key becomes the plugin's dashboard: it sees the address of every job form you open in
 that profile and what you type into those forms, and it can fill them, until the plugin is connected again with a new
-key. Removing the browser on your dashboard does **not** stop that.
+code. Removing the browser on your dashboard does **not** stop that.
 
-**If you used a wrong address:** the key you pasted was shown only once, and the plugin doesn't give it back, so
-connecting again needs a new key.
+**If you used a wrong address** (someone else's code): the plugin doesn't give the key back, so connecting again needs a
+new code.
 1. **To stop it at once,** remove the plugin from Chrome on the other computer (`chrome://extensions`, **Remove**).
-   Load it again and pair it as above, from step 3.
-2. **Or, keeping the plugin:** on the main laptop, add this browser again in **Settings → Browser plugin** for a new
-   key. On the other computer, press **Connect** with that new key and the address copied from Settings → Phone, and
-   check it arrived (step 6).
-3. **Then,** on the main laptop, remove the **old** entry for that browser in Settings → Browser plugin: the key the
-   wrong place got stops working at once.
+   Load it again and connect it as in the Quick start.
+2. **Or, keeping the plugin:** on the other computer, open your own dashboard at the address in Settings → Phone, add
+   this browser again in **Settings → Browser plugin**, connect with the new code, and check it arrived (above).
+3. **Then** remove the **old** entry for that browser in Settings → Browser plugin: the key the wrong place got stops
+   working at once.
 
 **While you use it:**
 - The main laptop must be on, awake and running the dashboard, and Tailscale must be on on both computers. Otherwise the
@@ -137,10 +190,7 @@ connecting again needs a new key.
   screen they stay hidden and the job's box says filling happens on a computer.
 - You still check every form and press Submit yourself: nothing is ever submitted by itself.
 - **Log out all devices** (Settings → Phone) removes every browser, the other computer's too; each then needs a new
-  key.
-
-**To take a fix:** copy the `plugin` folder over again, to the same folder, and press **Reload** on the plugin at
-`chrome://extensions`. Settings → Browser plugin shows each browser's plugin version, so an old copy stands out.
+  connect code.
 
 ## Each job
 The plugin works in Chrome only: with the dashboard on this computer's port 8765, or on another computer of yours
@@ -150,7 +200,7 @@ through its Tailscale address ("On a second computer").
 is connected. It opens the form in a new tab and fills it. Reload this page to see how it went: the box doesn't update
 by itself. Words you may see in its place:
 - **Answer the decisions above first:** some questions are still open.
-- **Connect a browser first:** finish "Install".
+- **Connect a browser first:** follow the [Quick start](#quick-start).
 - **Today's limit of different jobs is reached:** a job already filled today can still be filled again. Others wait
   for tomorrow, or raise or switch off the limit.
 - **This job's fill can start in a few minutes:** that's the pause between different jobs.
@@ -169,7 +219,8 @@ page in the dashboard says why.
 name, and press **Fill**. You must be logged in to the dashboard. Toolbar fills show on the dashboard's first page for 7
 days, so you can spot one you didn't start. If the toolbar starts fills of many different jobs in a day (half the day's
 limit, or 5 with no limit) or 30 toolbar fills of any jobs, every page shows a warning that the browser's key may not
-be only yours. It stops nothing: if you didn't press them all, make a new key in Settings → Browser plugin.
+be only yours. It stops nothing: if you didn't press them all, remove that browser in Settings → Browser plugin and
+make a new code.
 
 Stay on the form's tab while it fills. In a tab behind, a drop-down the plugin left can stay open over the next
 question.
@@ -255,11 +306,11 @@ something false.
 - After a Submit, filled values go into Chrome's form history, the same as typing by hand.
 - Whatever answers on port 8765 gets the key. So a program that takes that port while the dashboard is off would hear
   it. That needs a program already on your laptop, and such a program can usually read the key anyway.
-- On a second computer, the key goes to the address you gave at Connect, and only there. Copy it from Settings →
-  Phone; if it was wrong, remove that browser in Settings → Browser plugin.
+- On a second computer, the key goes to the address in your connect code, and only there. If it was wrong, see "If you
+  used a wrong address".
 - Someone with the key and a live login could reach the answers of up to the day's limit of different jobs each day,
   until you press Remove; with the limit switched off (0), of any number of jobs.
 
 **If something looks wrong,** go to Settings → Browser plugin and press **Remove** on that browser. If you aren't sure
 which one, remove them all. If your phone is set up, **Log out all devices** in Settings → Phone does that too, and each
-browser then needs a new key.
+browser then needs a new connect code.

@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import hmac
+import html
 import json
 import logging
 import os
@@ -25,7 +26,7 @@ from app.config import Config
 from app.documents import pdf
 from app.fetch import Fetcher
 from app.submit import Field, Form, compare, fill_words, fills, match, preview
-from app.web import main, plugin, preparer, queries, security
+from app.web import main, plugin, plugin_settings, preparer, queries, security
 
 HELLO = "/plugin/hello"
 START = "/plugin/start"
@@ -38,6 +39,9 @@ MORE = "/plugin/more"
 ROUTES = (HELLO, START, KNOWN, FILL, FORM, MORE, REPORT, PAPER)
 SETTINGS = "/settings/plugin"
 REMOVE = "/settings/plugin/remove"
+STATE = "/settings/plugin/state"
+LATEST = json.loads((plugin_settings.PLUGIN_DIR / "manifest.json").read_text(encoding="utf-8"))["version"]
+HASHES = "SELECT id FROM paired_browsers WHERE key_hash = ?"
 LOG_OUT_ALL = "/settings/phone/log-out-all"
 KEY = "fake-plugin-key-not-real"
 PLUGIN = "chrome-extension://" + "a" * 32
@@ -79,7 +83,9 @@ BAD_ORIGINS = (
     "x" + PLUGIN,
 )
 SHOWN_KEY = re.compile(r'<code id="key" class="address">([\w-]+)</code>')
-NAME_TAKEN = "That name is already in the list. Choose another. If you didn't copy its key, remove it and add it again."
+NAME_TAKEN = (
+    "That name is already in the list. Choose another. If you didn't copy its code, remove it and add it again."
+)
 BAD_NAME = "Not added: type a name of 1 to 40 characters, with no tabs or line breaks."
 WRONG_PLUGIN_HINT = "If the plugin says it was refused, remove that browser here and add it again."
 LOG_OUT_ALL_HINT = "This also removes every browser in Settings → Browser plugin: each one will need a new key."
@@ -2022,27 +2028,23 @@ def test_settings_links_to_the_page(owner, tmp_path, data_dir, monkeypatch):
     assert f'href="{SETTINGS}"' in owner.get("/settings").text
 
 
-def test_the_page_gives_the_steps_in_a_fold(owner):
-    page = " ".join(owner.get(SETTINGS).text.split())
-    steps = page.partition("<summary>Put the plugin on this computer</summary>")[2].partition("</details>")[0]
-    assert steps.count("<li>") == 9 and "<code>auto-apply-plugin</code>" in steps and "version 0.3.0 or later" in steps
-    assert "<strong>Another computer of mine</strong>" in steps and "today's date under Last connected" in steps
-    after = page.partition("<summary>Put the plugin on this computer</summary>")[2].partition("</details>")[2]
-    # the page's own action first, then the two warnings needed every time, then the rarer three in a fold
-    assert after.index("<h2>Add a browser</h2>") < after.index('<ul class="hint reasons">')
-    seen = after.partition('<ul class="hint reasons">')[2].partition("</ul>")[0]
-    folded = after.partition("<summary>Another computer, an older plugin or a wrong address</summary>")[2]
+def test_the_warnings_stay_beside_the_browser_list(owner, conn):
+    pair(conn)
+    page = " ".join(owner.get(SETTINGS).text.split()).partition('<div class="set-page">')[2]
+    folded = page.partition("<summary>Another computer, an older plugin or a wrong address</summary>")[2]
     folded = folded.partition("</details>")[0]
-    assert seen.count("<li>") == 2 and folded.count("<li>") == 3
-    assert "today's date under Last connected and the plugin's ID" in seen
-    assert "Removing an entry alone stops its key, but not a plugin that talks to a wrong place" in seen
-    assert "removing the plugin from Chrome does" in seen
+    assert folded.count("<li>") == 4
     for kept in (
+        "today's date and a plugin ID",
         "only once that address has proved it is this dashboard",
-        "with an older plugin is only sure with a new key",
-        "If a plugin was connected to a wrong address: add that browser again here for a new key",
+        "with an older plugin is only sure with a new connect code",
+        "If a plugin was connected to a wrong address: on its computer, open this dashboard",
     ):
         assert kept in folded
+    # never folded away: they sit by the list and by Remove
+    assert WRONG_PLUGIN_HINT in page.partition("<summary>")[0]
+    danger = page.partition("Danger zone")[2]
+    assert "stops its key, but not a plugin that talks to a wrong place; removing the plugin from Chrome does" in danger
 
 
 def test_the_pairing_pages_need_a_login(client, conn):
@@ -2068,7 +2070,7 @@ def test_adding_shows_the_key_once_and_keeps_only_its_hash(owner, door, conn):
     response = add(owner)
     key = SHOWN_KEY.search(response.text)[1]
     assert len(key) >= 43  # 256 random bits
-    assert "copy it now, it won't be shown again" in words(response)
+    assert "Shown once, for this browser only" in words(response)
     assert response.headers["cache-control"] == "no-store"
     name, stored = one(conn, "SELECT name, key_hash FROM paired_browsers")
     assert (name, stored) == ("Laptop Chrome", hashed(key))
@@ -2120,18 +2122,18 @@ def test_a_name_is_escaped_where_it_is_shown(owner):
 def test_the_list_shows_what_is_known_of_each_browser(owner, door, conn):
     pair(conn)
     text = words(owner.get(SETTINGS))
-    assert "Laptop Chrome" in text and "2026-11-05" in text and "No plugin has connected yet" in text
+    assert "Laptop Chrome" in text and "2026-11-05" in text and "Not connected yet" in text
     assert WRONG_PLUGIN_HINT in text
     door.post(HELLO, json=GOOD | {"version": "9.8.7"}, headers=sent())
     text = words(owner.get(SETTINGS))
-    assert "9.8.7" in text and "No plugin has connected yet" not in text
+    assert "9.8.7" in text and "Not connected yet" not in text
 
 
 def test_the_list_says_when_a_plugin_is_pinned_but_has_not_said_hello(owner, door, conn):
     pair(conn)
     door.post(HELLO, json=GOOD | {"version": "bad"}, headers=sent())
     text = words(owner.get(SETTINGS))
-    assert NOT_FINISHED in text and "No plugin has connected yet" not in text
+    assert NOT_FINISHED in text
     door.post(HELLO, json=GOOD, headers=sent())
     assert NOT_FINISHED not in words(owner.get(SETTINGS))
 
@@ -2149,12 +2151,77 @@ def test_the_list_shows_each_plugin_id_to_compare_and_nothing_for_a_browser_with
         door.post(HELLO, json=GOOD, headers=sent())
 
 
-def test_the_phone_can_pair_a_browser_too(phone_dashboard, conn):
-    _, phone = phone_dashboard
+def test_through_the_phone_address_the_code_is_that_saved_address_and_the_key(phone_dashboard, conn):
+    laptop, phone = phone_dashboard
     cookie, session = phone_login(phone)
-    data = {"name": "Phone added", "csrf_token": session.csrf}
-    response = phone.post(SETTINGS, data=data, headers=cookie | ORIGIN)
+    data = {"name": "Phone added", "csrf_token": session.csrf, "code": "https://other.tail9999.ts.net"}
+    sneaked = {"X-Forwarded-Host": "other.tail9999.ts.net"}  # nothing in the request names the address
+    response = phone.post(SETTINGS, data=data, headers=cookie | ORIGIN | sneaked)
     assert (response.status_code, count(conn)) == (200, 1)
+    key = re.search(rf"{re.escape(PHONE)}#([\w-]{{43}})\b", response.text)[1]
+    assert one(conn, "SELECT key_hash FROM paired_browsers") == (hashed(key),)
+    assert "tail9999" not in response.text and response.headers["cache-control"] == "no-store"
+    log_in(laptop)
+    here = add(laptop)
+    alone = SHOWN_KEY.search(here.text)[1]  # on the laptop itself: the key and nothing else
+    assert f"#{alone}" not in here.text and conn.execute(HASHES, (hashed(alone),)).fetchone()
+
+
+def state(owner, browser_id=1, **more):
+    """The answer's words, and the address it asks again (None once it has stopped)."""
+    text = html.unescape(owner.get(STATE, params={"id": browser_id} | more).text)
+    again = re.search(r'<div id="plugin-state"[^>]* hx-get="([^"]+)" hx-trigger="every 3s"', text)
+    return " ".join(re.sub(r"<[^>]+>", " ", text).split()), again and again[1]
+
+
+def test_the_state_goes_from_waiting_to_up_to_date_and_then_stops_asking(owner, door, conn):
+    pair(conn)
+    said, again = state(owner)
+    assert said == "Waiting for the plugin…" and again.startswith(f"{STATE}?id=1&since=")
+    door.post(HELLO, json=GOOD | {"version": "0.0.1"}, headers=sent())
+    said, again = state(owner)
+    assert said == f"Connected, with plugin version 0.0.1. Waiting for version {LATEST}…" and again
+    door.post(HELLO, json=GOOD | {"version": LATEST}, headers=sent())
+    assert state(owner) == (f"Connected and up to date (version {LATEST}).", None)
+
+
+def test_the_state_is_asked_for_ten_minutes_and_no_longer(owner, conn, clock):
+    pair(conn)
+    _, again = state(owner)
+    clock.now += 599
+    text = html.unescape(owner.get(again).text)
+    assert f'hx-get="{again}"' in text and "Check again" not in text  # the same start, so the ten minutes run out
+    clock.now += 1
+    since = again.partition("since=")[2]
+    said, again = state(owner, since=since)
+    assert said.startswith("Waiting for the plugin… Still waiting?") and "Check again" in said and again is None
+    assert state(owner, since=int(clock.now) + 60)[1] is None  # a start still to come would never run out
+
+
+@pytest.mark.parametrize("browser_id", ["2", "", "0", "-1", "x", "1 OR 1=1", "9" * 30])
+def test_an_unknown_browser_s_state_says_so_and_stops(owner, conn, browser_id):
+    pair(conn)
+    said, again = state(owner, browser_id)
+    assert said == "This browser is no longer in the list. Make a new code" and again is None
+
+
+def test_the_state_needs_a_login(client, conn):
+    pair(conn)
+    assert client.get(STATE + "?id=1", follow_redirects=False).headers["location"] == "/login"
+    answer = client.get(STATE + "?id=1", headers={"HX-Request": "true"})
+    assert (answer.status_code, answer.headers["hx-redirect"], answer.text) == (204, "/login", "")
+    assert client.get(STATE + "?id=1", headers=sent(), follow_redirects=False).status_code == 303  # a key is no login
+
+
+def test_the_state_tells_nothing_of_the_key_or_of_another_browser_and_changes_nothing(owner, door, conn):
+    pair(conn)
+    pair(conn, SECOND_KEY, "Second")
+    door.post(HELLO, json=GOOD | {"version": "7.7.7"}, headers=sent(SECOND_KEY))
+    before = conn.execute("SELECT * FROM paired_browsers").fetchall()
+    text = owner.get(STATE + "?id=1").text
+    for secret in (hashed(), plugin.key_id(hashed()), hashed(SECOND_KEY), "Laptop Chrome", "Second", "7.7.7", "a" * 32):
+        assert secret not in text
+    assert conn.execute("SELECT * FROM paired_browsers").fetchall() == before
 
 
 def test_a_busy_database_adds_nothing_and_says_so(owner, conn):

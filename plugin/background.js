@@ -414,12 +414,15 @@ async function fill() {
 // A new key and its place, kept together only once that dashboard has answered; until then the old pair stays as it
 // was and is used as before. "" is this computer; another place must pass the rule and have Chrome's permission,
 // asked for on the options page's press. Once the new pair is kept, the permission for a place it replaced goes, and
-// so do the tabs' records: nothing of the old dashboard's fills is sent to the new one.
+// so do the tabs' records: nothing of the old dashboard's fills is sent to the new one. A key alone means this
+// computer, so while another computer's address is kept it goes nowhere until a second press says so (`here`).
 async function pair(message) {
-  const { key, place } = message;
+  const { key, here, place } = message;
   if (typeof key !== "string" || !KEY_SHAPE.test(key)) return { say: "bad-key" };
   const base = place === "" ? HERE : elsewhere(place);
   if (!base) return { say: "bad-place" };
+  const before = (await chrome.storage.local.get("place")).place ?? "";
+  if (base === HERE && before && here !== true) return { say: "kept-elsewhere" };
   if (base !== HERE && !(await chrome.permissions.contains({ origins: [`${base}/*`] }))) return { say: "no-permission" };
   try {
     await chrome.storage.local.setAccessLevel(TRUSTED); // before the key is saved: until then a page's part could read it
@@ -436,7 +439,6 @@ async function pair(message) {
   }
   const kept = base === HERE ? "" : base;
   const made = await seal(key, base);
-  const before = (await chrome.storage.local.get("place")).place ?? "";
   try {
     await chrome.storage.local.set({ key, place: kept, proven: made });
     const now = await chrome.storage.local.get(["key", "place", "proven"]);
@@ -500,6 +502,10 @@ chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
   if (latest?.ticket === record.ticket) await keep(tabId, noTicket(latest));
 });
 
-chrome.runtime.onInstalled.addListener(() => call("hello", { version: MANIFEST.version }));
+// The first time it is loaded there is no key yet, so it opens its Connect page; an update or a Reload only says hello.
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "install") chrome.runtime.openOptionsPage();
+  call("hello", { version: MANIFEST.version });
+});
 
 chrome.storage.local.setAccessLevel(TRUSTED).catch(() => {});

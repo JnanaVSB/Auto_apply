@@ -85,7 +85,7 @@ def test_the_page_offers_it_and_says_what_it_holds(owner):
     page = owner.get(plugin_settings.PAGE).text
     # a plain link: the answer itself says "download", so a login page or the plain message shows as a page
     assert f'<a class="button" href="{DOWNLOAD}">Download the plugin</a>' in page
-    assert "it holds no key, none of your\n  answers and none of your data" in page
+    assert "it holds no key, none of your answers and none of your data" in page
 
 
 def test_the_version_comes_from_the_manifest_alone(owner, tmp_path, monkeypatch):

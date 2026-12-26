@@ -11,6 +11,7 @@ import stat
 import unicodedata
 import zipfile
 from collections.abc import Callable
+from datetime import date, datetime
 
 import sqlcipher3
 from fastapi import FastAPI, Request
@@ -24,10 +25,16 @@ from app.web import actions, plugin
 PAGE = "/settings/plugin"
 MAX_NAME = 40
 BAD_NAME = f"Not added: type a name of 1 to {MAX_NAME} characters, with no tabs or line breaks."
-NAME_TAKEN = "That name is already in the list. Choose another. If you didn't copy its key, remove it and add it again."
+NAME_TAKEN = (
+    "That name is already in the list. Choose another. If you didn't copy its code, remove it and add it again."
+)
 BROWSERS = "SELECT id, name, added_on, last_used, version, plugin FROM paired_browsers ORDER BY id"
+BROWSER = "SELECT id, name, added_on, last_used, version, plugin FROM paired_browsers WHERE id = ?"
 ADD = "INSERT INTO paired_browsers (name, key_hash, added_on) VALUES (?, ?, ?)"
 DOWNLOAD = PAGE + "/download"
+STATE = PAGE + "/state"
+WAIT_SECONDS = 10 * 60  # how long a page goes on asking for a browser's state
+STAGES = ("get", "load", "connect")  # the guided steps, one shown; ?step=update&id=N is the fourth
 PLUGIN_DIR = PROJECT_DIR / "plugin"  # fixed: nothing from a request names a file, a folder or a version
 # What the zip holds, listed by hand so nothing hidden or stray is ever sent: the manifest, every file it names, and
 # the script and style its two pages load (a test checks this list against them).
@@ -57,14 +64,30 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
     async def add_browser(request: Request) -> Response:
         name = request.state.form.get("name", "").strip()
         if not 1 <= len(name) <= MAX_NAME or any(unicodedata.category(letter) == "Cc" for letter in name):
-            return _view(request, page, 400, problem=BAD_NAME)
+            return _view(request, page, 400, problem=BAD_NAME, step="connect")
         key, conn = secrets.token_urlsafe(32), request.app.state.conn
         try:
             with conn:
-                conn.execute(ADD, (name, plugin.key_hash(key), collect.now()))
+                new_id = conn.execute(ADD, (name, plugin.key_hash(key), collect.now())).lastrowid
         except sqlcipher3.IntegrityError:  # also a reload: no redirect after Add, or the key would be lost
-            return _view(request, page, 400, problem=NAME_TAKEN)
-        return _view(request, page, key=key, added=name)
+            return _view(request, page, 400, problem=NAME_TAKEN, step="connect")
+        # Through the phone address the code names it too: the saved one, which the gate has just matched, never text
+        # from the request. In an address bar by mistake it opens your own dashboard; what follows # is never sent.
+        code = f"https://{request.app.state.phone_host}#{key}" if request.state.remote else key
+        return _view(request, page, code=code, added=name, new_id=new_id, step="connect")
+
+    @app.get(STATE)
+    async def plugin_state(request: Request) -> Response:
+        """How one browser's plugin stands, for a step that waits for it: no key, no hash, no name, no other browser.
+        `since` is when the waiting began, on the clock the logins use; without a usable one it begins now."""
+        params, now = request.query_params, int(request.app.state.logins.clock())
+        row = request.app.state.conn.execute(BROWSER, (actions.whole(params.get("id", "")),)).fetchone()
+        since, built = actions.whole(params.get("since", "")), plugin_zip()
+        since, latest = since if isinstance(since, int) else now, built[0] if built else None
+        browser = row and _browser(row, latest, date.today())
+        asking = 0 <= now - since < WAIT_SECONDS
+        # 200 for an unknown browser too: HTMX shows nothing of a refusal, and would go on asking
+        return page(request, "plugin_state.html", browser=browser, latest=latest, since=since, asking=asking)
 
     @app.post(PAGE + "/remove")
     async def remove_browser(request: Request) -> Response:
@@ -77,7 +100,7 @@ def add_routes(app: FastAPI, page: Callable[..., HTMLResponse]) -> None:
     async def download_plugin(request: Request) -> Response:
         built = plugin_zip()
         if built is None:
-            return _view(request, page, 404, problem=NO_PLUGIN)
+            return _view(request, page, 404, problem=NO_PLUGIN, step="get")
         version, data = built
         saved_as = f'attachment; filename="auto-apply-plugin-{version}.zip"'  # the manifest's, checked against VERSION
         return Response(data, media_type="application/zip", headers={"Content-Disposition": saved_as})
@@ -130,17 +153,58 @@ def _read(name: str, most: int) -> bytes:
     return data
 
 
+def _numbers(version: str) -> list[int]:
+    """A version as Chrome compares one: number by number, a missing one as 0."""
+    numbers = [int(part) for part in version.split(".")]
+    while numbers and not numbers[-1]:
+        numbers.pop()
+    return numbers
+
+
+def _browser(row: tuple, latest: str | None, today: date) -> dict:
+    """One browser as the page shows it. "old" only when both versions are known."""
+    browser_id, name, added_on, last_used, version, linked = row
+    when = None
+    if last_used:
+        day = datetime.fromisoformat(last_used).astimezone().date()
+        when = {0: "today", 1: "yesterday"}.get((today - day).days, day.isoformat())
+    return {
+        "id": browser_id, "name": name, "added": added_on[:10], "when": when, "version": version if when else None,
+        "old": bool(when and latest) and _numbers(version) < _numbers(latest),
+        "plugin": linked and linked.removeprefix("chrome-extension://"),
+    }  # fmt: skip
+
+
+def _free_name(browsers: list[dict], base: str) -> str:
+    """`base`, or with the first number that makes it a name not in the list."""
+    taken = {browser["name"].casefold() for browser in browsers}
+    names = (base, *(f"{base} {number}" for number in range(2, len(taken) + 3)))
+    return next(name for name in names if name.casefold() not in taken)
+
+
 def _view(
     request: Request,
     page: Callable[..., HTMLResponse],
     status: int = 200,
     problem: str | None = None,
-    key: str | None = None,
+    code: str | None = None,
     added: str | None = None,
+    new_id: int | None = None,
+    step: str | None = None,
 ) -> HTMLResponse:
-    conn = request.app.state.conn
-    browsers, recent = conn.execute(BROWSERS).fetchall(), fill_words.recent(conn)
+    conn, built = request.app.state.conn, plugin_zip()
+    latest = built[0] if built else None
+    browsers = [_browser(row, latest, date.today()) for row in conn.execute(BROWSERS)]
+    step = step or request.query_params.get("step")
+    updating = None
+    if step == "update":  # only a browser that has connected has a version to replace
+        wanted = actions.whole(request.query_params.get("id", ""))
+        updating = next((b for b in browsers if b["id"] == wanted and b["when"]), None)
+    if step not in STAGES and not updating:  # none asked, or one that doesn't exist
+        step = "status" if browsers else "get"
     return page(
-        request, "plugin_settings.html", status, browsers=browsers, recent=recent,
-        all_fills=fill_words.total(conn), problem=problem, key=key, added=added,
+        request, "plugin_settings.html", status, step=step, browsers=browsers, updating=updating, latest=latest,
+        suggested=_free_name(browsers, "Other computer Chrome" if request.state.remote else "Laptop Chrome"),
+        recent=fill_words.recent(conn), all_fills=fill_words.total(conn), problem=problem, code=code, added=added,
+        new_id=new_id,
     )  # fmt: skip

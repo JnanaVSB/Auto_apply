@@ -74,7 +74,7 @@ in a terminal on the computer itself, from the project folder. There is no butto
 - **Nothing is deleted.** Files are only moved. If the command is stopped half way, run it again and it finishes.
 
 Afterwards, `python -m app.web` opens the page for a new dashboard password, the Setup steps come back, and the
-browser plugin has to be linked again on **Settings → Browser plugin**.
+browser plugin has to be connected again: see the [Quick start](submitting.md#quick-start).
 
 ### Bringing the backup back (Linux and macOS)
 When it finishes, the command prints the exact lines for your backup. Copy those. Before running them, stop the

@@ -1,9 +1,9 @@
 // The popup: it asks the background part and draws the answer. Titles and companies are outside text: textContent only.
 const WORDS = new Map([
-  ["not-connected", "Not connected yet: paste the key from Settings → Browser plugin."],
+  ["not-connected", "Not connected yet: press Connect and paste the connect code from Settings → Browser plugin."],
   ["no-dashboard", "Can't reach the dashboard: start it. If it runs on another computer, check that it is awake and that Tailscale is on; if it still can't, press Connect again."],
   ["not-logged-in", "Open any page of the dashboard (log in if it asks), then press Fill again. The plugin only works while the dashboard was used in the last 5 minutes."],
-  ["no-key", "The key no longer works: add this browser again in Settings → Browser plugin."],
+  ["no-key", "This browser's key no longer works: make a new connect code in Settings → Browser plugin."],
   ["wrong-plugin", "The key belongs to another plugin: remove this browser in Settings → Browser plugin and add it again."],
   ["old-plugin", "This plugin is too old for the dashboard: update it."],
   ["no-job", "This page isn't the form of one of your jobs."],
@@ -30,6 +30,9 @@ const WORDS = new Map([
   ["unsaved", "The latest read of this form couldn't be saved."],
   ["recorded", "The site showed its thank-you page after your press of Submit, so this was recorded."],
 ]);
+
+// The answers that connecting again puts right: the Connect button shows with each
+const RECONNECT = new Set(["not-connected", "no-dashboard", "no-key", "wrong-plugin"]);
 
 const part = (id) => document.getElementById(id);
 
@@ -69,7 +72,7 @@ function draw(answer) {
   part("say").textContent = words(answer?.say);
   part("fill").hidden = answer?.say !== "known";
   part("honest").hidden = answer?.say !== "known";
-  part("connect").hidden = answer?.say !== "not-connected";
+  part("connect").hidden = !RECONNECT.has(answer?.say);
   part("job").hidden = !answer?.link;
   if (answer?.link) part("job").href = answer.link;
   if (answer?.title !== undefined) {
