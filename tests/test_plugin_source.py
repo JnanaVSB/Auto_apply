@@ -154,7 +154,7 @@ def test_another_computer_is_only_ever_asked_for_one_address_at_a_time(manifest)
         press.index("elsewhere(")
         < press.index("`Connecting to ${place}…")
         < press.index("permissions.request({ origins: [`${place}/*`] })")
-        < press.index('ask({ do: "pair", key: pasted, place, here: told === pasted }, true)')
+        < press.index('ask({ do: "pair", key: pasted, place, here: yes }, true)')
     )  # the one cleaned address, asked for on the press, before the key goes anywhere
     click = code(OPTIONS).partition('part("connect").addEventListener("click", async () => {')[2]
     assert (
@@ -222,7 +222,9 @@ def test_a_key_alone_never_moves_a_plugin_off_another_computer_without_a_second_
     options = code(OPTIONS)
     # a yes is only for the same key, right after that answer; Connect is still off for a double click
     press = options.partition("async function connect() {")[2]
-    assert options.count("told = ") == 2 and 'let told = "";' in options
+    assert options.count("told = ") == 3 and 'let told = "";' in options
+    used_up = press.index('told = "";')  # by any press, also one that ends early
+    assert press.index("const yes = told === pasted;") < used_up < press.index("return;")
     assert 'told = answer?.say === "kept-elsewhere" ? pasted : "";' in press
     assert "if (told) await new Promise((done) => setTimeout(done, 1500));" in press
     assert options.index('part("connect").disabled = true;') < options.index("await connect();")

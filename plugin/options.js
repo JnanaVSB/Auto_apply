@@ -74,6 +74,8 @@ part("connect").addEventListener("click", async () => {
 // Runs straight from the press up to Chrome's question, so Chrome still counts it as the press.
 async function connect() {
   const [, named, pasted] = CODE.exec(key.value.trim()) ?? [];
+  const yes = told === pasted; // only right after "Nothing was sent", and only for that same code
+  told = ""; // any press uses it up, also one that ends early
   const far = named !== undefined; // a # with nothing usable before it is refused, never taken for this computer
   const place = far ? elsewhere(named) : "";
   if (!pasted || (far && !place)) {
@@ -88,7 +90,7 @@ async function connect() {
     line.textContent = WORDS.get("no-permission");
     return;
   }
-  const answer = await ask({ do: "pair", key: pasted, place, here: told === pasted }, true);
+  const answer = await ask({ do: "pair", key: pasted, place, here: yes }, true);
   told = answer?.say === "kept-elsewhere" ? pasted : ""; // a yes is only for the answer just given
   // The code is shown once on the dashboard, so it stays in its box for another try on any other answer
   if (answer?.say === "paired") key.value = "";
