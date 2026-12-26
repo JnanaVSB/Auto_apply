@@ -1,5 +1,7 @@
 """Greenhouse, Lever and Ashby replies, as small made-up samples in each API's real shape (fake companies)."""
 
+import html
+import time
 from urllib.parse import urlsplit
 
 import pytest
@@ -7,7 +9,7 @@ from helpers import ashby_job, lever_job
 
 from app import jobs as rules
 from app.fetch import COLLECT_HOSTS
-from app.sources import Pay, SourceError, ashby, greenhouse, lever, posting_of
+from app.sources import Pay, SourceError, ashby, greenhouse, html_to_text, lever, posting_of
 from app.sources.boards import BOARDS
 
 
@@ -218,3 +220,175 @@ def test_ashby_with_no_single_clear_salary_gives_no_figure_and_keeps_the_job(par
 
 def test_ashby_with_no_summary_parts_gives_no_figure():
     assert ashby.parse({"jobs": [ashby_job()]}, "initech")[0][0].pay is None
+
+
+def pay_input(title="Annual Pay Range", low="$165,000", high="$210,000 USD"):
+    """One pay box as Greenhouse prints it."""
+    return (
+        '<div class="pay-input"><div class="description"><p>Bonus and equity too, $1 a day.</p></div>'
+        f'<div class="title">{title}</div><div class="pay-range"><span>{low}</span>'
+        f'<span class="divider">&mdash;</span><span>{high}</span></div></div>'
+    )
+
+
+def boxed(*inputs):
+    """The job read from a reply whose text holds these pay boxes in one section."""
+    content = f'<p>Train agents.</p><div class="content-pay-transparency">{"".join(inputs)}</div><p>Apply now.</p>'
+    jobs, skipped = greenhouse.parse({"jobs": [greenhouse_job(content=html.escape(content))]}, "acme")
+    assert (len(jobs), skipped) == (1, 0)  # a box never loses its job
+    assert jobs[0].description == html_to_text(content)  # nor changes its text
+    return jobs[0]
+
+
+YEARLY = Pay(165000.0, 210000.0, "USD", "year")
+
+
+def test_greenhouse_pay_box_gives_the_line_and_the_figures():
+    job = boxed(pay_input())
+    assert (job.salary, job.pay) == ("Annual Pay Range: $165,000–$210,000 USD", YEARLY)
+
+
+def test_greenhouse_pay_in_sentences_or_outside_the_box_is_never_read():
+    sentence = "<p>Annual Pay Range: $165,000—$210,000 USD</p>"
+    section = f'<div class="content-pay-transparency">{sentence}</div>'
+    for content in (sentence, section, pay_input() + section + pay_input()):
+        job = greenhouse.parse({"jobs": [greenhouse_job(content=html.escape(content))]}, "acme")[0][0]
+        assert (job.salary, job.pay) == (None, None)
+
+
+def test_greenhouse_pay_classes_are_whole_names():
+    assert boxed(pay_input().replace('"title"', '"big  title x" id="a"')).pay == YEARLY
+    assert boxed(pay_input().replace('"title"', '"subtitle"')).salary == "$165,000–$210,000 USD"
+    assert boxed(pay_input().replace('"pay-range"', '"pay-range-note"')).salary is None
+
+
+@pytest.mark.parametrize(
+    ("title", "low", "high", "pay"),
+    [("Monthly Salary", "$8,000", "$9,500 USD", Pay(8000.0, 9500.0, "USD", "month")),
+     ("Pay per hour", "$25.50", "$40 USD", Pay(25.5, 40.0, "USD", "hour")),
+     ("Base Pay ($/hr)", "$25", "$40 USD", Pay(25.0, 40.0, "USD", "hour")),
+     ("ANNUALIZED base", "£65,000", "£80,000 GBP", Pay(65000.0, 80000.0, "GBP", "year")),
+     ("Salary per year", "165000", "210000 USD", YEARLY)],
+)  # fmt: skip
+def test_greenhouse_pay_period_comes_from_the_title(title, low, high, pay):
+    assert boxed(pay_input(title, low, high)).pay == pay
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Annual or Hourly Pay", "Daily Pay", "Weekly Pay", "Biweekly Pay", "Semi-Monthly Pay", "Bi monthly Pay",
+     "Semi-Annual Pay", "semi annual pay", "Quarterly Pay", "Pay per shift", "Pay per course", "Pay twice a month",
+     "9 Month Salary Range", "First Year Pay", "9-month Annual Salary", "Day Shift Hourly Pay Range",
+     "Summer Intern Salary Range", "One-time Pay", "Term Salary", "KS/MO Salary Range", "Pay, 6 mo"],
+)  # fmt: skip
+def test_greenhouse_pay_for_another_span_or_two_periods_is_words_only(title):
+    job = boxed(pay_input(title))
+    assert (job.salary, job.pay) == (f"{title}: $165,000–$210,000 USD", None)
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Annual Bonus", "Annual Commission", "Annual OTE", "Annual On-Target Earnings", "Annual Total Compensation",
+     "Annual Equity", "Annual Stipend", "Annual Target Pay", "Annual Incentive Pay", "Annual Variable Pay",
+     "Annual Total Cash", "Annual Pay<br>Bonuses", "Annual OTEs"],
+)  # fmt: skip
+def test_greenhouse_pay_title_naming_another_sum_is_words_only(title):
+    job = boxed(pay_input(title))
+    assert job.pay is None and job.salary.endswith(": $165,000–$210,000 USD")
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Salary Range", "HR Salary Range", "St. Louis, MO Pay Range", "Remote Base", "Wage", "BI Analyst Compensation"],
+)
+def test_greenhouse_pay_with_no_period_is_yearly(title):
+    assert boxed(pay_input(title)).pay == YEARLY
+
+
+@pytest.mark.parametrize(
+    ("title", "low", "high"),
+    [("Range", "$165,000", "$210,000 USD"), ("Salary Range", "$165,000", "$210,000 CAD"),
+     ("Salary Range", "$29,999", "$60,000 USD"), ("", "$165,000", "$210,000 USD")],
+)  # fmt: skip
+def test_greenhouse_pay_with_no_period_needs_a_pay_word_dollars_and_30000(title, low, high):
+    job = boxed(pay_input(title, low, high))
+    assert job.pay is None and job.salary.endswith(f"{low}–{high}")
+    assert boxed(pay_input("Salary Range", "$30,000", "$30,000 USD")).pay == Pay(30000.0, 30000.0, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    ("low", "high"),
+    [("$210,000", "$165,000 USD"), ("$165,000", ""), ("$0", "$210,000 USD"), ("$165,000", "$99,999,999,999 USD"),
+     ("$165,000", "$210,000"), ("$165,000 CAD", "$210,000 USD"), ("$165k", "$210k USD"), ("60.000", "80.000 EUR"),
+     ("$16,5000", "$210,000 USD"), ("$165,000", "$180,000—$210,000 USD"), ("$165,000", "$210,000 usd"),
+     ("$165,000", "$210,000 USDC"), ("\u0661\u0666\u0665,000", "$210,000 USD"), ("£165,000", "£210,000 USD"),
+     ("$165,000", "€210,000 USD"), ("$165,000", "$210,000 GBP")],
+)  # fmt: skip
+def test_greenhouse_pay_with_odd_amounts_or_currency_is_words_only(low, high):
+    job = boxed(pay_input(low=low, high=high))
+    assert job.pay is None and job.salary.startswith("Annual Pay Range: ")
+
+
+def test_greenhouse_pay_boxes_that_agree_give_one_figure_and_each_line_once():
+    job = boxed(pay_input("NYC Annual Pay"), pay_input("SF Salary Range"), pay_input("NYC Annual Pay"))
+    assert job.salary == "NYC Annual Pay: $165,000–$210,000 USD; SF Salary Range: $165,000–$210,000 USD"
+    assert job.pay == YEARLY
+
+
+@pytest.mark.parametrize(
+    "other",
+    [pay_input(low="$150,000"), pay_input(high="$210,000 CAD"), pay_input("Annual Bonus"), pay_input("Range"),
+     pay_input("Monthly Pay"), pay_input(low="", high="")],
+)  # fmt: skip
+def test_greenhouse_pay_boxes_that_differ_or_one_in_doubt_give_no_figure(other):
+    for job in (boxed(pay_input(), other), boxed(other, pay_input())):
+        assert job.pay is None and "Annual Pay Range: $165,000–$210,000 USD" in job.salary
+
+
+def test_greenhouse_pay_line_is_tidy_and_at_most_300_characters():
+    assert boxed(pay_input("  Annual\x07\u202e&nbsp;Pay\n Range: ")).salary == "Annual Pay Range: $165,000–$210,000 USD"
+    assert boxed(pay_input(low="", high="Competitive")).salary is None
+    line = boxed(*(pay_input(f"Office {number} Annual Pay") for number in range(50))).salary
+    assert 280 < len(line) <= 300 and line.endswith("…")
+    assert line[:-1] + " " in "".join(f"Office {n} Annual Pay: $165,000–$210,000 USD; " for n in range(50))
+    unbroken = boxed(pay_input("A " + "b" * 400)).salary  # no space near the limit: cut there, not at the first one
+    assert len(unbroken) == 300 and unbroken.endswith("b…")
+
+
+TITLE, RANGE = '<div class="title">Annual Pay</div>', '<div class="pay-range">$165,000—$210,000 USD</div>'
+OPEN = '<div class="pay-input">'
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [f"{OPEN}{TITLE}</div>{OPEN}{RANGE}</div>",  # one box's title, the next one's range
+     f"{OPEN}{TITLE}{OPEN}{RANGE}</div>",  # the same, the first box never closed
+     f"{OPEN}{TITLE}</div></div></div>{RANGE}",  # stray end tags, then a range outside
+     f"{OPEN}{TITLE}{TITLE}{RANGE}</div>",
+     f"{OPEN}{TITLE}{RANGE}{RANGE}</div>",
+     f"{OPEN}{TITLE[:-6]}{RANGE}</div>",  # the title never closed
+     f'{OPEN}<div class="description">{TITLE}</div>{RANGE}</div>',
+     f"{OPEN}{TITLE}</div>", f"{OPEN}{RANGE}</div>", OPEN, "</div></div>", "<div", ""],
+)  # fmt: skip
+def test_greenhouse_broken_pay_boxes_never_pair_and_keep_the_job(broken):
+    job = boxed(broken)
+    assert job.pay is None and "Annual" not in (job.salary or "")
+
+
+@pytest.mark.parametrize("unclosed", [f"{OPEN}{TITLE}{RANGE[:-6]}", f"{OPEN}{TITLE}{RANGE[:-6]}</div>"])
+def test_greenhouse_pay_range_never_closed_gives_no_figure(unclosed):
+    assert boxed(unclosed).pay is None
+    assert boxed(unclosed, pay_input()).pay is None
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    ["<div>" * 20_000, "</div>" * 16_000, OPEN * 4_000, OPEN + TITLE * 2_800, "<" * 100_000,
+     "<div class='title" * 5_800, pay_input("a " * 50_000), pay_input("9" * 100_000), pay_input(low="1" * 100_000),
+     pay_input(low="1,111" * 20_000)],
+)  # fmt: skip
+def test_greenhouse_hostile_pay_box_is_read_in_bounded_time(hostile):
+    started = time.perf_counter()
+    job = boxed(hostile, "<script>alert(1)</script>")
+    assert time.perf_counter() - started < 5  # far above the real time, far below what a runaway read takes
+    assert job.pay is None and "alert" not in (job.salary or "")
