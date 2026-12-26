@@ -239,7 +239,7 @@ def day_from_iso(text: Any) -> str | None:
         return None
 
 
-class _TextOnly(HTMLParser):
+class TextOnly(HTMLParser):
     BLOCKS = frozenset({"p", "div", "br", "li", "ul", "ol", "tr", "section", "h1", "h2", "h3", "h4", "h5", "h6"})
     HIDDEN = frozenset({"script", "style"})
 
@@ -268,7 +268,7 @@ class _TextOnly(HTMLParser):
 
 
 def _visible(html: str) -> str:
-    parser = _TextOnly()
+    parser = TextOnly()
     parser.feed(html)
     parser.close()
     text = "".join(parser.parts)
@@ -290,3 +290,12 @@ def html_to_text(html: str) -> str:
 def plain_text(text: str) -> str:
     """Text you pasted, as typed: nothing is read as HTML ("under <5 years" stays), and the pages show it escaped."""
     return _tidy(CONTROL.sub("", text))
+
+
+def cut_short(text: str, limit: int, slack: int) -> str:
+    """The text; one longer than `limit` is cut at a space within `slack` of the limit, else at the limit, and ends
+    with "…". The result is never longer than `limit`."""
+    if len(text) <= limit:
+        return text
+    end = text.rfind(" ", limit - slack, limit)  # never back to the first word
+    return text[: end if end > 0 else limit - 1].rstrip() + "…"

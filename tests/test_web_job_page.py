@@ -289,6 +289,9 @@ HOURLY = {"salary_min": 45.0, "salary_max": 50.0, "salary_currency": "USD", "sal
         ("$45 - $50 an hour, $60 in New York", True),  # a number that is not one of them
         ("USD 45–50 per hour wage", False),  # the app's own line of the same figures
         ("$45 - $50 hourly", False),
+        ("Salary Range: $45–$50 USD", True),  # names no period: "an hour" is not the posting's word
+        ("$45 - $50 per", True),  # "per" alone names no period
+        ("$45 - $50 USD", False),  # figures and a currency only
         (None, False),
     ],
 )

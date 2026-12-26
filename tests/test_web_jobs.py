@@ -1,6 +1,5 @@
 """The jobs list: filters, sorting, paging and safe display, on a throwaway database with made-up jobs."""
 
-import html
 import time
 from contextlib import closing
 from dataclasses import replace
@@ -9,10 +8,10 @@ from urllib.parse import urlencode
 import pytest
 import sqlcipher3
 from helpers import add_job, csrf, log_in
+from test_boards import boxed, pay_input
 
 from app import db, jobs
 from app.config import RoleSettings
-from app.sources import greenhouse
 from app.web import queries
 
 
@@ -311,17 +310,12 @@ def test_the_salary_filters(conn, paid, address, expected):
 
 
 def test_jobs_with_greenhouse_pay_boxes_sort_and_filter_as_any_other(conn):
-    boxes = {"Yearly": ("Annual Pay Range", "$165,000", "$210,000 USD"), "Hourly": ("Hourly Pay", "$45", "$50 USD"),
-             "Words": ("Daily Pay", "$400", "$500 USD"), "None": None}  # fmt: skip
-    entries = []
-    for number, (name, box) in enumerate(boxes.items()):
-        content = box and (
-            '<div class="content-pay-transparency"><div class="pay-input"><div class="title">{}</div>'
-            '<div class="pay-range"><span>{}</span><span>&mdash;</span><span>{}</span></div></div></div>'
-        ).format(*box)
-        link = f"https://job-boards.greenhouse.io/acme/jobs/{number}"
-        entries.append({"id": number, "title": name, "absolute_url": link, "content": html.escape(content or "")})
-    found, _ = greenhouse.parse({"jobs": entries}, "acme")
+    boxes = {"Yearly": pay_input(), "Hourly": pay_input("Hourly Pay", "$45", "$50 USD"),
+             "Words": pay_input("Daily Pay", "$400", "$500 USD"), "None": ""}  # fmt: skip
+    found = [
+        replace(boxed(box), title=name, source_job_id=name, url=f"https://job-boards.greenhouse.io/acme/jobs/{name}")
+        for name, box in boxes.items()
+    ]
     roles = jobs.Roles.from_settings(RoleSettings())
     jobs.save(conn, "greenhouse:acme", found, roles, "2026-10-01T00:00:00+00:00", complete=False, chosen=True)
     assert titles(conn, "sort=salary") == ["Yearly", "Hourly", "Words", "None"]
@@ -335,6 +329,7 @@ def test_jobs_with_greenhouse_pay_boxes_sort_and_filter_as_any_other(conn):
         ("x" * 80, "x" * 80),  # at the limit: whole
         ("pay " * 30, "pay " * 19 + "pay…"),  # cut after the last word that fits
         ("Pay: " + "x" * 100, "Pay: " + "x" * 74 + "…"),  # no space near the limit: cut at it, not after "Pay:"
+        ("x" * 55 + " " + "y" * 40, "x" * 55 + "…"),  # a space 25 short of the limit is near enough
     ],
 )
 def test_the_list_cuts_a_long_pay_line_short(conn, line, shown):

@@ -7,7 +7,8 @@ from typing import Any
 from app.sources import (
     Job,
     Pay,
-    _TextOnly,
+    TextOnly,
+    cut_short,
     day_from_iso,
     html_to_text,
     parse_each,
@@ -19,13 +20,15 @@ from app.sources import (
 BOARD_PAGE = "https://job-boards.greenhouse.io/{}"  # the board's public page, to check by hand
 JOB_LINK = "https://job-boards.greenhouse.io/{}/jobs/{}"  # one standard link per job: board, then job id
 PAY_SECTION = "content-pay-transparency"  # Greenhouse's own pay box in a job's text; it holds one or more "pay-input"
+# "description" is never read, only tracked, so a title or range inside it is not taken
 PAY_PARTS = ("description", "title", "pay-range")
 MAX_PAY_LINE = 300
-MIN_UNNAMED_YEARLY = 30_000  # a title naming no period is a year's pay only from here up, in USD
+MIN_UNNAMED_YEARLY = 30_000  # from here up: a year's pay if the title names no period (USD only), never a month's
 SIGNS = {"$": "USD CAD AUD NZD SGD HKD MXN", "£": "GBP", "€": "EUR", "¥": "JPY CNY", "₹": "INR"}
 AMOUNT = rf"([{''.join(SIGNS)}]?) ?([1-9][0-9]{{0,2}}(?:,[0-9]{{3}})+(?:\.[0-9]{{2}})?|[1-9][0-9]*(?:\.[0-9]{{2}})?)"
 PAY_RANGE = re.compile(rf"{AMOUNT} ?[—–-] ?{AMOUNT} ?([A-Z]{{3}})")
 ALONE = r"(?<![\w-])(?<!\bbi )(?<!\bsemi )"  # "semi-annual" and "bi monthly" are other spans
+HYPHENS = str.maketrans(dict.fromkeys("\u2010\u2011\u2012\u2013", "-"))  # look-alikes; an em dash separates
 PERIODS = {
     period: re.compile(rf"{ALONE}(?:{words}|(?:per|an?)[ -](?:{unit}))\b|/ ?(?:{unit})\b", re.IGNORECASE)
     for period, words, unit in (
@@ -36,13 +39,14 @@ PERIODS = {
 }
 # Any span of time left once the period is taken out. A bare "MO" or "HR" is Missouri or human resources.
 OTHER_SPAN = re.compile(
-    r"year|annu|month|week|hour|fortnight|quarterl|mester|season|[0-9] ?(?:hr|mo)\b|/ ?mo\b"
+    r"year|annu|month|week|hour|fortnight|quarterl|mester|season|[0-9][ -]?(?:hr|mo)\b|/ ?mo\b"
     r"|\b(?:yrs?|mos|wks?|hrs|minutes?|days?|daily|nights?|nightly|overnight|shifts?|quarters?|terms?|contract"
     r"|summer|winter|spring|fall|autumn|half|once|one[ -]time|twice|per|each|every)\b",
     re.IGNORECASE,
 )
 OTHER_SUM = re.compile(
-    r"bonus|commission|equit|stipend|target|incentive|variable|total|\bearning|\botes?\b", re.IGNORECASE
+    r"bonus|commission|equit|stipend|target|incentive|variable|total|\bearning|\botes?\b|\b(?:stock|rsu|share)s?\b",
+    re.IGNORECASE,
 )
 PAY_WORD = re.compile(r"\b(?:salar(?:y|ies)|(?:pay|compensation|base|wage)s?)\b", re.IGNORECASE)
 
@@ -88,7 +92,7 @@ def _job(entry: dict, board: str) -> Job:
     )
 
 
-class _PayBoxes(_TextOnly):
+class _PayBoxes(TextOnly):
     """The titles and ranges of each pay box, as plain text. A part that is never closed, or sits inside another part,
     is left out, so broken HTML loses a figure but never takes one from a neighbour."""
 
@@ -124,6 +128,7 @@ class _PayBoxes(_TextOnly):
                 if level == 2:
                     seen = "".join(char for char in "".join(self.parts) if char.isprintable() or char.isspace())
                     self.boxes[-1][self.part].append(" ".join(seen.split()))
+                self.broken |= len(self.open) > level + 1  # something inside what closes was left open
                 del self.open[level:]
                 break
 
@@ -143,12 +148,9 @@ def _stated_in_box(content: str) -> tuple[str | None, Pay | None]:
     shown = [(title.rstrip(" :"), re.sub(" ?[—–] ?", "–", amounts)) for title, amounts in pairs
              if re.search("[0-9]", amounts)]  # fmt: skip
     line = "; ".join(dict.fromkeys(f"{title}: {amounts}" if title else amounts for title, amounts in shown))
-    if len(line) > MAX_PAY_LINE:
-        end = line.rfind(" ", 0, MAX_PAY_LINE)  # at a space near the limit, never back to the first word
-        line = line[: end if end > MAX_PAY_LINE - 40 else MAX_PAY_LINE - 1].rstrip() + "…"
     pays = {_figures(title, amounts) for title, amounts in pairs}
     whole = not (reader.broken or reader.open)  # a tag never closed: what belongs to which box is in doubt
-    return line or None, pays.pop() if whole and len(pays) == 1 else None
+    return cut_short(line, MAX_PAY_LINE, 40) or None, pays.pop() if whole and len(pays) == 1 else None
 
 
 def _figures(title: str, amounts: str) -> Pay | None:
@@ -160,11 +162,12 @@ def _figures(title: str, amounts: str) -> Pay | None:
     if any(sign and code not in SIGNS[sign] for sign in (low_sign, high_sign)):
         return None
     low, high = float(low.replace(",", "")), float(high.replace(",", ""))
-    named, rest = [], title
+    named, rest = [], title.translate(HYPHENS)
     for period, words in PERIODS.items():
         rest, times = words.subn(" ", rest)
         named += [period] if times else []
-    if len(named) > 1 or OTHER_SPAN.search(rest):
+    # a month's pay this high means "monthly" was part of a job's name, or the title is wrong
+    if len(named) > 1 or OTHER_SPAN.search(rest) or (named == ["month"] and high >= MIN_UNNAMED_YEARLY):
         return None
     if not named and code == "USD" and min(low, high) >= MIN_UNNAMED_YEARLY and PAY_WORD.search(title):
         named = ["year"]

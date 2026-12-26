@@ -14,7 +14,7 @@ from app import db, jobs
 from app.collect import DISCOVERED, source_label, source_state
 from app.config import AISettings, ScoringSettings
 from app.scoring.ready import AT_READY, PREPARABLE, STATUS
-from app.sources import host_of, is_simplify_site, posting_of
+from app.sources import cut_short, host_of, is_simplify_site, posting_of
 from app.sources.boards import BOARDS
 from app.sources.feeds import FEEDS
 
@@ -48,10 +48,11 @@ NO_SALARY = "no salary stated"
 LIST_PAY_CHARS = 80  # a longer pay line is cut short in the jobs list; the job's page has it whole
 AMOUNT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s?([kKmM]\b)?")  # 120,000 or $150K: a number in a pay line
 UNITS = {"k": 1_000, "m": 1_000_000}
-PLAIN_PAY_WORDS = {  # a pay line of only these words and the figures says nothing more than the figures
-    "per", "a", "an", "to", "and", "year", "yearly", "annual", "annually", "hour", "hourly", "month", "monthly",
-    "week", "weekly", "day", "daily", "salary", "wage", "pay", "range", "base",
+PAY_LINE_PERIODS = {
+    "year", "yearly", "annual", "annually", "hour", "hourly", "month", "monthly", "week", "weekly", "day", "daily",
 }  # fmt: skip
+# plain words beside the figures: a pay line whose only words are these, a period among them, says nothing more
+PLAIN_PAY_WORDS = PAY_LINE_PERIODS | {"per", "a", "an", "to", "and", "salary", "wage", "pay", "range", "base"}
 SALARY_SORT = (  # said above the list sorted by salary, so hourly pay low in the list doesn't look like a mistake
     "Sorted by salary: only pay stated per year in US dollars is put in order, by its lowest figure. Pay by the "
     "hour or in another currency is shown, but comes after it, not in order."
@@ -354,8 +355,9 @@ def pay_words(job: dict) -> str:
 
 
 def line_says_more(job: dict) -> bool:
-    """Whether the pay line tells more than the figures shown: a number that is not one of them, or a word other than
-    a currency and a period (e.g. "Offers equity"). Then the job's page shows the line too."""
+    """Whether the pay line tells more than the figures shown: a number that is not one of them, a word other than the
+    plain ones (e.g. "Offers equity"), or words that name no period ("Salary Range": the period shown is then not the
+    posting's). Then the job's page shows the line too."""
     line = job["salary"] or ""
     if not line or job["salary_period"] is None:
         return False
@@ -363,11 +365,8 @@ def line_says_more(job: dict) -> bool:
     for number, unit in AMOUNT.findall(line):
         if round(float(number.replace(",", "")) * UNITS.get(unit.lower(), 1), 2) not in figures:
             return True
-    return bool(
-        set(re.findall(r"[a-z]+", AMOUNT.sub(" ", line).casefold()))
-        - PLAIN_PAY_WORDS
-        - {job["salary_currency"].casefold()}
-    )
+    words = set(re.findall(r"[a-z]+", AMOUNT.sub(" ", line).casefold())) - {job["salary_currency"].casefold()}
+    return bool(words - PLAIN_PAY_WORDS or (words and not words & PAY_LINE_PERIODS))
 
 
 def no_text_reason(link: str) -> str:
@@ -398,11 +397,7 @@ def list_jobs(conn: sqlcipher3.Connection, view: Filters, scoring: Scoring = DEF
     found = [db.as_dict(rows, row) for row in rows]
     for job in found:
         job["locations"], job["reasons"] = json.loads(job["locations"]), json.loads(job["reasons"] or "[]")
-        pay = pay_words(job)
-        if len(pay) > LIST_PAY_CHARS:
-            end = pay.rfind(" ", LIST_PAY_CHARS - 20, LIST_PAY_CHARS)  # only a space near the limit, else mid-word
-            pay = pay[: end if end > 0 else LIST_PAY_CHARS - 1].rstrip() + "…"
-        job["pay"] = pay
+        job["pay"] = cut_short(pay_words(job), LIST_PAY_CHARS, 30)
         _resume_marks(job, scoring)
     page = Page(found, total, number, pages)
     if view.status and not view.at_ready:  # Ready to Apply holds open jobs only and never shows this number

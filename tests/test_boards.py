@@ -9,7 +9,7 @@ from helpers import ashby_job, lever_job
 
 from app import jobs as rules
 from app.fetch import COLLECT_HOSTS
-from app.sources import Pay, SourceError, ashby, greenhouse, html_to_text, lever, posting_of
+from app.sources import Pay, SourceError, ashby, cut_short, greenhouse, html_to_text, lever, posting_of
 from app.sources.boards import BOARDS
 
 
@@ -279,7 +279,8 @@ def test_greenhouse_pay_period_comes_from_the_title(title, low, high, pay):
     ["Annual or Hourly Pay", "Daily Pay", "Weekly Pay", "Biweekly Pay", "Semi-Monthly Pay", "Bi monthly Pay",
      "Semi-Annual Pay", "semi annual pay", "Quarterly Pay", "Pay per shift", "Pay per course", "Pay twice a month",
      "9 Month Salary Range", "First Year Pay", "9-month Annual Salary", "Day Shift Hourly Pay Range",
-     "Summer Intern Salary Range", "One-time Pay", "Term Salary", "KS/MO Salary Range", "Pay, 6 mo"],
+     "Summer Intern Salary Range", "One-time Pay", "Term Salary", "KS/MO Salary Range", "Pay, 6 mo",
+     "10-mo Salary Range"],
 )  # fmt: skip
 def test_greenhouse_pay_for_another_span_or_two_periods_is_words_only(title):
     job = boxed(pay_input(title))
@@ -290,7 +291,8 @@ def test_greenhouse_pay_for_another_span_or_two_periods_is_words_only(title):
     "title",
     ["Annual Bonus", "Annual Commission", "Annual OTE", "Annual On-Target Earnings", "Annual Total Compensation",
      "Annual Equity", "Annual Stipend", "Annual Target Pay", "Annual Incentive Pay", "Annual Variable Pay",
-     "Annual Total Cash", "Annual Pay<br>Bonuses", "Annual OTEs"],
+     "Annual Total Cash", "Annual Pay<br>Bonuses", "Annual OTEs", "Annual RSU Grant", "Stock Compensation Range",
+     "Annual Shares"],
 )  # fmt: skip
 def test_greenhouse_pay_title_naming_another_sum_is_words_only(title):
     job = boxed(pay_input(title))
@@ -299,8 +301,9 @@ def test_greenhouse_pay_title_naming_another_sum_is_words_only(title):
 
 @pytest.mark.parametrize(
     "title",
-    ["Salary Range", "HR Salary Range", "St. Louis, MO Pay Range", "Remote Base", "Wage", "BI Analyst Compensation"],
-)
+    ["Salary Range", "HR Salary Range", "St. Louis, MO Pay Range", "Remote Base", "Wage", "BI Analyst Compensation",
+     "Stockton, CA Salary Range"],
+)  # fmt: skip
 def test_greenhouse_pay_with_no_period_is_yearly(title):
     assert boxed(pay_input(title)).pay == YEARLY
 
@@ -314,6 +317,21 @@ def test_greenhouse_pay_with_no_period_needs_a_pay_word_dollars_and_30000(title,
     job = boxed(pay_input(title, low, high))
     assert job.pay is None and job.salary.endswith(f"{low}–{high}")
     assert boxed(pay_input("Salary Range", "$30,000", "$30,000 USD")).pay == Pay(30000.0, 30000.0, "USD", "year")
+
+
+@pytest.mark.parametrize(
+    ("title", "low", "high"),
+    [("Monthly Giving Manager Salary Range", "$70,000", "$90,000 USD"), ("Monthly Salary", "€25,000", "€30,000 EUR"),
+     ("Semi\u2013Monthly Pay", "$4,000", "$5,000 USD"), ("Semi\u2011Annual Salary", "$60,000", "$70,000 USD")],
+)  # fmt: skip
+def test_greenhouse_pay_a_month_too_high_or_a_look_alike_hyphen_is_words_only(title, low, high):
+    job = boxed(pay_input(title, low, high))
+    assert (job.salary, job.pay) == (f"{title}: {low}–{high}", None)  # the words shown stay the posting's own
+
+
+def test_greenhouse_pay_a_lower_month_and_an_em_dash_are_still_read():
+    assert boxed(pay_input("Monthly Salary", "$29,000", "$29,999 USD")).pay == Pay(29000.0, 29999.0, "USD", "month")
+    assert boxed(pay_input("Seattle\u2014Annual Pay Range")).pay == YEARLY
 
 
 @pytest.mark.parametrize(
@@ -355,6 +373,12 @@ def test_greenhouse_pay_line_is_tidy_and_at_most_300_characters():
     assert len(unbroken) == 300 and unbroken.endswith("b…")
 
 
+def test_a_long_text_is_cut_at_a_space_near_the_limit_else_at_it():
+    assert cut_short("abcde", 5, 2) == "abcde"
+    assert cut_short("abc defgh", 6, 3) == "abc…"  # a space exactly `slack` short of the limit counts
+    assert cut_short("ab cdefgh", 6, 3) == "ab cd…"  # one further back does not
+
+
 TITLE, RANGE = '<div class="title">Annual Pay</div>', '<div class="pay-range">$165,000—$210,000 USD</div>'
 OPEN = '<div class="pay-input">'
 
@@ -379,6 +403,11 @@ def test_greenhouse_broken_pay_boxes_never_pair_and_keep_the_job(broken):
 def test_greenhouse_pay_range_never_closed_gives_no_figure(unclosed):
     assert boxed(unclosed).pay is None
     assert boxed(unclosed, pay_input()).pay is None
+
+
+@pytest.mark.parametrize("left_open", ['<span class="pay-range">$1—$2 USD', '<span class="title">Weekly Pay'])
+def test_greenhouse_pay_part_left_open_in_a_closed_box_gives_no_figure(left_open):
+    assert boxed(f"{OPEN}{TITLE}{RANGE}{left_open}</div>").pay is None
 
 
 @pytest.mark.parametrize(
