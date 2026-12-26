@@ -1,13 +1,17 @@
 {% extends "base.html" %}
+{% from "settings_ui.html" import assets, group, danger_zone, row %}
 {% block title %}Browser plugin{% endblock %}
+{% block head %}{{ assets() }}{% endblock %}
 {% block content %}
 {% from "settings_nav.html" import place %}
+<div class="set-page">
 {% call place("/settings/plugin") %}Browser plugin{% endcall %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if key %}
 <p class="result" role="status">Added {{ added }}. Its key: <code id="key" class="address">{{ key }}</code></p>
 <p><strong>Paste this into the plugin: copy it now, it won't be shown again.</strong></p>
 {% endif %}
+<div class="set-rows">
 <p>Each browser with the plugin gets its own key. The plugin fills job forms in that browser.</p>
 <p><a class="button" href="/settings/plugin/download">Download the plugin</a></p>
 <p class="hint">One zip of the plugin's own program files, the same for everyone: it holds no key, none of your
@@ -37,16 +41,21 @@
   Chrome's own menus sit in the menu bar at the top of the screen. The full guide, with the checks after connecting, is
   <code>docs/submitting.md</code> in the app's folder (or on GitHub).</p>
 </details>
-<h2>Add a browser</h2>
-<form method="post" action="/settings/plugin" class="stacked">
+</div>
+{% call group("Add a browser", level=2) %}
+<form method="post" action="/settings/plugin">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <label>Name <input name="name" maxlength="40" autocomplete="off" required></label>
-  <p class="hint">Any name that tells you which browser it is, for example Laptop Chrome.</p>
-  <p><button type="submit">Add</button></p>
+  {% call row("Name", "Any name that tells you which browser it is, for example Laptop Chrome.", "browser-name") %}
+  <input id="browser-name" name="name" maxlength="40" autocomplete="off" required aria-describedby="browser-name-about">
+  {% endcall %}
+  <div class="set-row set-end"><button type="submit">Add</button></div>
 </form>
+{% endcall %}
+<div class="set-rows">
 {% if browsers %}
+<div class="set-table" role="region" aria-label="Browsers" tabindex="0">
 <table>
-  <thead><tr><th>Browser</th><th>Added</th><th>Last connected</th><th>Plugin version</th><th></th></tr></thead>
+  <thead><tr><th>Browser</th><th>Added</th><th>Last connected</th><th>Plugin version</th></tr></thead>
   <tbody>
     {% for id, browser, added_on, last_used, version, plugin in browsers %}
     <tr>
@@ -54,18 +63,12 @@
       <td>{{ added_on[:10] }}</td>
       {% if last_used %}<td>{{ last_used[:10] }}</td><td>{{ version }}</td>
       {% else %}<td colspan="2">{{ "A plugin is linked, but didn't finish connecting" if plugin else "No plugin has connected yet" }}</td>{% endif %}
-      <td>
-        <form method="post" action="/settings/plugin/remove" class="inline">
-          <input type="hidden" name="csrf_token" value="{{ csrf }}">
-          <input type="hidden" name="id" value="{{ id }}">
-          <button type="submit">Remove</button>
-        </form>
-      </td>
     </tr>
-    {% if plugin %}<tr><td colspan="5">Plugin ID<br><code class="address">{{ plugin | replace("chrome-extension://", "") }}</code></td></tr>{% endif %}
+    {% if plugin %}<tr><td colspan="4">Plugin ID<br><code class="address">{{ plugin | replace("chrome-extension://", "") }}</code></td></tr>{% endif %}
     {% endfor %}
   </tbody>
 </table>
+</div>
 <p class="hint">If the plugin says it was refused, remove that browser here and add it again.</p>
 {% if browsers | map(attribute=5) | select | list %}
 <p class="hint">Compare each plugin ID with the ID on your browser's extensions page: if it's different, remove that browser.</p>
@@ -90,9 +93,11 @@
     with it and the address from Settings → Phone, check it shows here, then remove the old entry.</li>
 </ul>
 </details>
+</div>
 {% if recent %}
-<h2>Recent fills</h2>
+{% call group("Recent fills", level=2) %}
 {% if all_fills > recent | length %}<p class="muted">The last {{ recent | length }} of {{ all_fills }}.</p>{% endif %}
+<div class="set-table" role="region" aria-label="Recent fills" tabindex="0">
 <table>
   <thead><tr><th>When</th><th>Job</th><th>Browser</th><th>How</th><th>What happened</th></tr></thead>
   <tbody>
@@ -107,6 +112,22 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 <p class="hint">If you see a fill you didn't start, remove that browser.</p>
+{% endcall %}
 {% endif %}
+{% if browsers %}
+{% call danger_zone(level=2) %}
+{% for id, browser, added_on, last_used, version, plugin in browsers %}
+<form method="post" action="/settings/plugin/remove">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="id" value="{{ id }}">
+  {% call row(browser, "", "remove-" ~ id, grouped=true) %}
+  <button type="submit" class="danger" aria-describedby="remove-{{ id }}-name">Remove</button>
+  {% endcall %}
+</form>
+{% endfor %}
+{% endcall %}
+{% endif %}
+</div>
 {% endblock %}

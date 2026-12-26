@@ -3,14 +3,15 @@
    description tied to it; "more" is a fold under the description; "id" is the row's own anchor; other arguments become
    the control's attributes (min, max, step, maxlength...). Pass marked-up words with {% set words %}...{% endset %}. #}
 
-{# The title, the search over every setting (shown by the script) and the tabs. Without the main form (a damaged settings
-   file), its sections aren't searched. Outside every form. #}
-{% macro head(tabs, chosen, form_there) %}
-<div class="set-head">{# not a header element: test_web_security takes any template starting a tag that way for a whole page #}
-  <div>
-    <h1>Settings</h1>
-    <p class="set-sub">How auto_apply finds, scores, writes and tracks your applications.</p>
-  </div>
+{# The styles and script of a Settings page, for its "head" block; its content sits in a div.set-page. #}
+{% macro assets() %}
+  <link rel="stylesheet" href="/static/settings.css">
+  <script src="/static/settings.js" defer></script>
+{% endmacro %}
+
+{# The search over every setting (shown by the script). Without the main form (a damaged settings file), its sections
+   aren't searched. Outside every form. #}
+{% macro search(tabs, form_there) %}
   <div class="set-find" data-search hidden>
     <input type="search" aria-label="Search settings" placeholder="Search settings" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="set-results">
     <ul id="set-results" data-search-list role="listbox" hidden>
@@ -21,12 +22,26 @@
       {% endfor %}
     </ul>
   </div>
-</div>
+{% endmacro %}
+
+{% macro tab_bar(tabs, chosen) %}
 <nav class="set-tabs" aria-label="Settings categories">
   {% for tab in tabs %}
   <a href="/settings?tab={{ tab.slug }}" data-tab="{{ tab.slug }}"{% if tab.slug == chosen %} aria-current="page"{% endif %}>{{ tab.name }}</a>
   {% endfor %}
 </nav>
+{% endmacro %}
+
+{# The Settings page's title, search and tabs. A page of its own has its own title (settings_nav.html). #}
+{% macro head(tabs, chosen, form_there) %}
+<div class="set-head">{# not a header element: test_web_security takes any template starting a tag that way for a whole page #}
+  <div>
+    <h1>Settings</h1>
+    <p class="set-sub">How auto_apply finds, scores, writes and tracks your applications.</p>
+  </div>
+  {{ search(tabs, form_there) }}
+</div>
+{{ tab_bar(tabs, chosen) }}
 {% endmacro %}
 
 {% macro category(tab) %}
@@ -51,17 +66,18 @@
 </div>
 {% endmacro %}
 
-{% macro group(title, id="") %}
+{# "level": the heading's, 2 on a page of its own, where no category heading stands above it. #}
+{% macro group(title, id="", level=3) %}
 <section class="set-group"{% if id %} id="{{ id }}"{% endif %}>
-  <h3>{{ title }}</h3>
+  <h{{ level }}>{{ title }}</h{{ level }}>
   <div class="set-rows">{{ caller() }}</div>
 </section>
 {% endmacro %}
 
 {# What removes or disconnects, set apart from the rest. #}
-{% macro danger_zone(title="Danger zone") %}
+{% macro danger_zone(title="Danger zone", level=3) %}
 <section class="set-group set-danger">
-  <h3>{{ title }}</h3>
+  <h{{ level }}>{{ title }}</h{{ level }}>
   <div class="set-rows">{{ caller() }}</div>
 </section>
 {% endmacro %}

@@ -1,8 +1,11 @@
 {% extends "base.html" %}
+{% from "settings_ui.html" import assets, group, danger_zone, row %}
 {% block title %}Saved keys{% endblock %}
+{% block head %}{{ assets() }}{% endblock %}
 {% block content %}
 {% from "settings_nav.html" import place %}
-{% call place("/settings/saved-keys") %}Saved keys{% endcall %}
+<div class="set-page">
+{% call place("/settings/saved-keys", not file_problem) %}Saved keys{% endcall %}
 <p>Used by <a href="/settings/writer">Writer settings</a> and <a href="/settings/scoring-model">Scoring model</a>.</p>
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
@@ -16,21 +19,28 @@
 <p class="error">The keychain can't be read: unlock it (log out of the computer and back in), then reload this page.</p>
 {% elif not lines %}
 <p>No key for your own addresses is saved on this computer.</p>
-{% endif %}
-{% for kind, place, label, users in lines or [] %}
-<form method="post" action="/settings/saved-keys/remove" class="actions">
+{% else %}
+{% call danger_zone(level=2) %}
+{% for kind, place, label, users in lines %}
+<form method="post" action="/settings/saved-keys/remove">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="place" value="{{ place }}">
-  <strong>{{ label }}</strong>
-  {% if users %}<label class="tick"><input type="checkbox" name="anyway" value="on"> In use by {{ users }}: tick to remove it anyway (that model stops until you paste the key again)</label>
+  {% set shown %}<strong>{{ label }}</strong>{% endset %}
+  {% set id = "saved-key-" ~ loop.index %}
+  {% call row(shown, "", id, grouped=true, wide=users) %}
+  {% if users %}<label class="tick"><input type="checkbox" name="anyway" value="on"> <span>In use by {{ users }}: tick to remove it anyway (that model stops until you paste the key again)</span></label>
   {% else %}<span>not in use</span>{% endif %}
-  <button type="submit">Remove</button>
+  <button type="submit" class="danger" aria-describedby="{{ id }}-name">Remove</button>
+  {% endcall %}
 </form>
 {% endfor %}
+{% endcall %}
+{% endif %}
 <p class="hint">This list can't show a key saved for an address you replaced before the list came with the app: its
   place was never noted. To clear one, save that address again on its page, remove its key there, then choose your
   address again. Or open your computer's keychain tool (Keychain Access on a Mac, Passwords and Keys on Linux,
   Credential Manager on Windows) and delete the "auto_apply" entries whose name starts with "own-" that you no longer
   use. Never delete the one named "db_key": it opens your database.</p>
 {% endif %}
+</div>
 {% endblock %}

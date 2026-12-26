@@ -1,20 +1,17 @@
-{# Where a settings page sits: "Settings › its tab" over its title, then the way back to all of Settings, the tab's
-   sections on the Settings page (one capsule, when it has any) and its pages of their own as capsules, this one lit. The
-   map is app/web/settings_map.py; a page it doesn't list gets the title alone. #}
-{% macro place(here) %}
+{# The head of a settings page of its own: the way back to its tab, its title (the caller's words), the search and the
+   eight tabs with its own lit. The map is app/web/settings_map.py; a page it doesn't list gets the title alone.
+   "form_there": false while the settings file can't be read, so the main form's sections aren't searched. #}
+{% from "settings_ui.html" import search, tab_bar %}
+{% macro place(here, form_there=true) %}
 {% for tab in SETTINGS_MAP if tab.entries | selectattr("address", "equalto", here) | list %}
-<nav class="crumb" aria-label="Breadcrumb"><a href="/settings">Settings</a> <span aria-hidden="true">›</span>
-  <a href="/settings?tab={{ tab.slug }}">{{ tab.name }}</a></nav>
-<h1>{{ caller() }}</h1>
-<nav aria-label="Settings: {{ tab.name }}">
-  <ul class="places">
-    <li><a class="button" href="/settings"><span aria-hidden="true">‹</span> All settings</a></li>
-    {% if tab.pages | length < tab.entries | length %}<li><a class="button" href="/settings?tab={{ tab.slug }}">{{ tab.name }} in Settings</a></li>{% endif %}
-    {% for entry in tab.pages %}
-    <li><a class="button" href="{{ entry.address }}"{% if entry.address == here %} aria-current="page"{% endif %}>{{ entry.words }}</a></li>
-    {% endfor %}
-  </ul>
-</nav>
+<div class="set-head">
+  <div>
+    <nav class="crumb" aria-label="Breadcrumb"><a href="/settings?tab={{ tab.slug }}"><span aria-hidden="true">‹</span> {{ tab.name }}</a></nav>
+    <h1>{{ caller() }}</h1>
+  </div>
+  {{ search(SETTINGS_MAP, form_there) }}
+</div>
+{{ tab_bar(SETTINGS_MAP, tab.slug) }}
 {% else %}
 <h1>{{ caller() }}</h1>
 {% endfor %}

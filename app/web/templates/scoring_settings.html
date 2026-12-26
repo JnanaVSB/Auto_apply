@@ -1,14 +1,17 @@
 {% extends "base.html" %}
+{% from "settings_ui.html" import assets, group, danger_zone, row %}
 {% block title %}Scoring model{% endblock %}
+{% block head %}{{ assets() }}{% endblock %}
 {% macro csrf_field() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
-{% macro tick(host, ticked) %}<label class="tick"><input type="checkbox" name="confirm" value="on"{% if ticked %} checked{% endif %}> <span>Send my resume to
+{% macro tick(host, ticked) %}<div class="set-row set-wide"><label class="tick"><input type="checkbox" name="confirm" value="on"{% if ticked %} checked{% endif %}> <span>Send my resume to
     {{ host or "this address" }} to score jobs. My name, e-mail, phone number, links and street address are replaced
     with placeholders first. <strong>Everything else in my resume still leaves this computer: my employers, projects,
     schools, dates and skills.</strong> Each job ad goes too. {{ host or "This address" }}'s own terms decide what it
-    keeps and whether it trains on it, so I have read them.</span></label>{% endmacro %}
+    keeps and whether it trains on it, so I have read them.</span></label></div>{% endmacro %}
 {% block content %}
 {% from "settings_nav.html" import place %}
-{% call place("/settings/scoring-model") %}Scoring model{% endcall %}
+<div class="set-page">
+{% call place("/settings/scoring-model", not file_problem) %}Scoring model{% endcall %}
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>
@@ -17,26 +20,30 @@
 {% if saved %}<p class="result" role="status">{{ saved }}</p>{% endif %}
 {% if saved and old_key %}<p class="result" role="status">{{ old_key }}</p>{% endif %}
 
+<div class="set-rows">
 {% if scorer.service == "ollama" %}
 <p>Now: <strong>{{ scorer.model }}</strong> on this computer (free; nothing leaves it).</p>
 {% else %}
 <p>Now: <strong>{{ scorer.model }}</strong> through <code>{{ host }}</code>.</p>
 {% endif %}
-<form method="post" action="/settings/scoring-model/test" class="inline">{{ csrf_field() }}
-  <button type="submit">Test</button></form>
-<span class="hint">Free: it only asks whether the model can be used, and sends nothing of yours.</span>
+{% call row("Check the model", "Free: it only asks whether the model can be used, and sends nothing of yours.", "scorer-test", grouped=true) %}
+<form method="post" action="/settings/scoring-model/test">{{ csrf_field() }}
+  <button type="submit" aria-describedby="scorer-test-about">Test</button></form>
+{% endcall %}
 {% if test %}<p class="{{ 'result' if test[0] else 'error' }}" role="status">{{ test[1] }}</p>{% endif %}
 <p class="hint">Switching the scoring model scores jobs again with the new one; earlier scores stay saved under the old
   model's name. A scoring run already going keeps its settings; the next one uses the new ones.</p>
+</div>
 
-<h2>On this computer</h2>
-<form method="post" action="/settings/scoring-model/local" class="stacked">{{ csrf_field() }}
-  <p class="hint">Free, and nothing leaves this computer. Scores with the app's usual local model; change its name on
-    <a href="/settings#model">Settings</a> under AI model.</p>
-  <button type="submit">Score on this computer</button>
+{% call group("On this computer", level=2) %}
+<p class="hint">Free, and nothing leaves this computer. Scores with the app's usual local model; change its name on
+  <a href="/settings#model">Settings</a> under AI model.</p>
+<form method="post" action="/settings/scoring-model/local">{{ csrf_field() }}
+  <div class="set-row set-end"><button type="submit">Score on this computer</button></div>
 </form>
+{% endcall %}
 
-<h2>Your own address</h2>
+{% call group("Your own address", level=2) %}
 <p class="hint">A service that accepts OpenAI-style requests, with your own account and key: none comes with the app.
   These fill in the address only; none is chosen for you, and none is a recommendation:</p>
 <p class="actions">{% for name, (label, _) in presets.items() %}<a class="button" href="/settings/scoring-model?preset={{ name }}">{{ label }}</a> {% endfor %}</p>
@@ -51,54 +58,78 @@
     starting with openrouter/ (such as openrouter/free) are refused: OpenRouter would pick the model and host for
     you.</li>
 </ul>
-<form method="post" action="/settings/scoring-model/own" class="stacked">{{ csrf_field() }}
-  <label>Address <input name="address" type="url" maxlength="300" value="{{ own.address }}"></label>
-  <label>Model name, as the service knows it <input name="model" maxlength="100" value="{{ own.model }}"></label>
-  <label class="tick"><input type="checkbox" name="needs_key" value="on"{% if own.needs_key %} checked{% endif %}> This address needs a key (saved below)</label>
-  <p class="hint">Prices per 1M tokens, if you know them: both, or leave both empty.</p>
-  <label>Price for text read, $ <input name="price_input" inputmode="decimal" maxlength="12" value="{{ own.price_input }}"></label>
-  <label>Price for text written, $ <input name="price_output" inputmode="decimal" maxlength="12" value="{{ own.price_output }}"></label>
+<form method="post" action="/settings/scoring-model/own">{{ csrf_field() }}
+  {% call row("Address", "", "own-address", wide=true) %}
+  <input id="own-address" name="address" type="url" maxlength="300" value="{{ own.address }}">
+  {% endcall %}
+  {% call row("Model name, as the service knows it", "", "own-model") %}
+  <input id="own-model" name="model" maxlength="100" value="{{ own.model }}">
+  {% endcall %}
+  {% call row("This address needs a key", "Saved below.", "own-needs-key") %}
+  <input type="checkbox" class="set-switch" role="switch" id="own-needs-key" aria-describedby="own-needs-key-about" name="needs_key" value="on"{% if own.needs_key %} checked{% endif %}>
+  {% endcall %}
+  {% call row("Price for text read, $", "Prices per 1M tokens, if you know them: both, or leave both empty.", "own-price-input") %}
+  <input id="own-price-input" name="price_input" inputmode="decimal" maxlength="12" value="{{ own.price_input }}" aria-describedby="own-price-input-about">
+  {% endcall %}
+  {% call row("Price for text written, $", "", "own-price-output") %}
+  <input id="own-price-output" name="price_output" inputmode="decimal" maxlength="12" value="{{ own.price_output }}" aria-describedby="own-price-input-about">
+  {% endcall %}
   {{ tick(own_host, ticked) }}
   <p class="hint">Use only a service whose terms say it doesn't train on what you send. The app can't check this, and a
     preset is not a recommendation.</p>
   <p class="hint">OpenAI and Anthropic count towards your spending limits (<a href="/settings/writer">Settings → Writer</a>).
     Your own address counts only if you give its prices; without them its costs aren't counted, so the limits can't
     protect you.</p>
-  <button type="submit">Save</button>
+  <div class="set-row set-end"><button type="submit">Save</button></div>
 </form>
+{% endcall %}
 
-<h3>Your own address's key</h3>
+{% call group("Your own address's key") %}
 <p class="hint">Keys saved for other addresses, and whether anything still uses them: <a href="/settings/saved-keys">Settings → Saved keys</a>.</p>
 {% if own_place != key_place %}
 <p>Save this address first (with its tick), then paste its key here.</p>
 {% else %}
-<form method="post" action="/settings/scoring-model/key" class="actions">{{ csrf_field() }}
+<form method="post" action="/settings/scoring-model/key" id="scorer-key">{{ csrf_field() }}
   <input type="hidden" name="origin" value="{{ key_place }}">
+  {% call row("Key for " ~ (key_place or "your own address"), "", "scorer-key-box") %}
   <span>{% if key is none %}the keychain can't be read{% elif key %}saved{% else %}not saved{% endif %}</span>
-  <label>Key for {{ key_place or "your own address" }} <input name="key" type="password" autocomplete="off" maxlength="500"></label>
+  <input id="scorer-key-box" name="key" type="password" autocomplete="off" maxlength="500">
   <button type="submit">Save key</button>
-  {% if key %}<button type="submit" name="remove" value="1">Remove key</button>{% endif %}
+  {% endcall %}
 </form>
 <p class="hint">Kept only in your computer's keychain, for {{ key_place or "your own address" }} only (another port, or http
   instead of https, needs its own key): never shown again, never written to a file, and never sent to another address.</p>
 {% endif %}
+{% endcall %}
 
 {% for kind, choice in paid.items() %}
-<h2>{{ choice.label }}</h2>
-<form method="post" action="/settings/scoring-model/paid" class="stacked">{{ csrf_field() }}
+{% call group(choice.label, level=2) %}
+<form method="post" action="/settings/scoring-model/paid">{{ csrf_field() }}
   <input type="hidden" name="kind" value="{{ kind }}">
-  <label>Model, with its price per 1M tokens (read / written)
-    <select name="model">
-      {% if choice.model not in choice.models %}<option value="">Choose a model</option>{% endif %}
-      {% for model, (name, price) in choice.models.items() %}
-      <option value="{{ model }}"{% if choice.model == model %} selected{% endif %}>{{ name }}: ${{ price.input }} / ${{ price.output }}</option>
-      {% endfor %}
-    </select></label>
+  {% call row("Model", "With its price per 1M tokens (read / written).", kind ~ "-model") %}
+  <select id="{{ kind }}-model" name="model" aria-describedby="{{ kind }}-model-about">
+    {% if choice.model not in choice.models %}<option value="">Choose a model</option>{% endif %}
+    {% for model, (name, price) in choice.models.items() %}
+    <option value="{{ model }}"{% if choice.model == model %} selected{% endif %}>{{ name }}: ${{ price.input }} / ${{ price.output }}</option>
+    {% endfor %}
+  </select>
+  {% endcall %}
   <p>{{ choice.label }} key: {% if choice.key %}saved{% elif choice.key is none %}the keychain can't be read{% else %}no key saved yet: add it in
     <a href="/settings/writer">Settings → Writer</a>{% endif %}</p>
   {{ tick(choice.host, choice.ticked) }}
-  <button type="submit">Save</button>
+  <div class="set-row set-end"><button type="submit">Save</button></div>
 </form>
+{% endcall %}
 {% endfor %}
+
+{# The button belongs to the key's form above (form="..."), so Enter in the key box still saves. #}
+{% if own_place == key_place and key %}
+{% call danger_zone(level=2) %}
+{% call row("Key for " ~ (key_place or "your own address"), "", "remove-scorer-key", grouped=true) %}
+<button type="submit" class="danger" form="scorer-key" name="remove" value="1" aria-describedby="remove-scorer-key-name">Remove key</button>
+{% endcall %}
+{% endcall %}
 {% endif %}
+{% endif %}
+</div>
 {% endblock %}

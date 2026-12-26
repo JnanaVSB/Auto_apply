@@ -36,6 +36,13 @@ def test_everything_the_script_looks_up_is_on_the_page(client, data_dir, setting
         assert f'id="{name}1"' in page, name
 
 
+def test_a_page_without_panels_keeps_its_tabs_and_results_ordinary_links():
+    guarded = re.search(r"\nif \(panels\.length\) \{\n(.*?)\n\}\n", SCRIPT, re.S)[1]
+    for part in ("event.preventDefault()", '"popstate"', '"hashchange"', "sessionStorage.getItem", "follow();"):
+        assert part in guarded, part
+    assert 'if (!panels.length || pathname !== "/settings") return;' in SCRIPT
+
+
 def test_old_anchors_open_tabs_that_exist():
     table = re.search(r"const OLD_GROUPS = \{(.*?)\};", SCRIPT, re.S)[1]
     opened = re.findall(r': "([\w-]+)"', table)

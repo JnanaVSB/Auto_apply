@@ -1,5 +1,6 @@
-// The script of the Settings page: tabs switched in place, old links, the search and the save bar. The page works
-// without it: every tab is a link and the server shows the chosen panel.
+// The script of the Settings pages: tabs switched in place, old links, the search and the save bar. They work without
+// it: every tab is a link and the server shows the chosen panel. A settings page of its own has no panels and no main
+// form: there only the search runs, and every link is an ordinary one.
 const tabs = [...document.querySelectorAll("nav.set-tabs a[data-tab]")];
 const panels = [...document.querySelectorAll("div.set-panel[data-tab]")];
 const form = document.getElementById("settings-form");  // missing while the settings file can't be read
@@ -65,29 +66,31 @@ function go(slug, hash = "") {
   if (hash) location.replace(address + hash);
 }
 
-for (const tab of tabs) {
-  tab.addEventListener("click", (event) => {
-    if (held(event)) return;  // opening it elsewhere stays the browser's
-    event.preventDefault();
-    if (!tab.hasAttribute("aria-current")) go(tab.dataset.tab);
-  });
-}
-window.addEventListener("popstate", follow);
-window.addEventListener("hashchange", follow);
+if (panels.length) {
+  for (const tab of tabs) {
+    tab.addEventListener("click", (event) => {
+      if (held(event)) return;  // opening it elsewhere stays the browser's
+      event.preventDefault();
+      if (!tab.hasAttribute("aria-current")) go(tab.dataset.tab);
+    });
+  }
+  window.addEventListener("popstate", follow);
+  window.addEventListener("hashchange", follow);
 
-// "Read again" comes back to plain /settings: the tab it was pressed on is noted and opened again, once.
-const KEPT = "settings-tab";
-for (const other of document.querySelectorAll('form[id^="read-"]')) {
-  other.addEventListener("submit", () => {
-    sessionStorage.setItem(KEPT, tabs.find((tab) => tab.hasAttribute("aria-current")).dataset.tab);
-  });
+  // "Read again" comes back to plain /settings: the tab it was pressed on is noted and opened again, once.
+  const KEPT = "settings-tab";
+  for (const other of document.querySelectorAll('form[id^="read-"]')) {
+    other.addEventListener("submit", () => {
+      sessionStorage.setItem(KEPT, tabs.find((tab) => tab.hasAttribute("aria-current")).dataset.tab);
+    });
+  }
+  const kept = sessionStorage.getItem(KEPT);
+  if (kept && !location.hash && !new URLSearchParams(location.search).has("tab")) {
+    sessionStorage.removeItem(KEPT);
+    history.replaceState(null, "", `/settings?tab=${kept}`);
+  }
+  follow();
 }
-const kept = sessionStorage.getItem(KEPT);
-if (kept && !location.hash && !new URLSearchParams(location.search).has("tab")) {
-  sessionStorage.removeItem(KEPT);
-  history.replaceState(null, "", `/settings?tab=${kept}`);
-}
-follow();
 
 const search = document.querySelector("[data-search]");
 const box = search.querySelector("input");
@@ -138,7 +141,7 @@ list.addEventListener("click", (event) => {
   box.value = "";
   narrow();
   const { pathname, hash } = new URL(link.href);
-  if (pathname !== "/settings") return;  // a page of its own: just follow the link
+  if (!panels.length || pathname !== "/settings") return;  // a page of its own: just follow the link
   event.preventDefault();
   box.blur();
   go(link.dataset.tab, hash);

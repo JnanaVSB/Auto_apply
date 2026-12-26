@@ -1,10 +1,19 @@
 {% extends "base.html" %}
+{% from "settings_ui.html" import assets, group, danger_zone, row %}
 {% block title %}Council settings{% endblock %}
+{% block head %}{{ assets() }}{% endblock %}
 {% macro csrf_field() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
 {% macro value(name, default) %}{{ typed[name] if typed and name in typed else default }}{% endmacro %}
+{# A yes-or-no box drawn as a switch; unticked it sends nothing, as these forms expect. #}
+{% macro switch(id, name, label, description="", on=false) %}
+{% call row(label, description, id) %}
+<input type="checkbox" class="set-switch" role="switch" id="{{ id }}" name="{{ name }}"{% if description %} aria-describedby="{{ id }}-about"{% endif %}{% if on %} checked{% endif %}>
+{% endcall %}
+{% endmacro %}
 {% block content %}
 {% from "settings_nav.html" import place %}
-{% call place("/settings/council") %}Council settings{% endcall %}
+<div class="set-page">
+{% call place("/settings/council", not file_problem) %}Council settings{% endcall %}
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>
@@ -13,12 +22,15 @@
 {% if saved %}<p class="result" role="status">{{ saved }}</p>{% endif %}
 {% for line in warnings %}<p class="error">{{ line }}</p>{% endfor %}
 
-<h2>Line-up: {{ tier }}</h2>
-<form method="post" action="/settings/council/preset" class="actions">{{ csrf_field() }}
+{% call group("Line-up: " ~ tier, level=2) %}
+{% set about %}A preset fills in the Writer and the five reviewers; change any of them below. Laptop is free; the
+  others need your Anthropic and OpenAI keys (Writer settings, Keys).{% endset %}
+{% call row("Presets", about, "presets", grouped=true, wide=true) %}
+<form method="post" action="/settings/council/preset" role="group" aria-labelledby="presets-name" aria-describedby="presets-about">{{ csrf_field() }}
   {% for key, name in presets.items() %}<button type="submit" name="preset" value="{{ key }}">{{ name }}</button>{% endfor %}
 </form>
-<p class="hint">A preset fills in the Writer and the five reviewers; change any of them below. Laptop is free; the
-  others need your Anthropic and OpenAI keys (Writer settings, Keys).</p>
+{% endcall %}
+<div class="set-table" role="region" aria-label="Line-up members" tabindex="0">
 <table>
   <thead><tr><th>Member</th><th>Model</th><th>Estimated per job</th><th></th></tr></thead>
   <tbody>
@@ -30,45 +42,74 @@
   {% endfor %}
   </tbody>
 </table>
+</div>
 <p class="hint">{% if total is not none %}A whole job at most: ${{ "%.2f" | format(total) }} at half price, at your round limit with
   every discussion turn{% else %}A member without a known price can't be estimated{% endif %}; most jobs end sooner.</p>
+{% endcall %}
 
-<h2>How the council works</h2>
-<form method="post" action="/settings/council" class="stacked">{{ csrf_field() }}
-  <label>Round limit (1 to 5) <input name="rounds" inputmode="numeric" value="{{ value('rounds', council.rounds) }}"></label>
-  <label>Discussion turns per round (0 to 3; 0: each reviewer reviews alone)
-    <input name="turns" inputmode="numeric" value="{{ value('turns', council.turns) }}"></label>
-  <label><input type="checkbox" name="automatic"{% if council.automatic %} checked{% endif %}> Automatic preparation:
-    prepare ready jobs by itself, newest first</label>
-  <label>Council hours: new jobs start automatically from <input name="start" value="{{ value('start', council.start) }}" size="5">
-    to <input name="end" value="{{ value('end', council.end) }}" size="5"></label>
-  <label><input type="checkbox" name="any_time"{% if council.any_time %} checked{% endif %}> Any time</label>
-  <label>New jobs a day (1 to 200; your presses count, but are never held back)
-    <input name="daily_jobs" inputmode="numeric" value="{{ value('daily_jobs', council.daily_jobs) }}"></label>
-  <button type="submit" class="primary">Save</button>
+{% call group("How the council works", level=2) %}
+<form method="post" action="/settings/council">{{ csrf_field() }}
+  {% call row("Round limit", "1 to 5.", "council-rounds") %}
+  <input id="council-rounds" name="rounds" inputmode="numeric" value="{{ value('rounds', council.rounds) }}" aria-describedby="council-rounds-about">
+  {% endcall %}
+  {% call row("Discussion turns per round", "0 to 3; 0: each reviewer reviews alone.", "council-turns") %}
+  <input id="council-turns" name="turns" inputmode="numeric" value="{{ value('turns', council.turns) }}" aria-describedby="council-turns-about">
+  {% endcall %}
+  {{ switch("council-automatic", "automatic", "Automatic preparation", "Prepare ready jobs by itself, newest first.", council.automatic) }}
+  {% call row("Council hours", "New jobs start automatically in these hours.", "council-hours", grouped=true) %}
+  <label>from <input name="start" value="{{ value('start', council.start) }}" size="5" aria-describedby="council-hours-about"></label>
+  <label>to <input name="end" value="{{ value('end', council.end) }}" size="5"></label>
+  {% endcall %}
+  {{ switch("council-any-time", "any_time", "Any time", on=council.any_time) }}
+  {% call row("New jobs a day", "1 to 200; your presses count, but are never held back.", "council-daily-jobs") %}
+  <input id="council-daily-jobs" name="daily_jobs" inputmode="numeric" value="{{ value('daily_jobs', council.daily_jobs) }}" aria-describedby="council-daily-jobs-about">
+  {% endcall %}
+  <div class="set-row set-end"><button type="submit" class="primary">Save</button></div>
 </form>
+{% endcall %}
 
-<h2>Members you added</h2>
+<div class="set-cat"><h2>Members you added</h2></div>
 {% for member in extra %}
-<form method="post" action="/settings/council/members" class="stacked">{{ csrf_field() }}
+<div class="set-rows">
+<form method="post" action="/settings/council/members">{{ csrf_field() }}
   <input type="hidden" name="id" value="{{ member.id }}">
-  <label>Name <input name="name" maxlength="40" value="{{ member.name }}"></label>
-  <label><input type="checkbox" name="letters"{% if member.letters %} checked{% endif %}> Also reviews cover letters</label>
-  <label>Instructions <textarea name="instructions" rows="6" maxlength="20000">{{ added[member.id] }}</textarea></label>
-  <button type="submit">Save {{ member.name }}</button>
+  {% call row("Name", "", member.id ~ "-name") %}
+  <input id="{{ member.id }}-name" name="name" maxlength="40" value="{{ member.name }}">
+  {% endcall %}
+  {{ switch(member.id ~ "-letters", "letters", "Also reviews cover letters", on=member.letters) }}
+  {% call row("Instructions", "", member.id ~ "-instructions", wide=true) %}
+  <textarea id="{{ member.id }}-instructions" name="instructions" rows="6" maxlength="20000">{{ added[member.id] }}</textarea>
+  {% endcall %}
+  <div class="set-row set-end"><button type="submit">Save {{ member.name }}</button></div>
 </form>
-<form method="post" action="/settings/council/members/{{ member.id }}/remove" class="inline">{{ csrf_field() }}
-  <button type="submit">Remove {{ member.name }}</button></form>
+</div>
 {% endfor %}
 {% if extra | length < 3 %}
-<form method="post" action="/settings/council/members" class="stacked">{{ csrf_field() }}
-  <label>Name <input name="name" maxlength="40" value="{{ value('name', '') }}" placeholder="For example: Recruiter"></label>
-  <label><input type="checkbox" name="letters"> Also reviews cover letters</label>
-  <label>Instructions (kept only in your data folder)
-    <textarea name="instructions" rows="6" maxlength="20000" placeholder="What this member looks for, and when an objection is a must.">{{ value('instructions', '') }}</textarea></label>
-  <button type="submit">Add a member</button>
+<div class="set-rows">
+<form method="post" action="/settings/council/members">{{ csrf_field() }}
+  {% call row("Name", "", "new-name") %}
+  <input id="new-name" name="name" maxlength="40" value="{{ value('name', '') }}" placeholder="For example: Recruiter">
+  {% endcall %}
+  {{ switch("new-letters", "letters", "Also reviews cover letters") }}
+  {% call row("Instructions", "Kept only in your data folder.", "new-instructions", wide=true) %}
+  <textarea id="new-instructions" name="instructions" rows="6" maxlength="20000" placeholder="What this member looks for, and when an objection is a must." aria-describedby="new-instructions-about">{{ value('instructions', '') }}</textarea>
+  {% endcall %}
+  <div class="set-row set-end"><button type="submit">Add a member</button></div>
 </form>
 <p class="hint">A new member starts on the laptop's gemma; press Change in the table to choose its model.</p>
+</div>
+{% endif %}
+
+{% if extra %}
+{% call danger_zone(level=2) %}
+{% for member in extra %}
+{% call row(member.name, "", "remove-" ~ member.id, grouped=true) %}
+<form method="post" action="/settings/council/members/{{ member.id }}/remove">{{ csrf_field() }}
+  <button type="submit" class="danger">Remove {{ member.name }}</button></form>
+{% endcall %}
+{% endfor %}
+{% endcall %}
 {% endif %}
 {% endif %}
+</div>
 {% endblock %}

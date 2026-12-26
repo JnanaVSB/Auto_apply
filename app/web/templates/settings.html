@@ -1,11 +1,8 @@
 {% extends "base.html" %}
 {% from "settings_ui.html" import head, panel, group, danger_zone, row, switch, segmented, select, number, text, area,
-  save_bar %}
+  save_bar, assets %}
 {% block title %}Settings{% endblock %}
-{% block head %}
-  <link rel="stylesheet" href="/static/settings.css">
-  <script src="/static/settings.js" defer></script>
-{% endblock %}
+{% block head %}{{ assets() }}{% endblock %}
 {% block content %}
 {# One panel per tab of the map (app/web/settings_map.py), all sent, only the chosen one shown. General stands outside the
    main form (Look and your own picture are their own forms); the other seven are inside it, so one Save sends every

@@ -1,11 +1,15 @@
 {% extends "base.html" %}
+{% from "settings_ui.html" import assets, group, danger_zone, row %}
 {% block title %}Gmail{% endblock %}
+{% block head %}{{ assets() }}{% endblock %}
 {% macro csrf_field() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
 {% block content %}
 {% from "settings_nav.html" import place %}
+<div class="set-page">
 {% call place("/settings/gmail") %}Gmail{% endcall %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if notice %}<p class="result" role="status">{{ notice }}</p>{% endif %}
+<div class="set-rows">
 <p>The app reads the e-mails about your applications and moves their cards on the Tracker. It can only read your mail;
   it can never send, delete or change anything.</p>
 <ol>
@@ -13,30 +17,38 @@
   <li>Paste its ID and secret here.</li>
   <li>Connect.</li>
 </ol>
+</div>
 
-<h2>Your Google client</h2>
+{% call group("Your Google client", level=2) %}
 <p>{{ "Saved in this computer's keychain." if has_client else "Not saved yet." }}</p>
-<form method="post" action="/settings/gmail/client" class="stacked">
+<form method="post" action="/settings/gmail/client">
   {{ csrf_field() }}
-  <label>Client ID <input name="client_id" maxlength="200" autocomplete="off" spellcheck="false"></label>
-  <label>Client secret <input name="client_secret" type="password" maxlength="200" autocomplete="off"></label>
-  <p><button type="submit">Save client</button></p>
+  {% call row("Client ID", "", "gmail-client-id") %}
+  <input id="gmail-client-id" name="client_id" maxlength="200" autocomplete="off" spellcheck="false">
+  {% endcall %}
+  {% call row("Client secret", "", "gmail-client-secret") %}
+  <input id="gmail-client-secret" name="client_secret" type="password" maxlength="200" autocomplete="off">
+  {% endcall %}
+  <div class="set-row set-end"><button type="submit">Save client</button></div>
 </form>
+{% endcall %}
 
-<h2>Connection</h2>
+{% call group("Connection", level=2) %}
 {% if connected %}
 <p>Connected{% if address %} as <strong>{{ address }}</strong>{% endif %}{% if since %} on {{ since.isoformat() }};
   Google asks you to connect again after 7 days (around {{ again.isoformat() }}){% endif %}.</p>
 {% if address_problem %}<p class="error">The address can't be read right now: {{ address_problem }}</p>{% endif %}
-<form method="post" action="/settings/gmail/disconnect">
-  {{ csrf_field() }}
-  <button type="submit">Disconnect</button>
-</form>
 {% else %}
 <p>Not connected.</p>
 {% endif %}
+{% if remote %}
+<p class="hint">Connect Gmail on the laptop.</p>
+{% else %}
+<div class="set-row set-end"><a class="button primary" href="/settings/gmail/connect">{{ "Connect again" if connected else "Connect" }}</a></div>
+{% endif %}
+{% endcall %}
 
-<h2>Sync</h2>
+{% call group("Sync", level=2) %}
 <p>{% if last_sync %}Last good sync {{ last_sync }}{% if failed %}.{% else %}: {{ last_result }}{% endif %}
   {%- else %}Not synced yet.{% endif %}</p>
 {% if failed %}<p class="error">Latest try failed: {{ last_result }}</p>{% endif %}
@@ -44,24 +56,35 @@
 {% if connected %}
 <form method="post" action="/settings/gmail/sync">
   {{ csrf_field() }}
-  <button type="submit">Sync now</button>
+  <div class="set-row set-end"><button type="submit">Sync now</button></div>
 </form>
-<form method="post" action="/settings/gmail/period" class="stacked">
+<form method="post" action="/settings/gmail/period">
   {{ csrf_field() }}
   <p class="hint">Read e-mails from a period, for older ones the first sync didn't reach: both days are included,
     e-mails already read are skipped, and the regular sync carries on as before.</p>
-  <label>From <input name="start" type="date" required max="{{ today }}"></label>
-  <label>To <input name="end" type="date" required value="{{ today }}" max="{{ today }}"></label>
-  <p><button type="submit">Read this period</button></p>
+  {% call row("From", "", "gmail-from") %}
+  <input id="gmail-from" name="start" type="date" required max="{{ today }}">
+  {% endcall %}
+  {% call row("To", "", "gmail-to") %}
+  <input id="gmail-to" name="end" type="date" required value="{{ today }}" max="{{ today }}">
+  {% endcall %}
+  <div class="set-row set-end"><button type="submit">Read this period</button></div>
 </form>
 {% endif %}
 {% if period_notice %}<p class="{{ 'error' if period_failed else 'result' }}">Latest period: {{ period_notice }}</p>{% endif %}
 <p class="hint">How far back the first sync reads and how often it syncs: the Gmail numbers on
   <a href="/settings">Settings</a>.</p>
+{% endcall %}
 
-{% if remote %}
-<p class="hint">Connect Gmail on the laptop.</p>
-{% else %}
-<p><a class="button primary" href="/settings/gmail/connect">{{ "Connect again" if connected else "Connect" }}</a></p>
+{% if connected %}
+{% call danger_zone(level=2) %}
+<form method="post" action="/settings/gmail/disconnect">
+  {{ csrf_field() }}
+  {% call row("Connection", "", "disconnect", grouped=true) %}
+  <button type="submit" class="danger" aria-describedby="disconnect-name">Disconnect</button>
+  {% endcall %}
+</form>
+{% endcall %}
 {% endif %}
+</div>
 {% endblock %}

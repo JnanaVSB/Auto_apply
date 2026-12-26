@@ -57,13 +57,13 @@ main:has(> .set-page) { max-width: 72rem; margin-inline: auto; }
 .set-page [id] { scroll-margin-top: calc(var(--settings-stick) + var(--settings-tab) + var(--settings-section)); }
 .set-form :is(input, select, textarea) { scroll-margin-bottom: 6rem; }  /* never focused behind the save bar */
 
-.set-page :where(.set-tabs, .set-rows, .set-panel > section:not(.set-group), .set-find ul, .set-save) {
+.set-page :where(.set-tabs, .set-rows, .set-panel > section:not(.set-group), .set-find ul, .set-save, form.stacked) {
   border: 1px solid var(--settings-line); border-radius: var(--settings-radius); background: var(--settings-panel);
   backdrop-filter: var(--settings-blur); -webkit-backdrop-filter: var(--settings-blur);
   box-shadow: var(--settings-shadow); text-shadow: none; }
 .set-page :where(.set-find ul, .set-save) { background: var(--settings-solid); }
 
-.set-page :is(h1, h2, section:not(.set-group) > h3) { font-family: var(--serif); color: var(--ink-title); }
+.set-page :is(h1, .set-cat h2, section:not(.set-group) > h3) { font-family: var(--serif); color: var(--ink-title); }
 .set-head { display: flex; align-items: end; justify-content: space-between; gap: var(--settings-section);
   margin: var(--settings-gap) 0 var(--settings-pad); }
 .set-head h1 { margin: 0; font-size: var(--settings-title); line-height: 1.2; }
@@ -100,10 +100,11 @@ main:has(> .set-page) { max-width: 72rem; margin-inline: auto; }
 .set-cat h2 { margin: 0; font-size: var(--settings-heading); line-height: 1.3; }
 .set-cat p { margin: 2px 0 0; color: var(--settings-muted); font-size: var(--settings-ui); }
 .set-panel > :is(section, .set-rows) { margin: 0 0 var(--settings-section); }
-.set-group > h3 { margin: 0 var(--settings-tight) var(--settings-gap); color: var(--settings-muted);
-  font-size: var(--settings-small); line-height: 1.4; }
-.set-panel > .set-danger { margin-top: 3rem; }
-.set-danger > h3 { color: var(--danger); }
+/* a group's heading is an h2 on a page of its own and looks the same (app.css gives h2 the serif face) */
+.set-group > :is(h2, h3) { margin: 0 var(--settings-tight) var(--settings-gap); color: var(--settings-muted);
+  font-family: inherit; font-weight: 700; font-size: var(--settings-small); line-height: 1.4; }
+.set-panel > .set-danger, .set-page > .set-danger { margin-top: 3rem; }
+.set-danger > :is(h2, h3) { color: var(--danger); }
 .set-danger > .set-rows { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
 
 /* Sections not yet laid out as rows: each one panel, its labels stacked over their fields. */
@@ -126,9 +127,24 @@ main:has(> .set-page) { max-width: 72rem; margin-inline: auto; }
 .set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
   gap: var(--settings-tight) var(--settings-section); min-height: 3.5rem;
   padding: var(--settings-gap) var(--settings-pad); }
-/* also between a message, a form and a row of one panel */
-.set-row + .set-row, .set-rows > * + * { border-top: 1px solid var(--settings-separator); }
-.set-rows > p { max-width: none; margin: 0; padding: var(--settings-gap) var(--settings-pad); overflow-wrap: anywhere; }
+/* also between a message, a form and a row of one panel (a form's hidden inputs draw no line) */
+.set-row + .set-row, .set-rows > * + *, .set-rows > :is(form, .set-status) > :not(input) + * {
+  border-top: 1px solid var(--settings-separator); }
+.set-rows > p, .set-rows > :is(form, .set-status) > p { max-width: none; margin: 0;
+  padding: var(--settings-gap) var(--settings-pad); overflow-wrap: anywhere; }
+.set-rows > :is(ul, ol), .set-status > ul { display: grid; gap: var(--settings-gap); margin: 0;
+  padding: var(--settings-gap) var(--settings-pad) var(--settings-gap) calc(var(--settings-pad) + 1.2rem); }
+/* Nothing to tell yet: the heading alone. (A :has() inside a :has() is thrown away by browsers, so it is two tests.) */
+.set-rows:has(> .set-status):not(:has(> .set-status > *)) { display: none; }
+/* The older folds inside a panel stay as quiet as the panel: no lit ring, the panel's own line. */
+.set-page .filters-fold > summary { border-color: var(--settings-line); box-shadow: none; }
+#main .set-page .filters-fold > summary::before { content: none; }
+/* A list whose items are rows: a row can't show the list's own number, so it stands before the title. */
+.set-page ol.set-rows { padding: 0; list-style: none; counter-reset: step; }
+ol.set-rows > .set-row { counter-increment: step; }
+ol.set-rows .set-name::before { content: counter(step) ". "; }
+.set-rows > details { margin: 0; padding: var(--settings-gap) var(--settings-pad); }
+.set-rows :is(p, ul).hint { font-size: var(--settings-small); line-height: 1.45; }
 .set-text { display: grid; gap: 2px; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
 .set-name { font-size: var(--settings-name); font-weight: 500; line-height: 1.35; }
 .set-text :is(.set-desc, .hint, .set-more) { max-width: 56ch; margin: 0; color: var(--settings-muted);
@@ -141,9 +157,31 @@ main:has(> .set-page) { max-width: 72rem; margin-inline: auto; }
 .set-wide .set-control { display: block; }
 .set-row.set-end { display: flex; justify-content: flex-end; }  /* a form's button, at the end of its group */
 .set-control code { overflow-wrap: anywhere; }
-.set-page input[type="number"] { width: 6rem; text-align: right; font-variant-numeric: tabular-nums; }
-.set-control input:is([type="text"], [type="url"], [type="email"], [type="password"]) { width: 14rem; }
+.set-page input[type="number"]:where(:not(.stacked *)) { width: 6rem; text-align: right;
+  font-variant-numeric: tabular-nums; }
+.set-control input:is([type="text"], [type="url"], [type="email"], [type="password"], :not([type], [inputmode], [size])) {
+  width: 14rem; }
+/* an address typed with the address keyboard is no number */
+.set-control input[inputmode]:not([inputmode="url"]) { width: 6rem; text-align: right;
+  font-variant-numeric: tabular-nums; }
+.set-wide .set-control > :is(input[name="folder"], input[type="url"], input[inputmode="url"]) { width: 100%;
+  max-width: 32rem; }
+.set-wide .tick + button { margin-top: var(--settings-gap); }
 .set-control select { max-width: 20rem; }
+.set-control > label { display: inline-flex; align-items: center; gap: var(--settings-gap); }
+.set-control > form { display: flex; flex-wrap: wrap; gap: var(--settings-gap); }
+.set-page label.tick { display: flex; align-items: flex-start; gap: var(--settings-gap); font-size: var(--settings-ui); }
+.set-page .tick input { flex: none; }
+
+/* ---------- Pages of their own: no panels, so the groups stand in the page ---------- */
+.set-page > :is(section, .set-rows) { margin: var(--settings-section) 0 0; }
+.set-page > .set-cat + .set-rows { margin-top: 0; }
+/* About you keeps its form as it is: one panel here, as app.css makes it one outside the wrapper. */
+.set-page > form.stacked { grid-template-columns: minmax(0, 40rem); max-width: none; margin-top: var(--settings-section);
+  padding: var(--settings-space) var(--settings-pad); }
+/* the panel is the box: a table wider than it scrolls sideways inside */
+.set-table { overflow-x: auto; }
+.set-table table { display: table; width: 100%; border: 0; border-radius: 0; background: none; box-shadow: none; }
 
 .set-link { grid-template-columns: minmax(0, 1fr) auto auto; color: var(--text); text-decoration: none; }
 .set-link::after { content: "›" / ""; grid-column: 3; color: var(--settings-muted); font-size: var(--settings-heading); }
@@ -214,8 +252,8 @@ main:has(> .set-page) { max-width: 72rem; margin-inline: auto; }
   .set-find ul { width: 100%; }
   .set-row:not(.set-link, :has(.set-switch)) { grid-template-columns: minmax(0, 1fr); }
   .set-row:not(.set-link, :has(.set-switch)) .set-control { justify-content: flex-start; }
-  .set-control :is(select, input:is([type="text"], [type="url"], [type="email"], [type="password"])) { width: 100%;
-    max-width: 100%; }
+  .set-control :is(select, input:is([type="text"], [type="url"], [type="email"], [type="password"],
+    :not([type], [inputmode], [size]))) { width: 100%; max-width: 100%; }
   .set-link .state { max-width: 8rem; }
 }
 @media (width < 40rem) {  /* above the phone's bottom bar and the fade over it */

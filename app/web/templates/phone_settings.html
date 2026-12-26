@@ -1,10 +1,14 @@
 {% extends "base.html" %}
+{% from "settings_ui.html" import assets, group, danger_zone, row %}
 {% block title %}Phone{% endblock %}
+{% block head %}{{ assets() }}{% endblock %}
 {% block content %}
 {% from "settings_nav.html" import place %}
+<div class="set-page">
 {% call place("/settings/phone") %}Phone{% endcall %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if restart %}<p class="result" role="status">Saved. Restart the dashboard to use it.</p>{% endif %}
+<div class="set-rows">
 <p>Open the dashboard on your phone or another laptop of yours, through your own Tailscale network. Nothing outside
   it can reach the dashboard, and it stays off until you save an address here (the guides:
   <code>docs/phone-setup.md</code>, and <code>docs/second-laptop.md</code> for a laptop).</p>
@@ -12,22 +16,26 @@
 <p>Phone address: <strong>{{ saved or "none saved" }}</strong></p>
 <p class="hint">Change it on the main laptop.</p>
 {% else %}
-<form method="post" action="/settings/phone" class="stacked">
+<form method="post" action="/settings/phone">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <label>Phone address
-    <input name="phone_address" maxlength="200" autocomplete="off" spellcheck="false" inputmode="url" value="{{ box }}"></label>
-  <p class="hint">As Tailscale shows it, for example https://laptop.tail0000.ts.net. Empty turns it off.</p>
-  <p><button type="submit">Save</button></p>
+  {% call row("Phone address", "As Tailscale shows it, for example https://laptop.tail0000.ts.net. Empty turns it off.", "phone-address", wide=true) %}
+  <input name="phone_address" id="phone-address" maxlength="200" autocomplete="off" spellcheck="false" inputmode="url" value="{{ box }}" aria-describedby="phone-address-about">
+  {% endcall %}
+  <div class="set-row set-end"><button type="submit">Save</button></div>
 </form>
 <p class="hint">Applies the next time you start the dashboard.</p>
 {% endif %}
+</div>
 {% if running %}
+{% call danger_zone(level=2) %}
 <form method="post" action="/settings/phone/log-out-all">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <button type="submit">Log out all devices</button>
+  <div class="set-row set-end"><button type="submit" class="danger">Log out all devices</button></div>
 </form>
 <p class="hint">If you lose your phone, first remove it in Tailscale, then press this. You'll log in again here too.</p>
 <p class="hint">This also removes every browser in <a href="/settings/plugin">Settings → Browser plugin</a>: each one
   will need a new key.</p>
+{% endcall %}
 {% endif %}
+</div>
 {% endblock %}

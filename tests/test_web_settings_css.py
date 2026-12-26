@@ -60,5 +60,33 @@ def test_a_tab_with_nothing_to_fill_in_shows_no_save_until_something_waits():
     assert f"{hidden}\n  :is(.set-save:has([data-save-count]:empty), .set-save-note) {{ display: none; }}" in CSS
 
 
+def test_a_wide_table_scrolls_sideways_inside_its_panel():
+    assert ".set-table { overflow-x: auto; }" in CSS
+    assert ".set-table table { display: table;" in CSS  # app.css would make the table its own scrolling box
+
+
+def test_the_phone_address_box_is_not_sized_as_a_number_box():
+    assert '.set-control input[inputmode]:not([inputmode="url"]) { width: 6rem;' in CSS
+    assert 'input[type="url"], input[inputmode="url"]) { width: 100%;' in CSS
+
+
+def test_about_you_s_form_is_one_panel_and_its_number_boxes_keep_their_width():
+    assert ".set-save, form.stacked) {\n  border:" in CSS  # in the panels' rule
+    assert ".set-page > form.stacked { grid-template-columns: minmax(0, 40rem); max-width: none;" in CSS
+    assert '.set-page input[type="number"]:where(:not(.stacked *)) { width: 6rem;' in CSS
+
+
+def test_a_list_of_rows_keeps_its_numbers():
+    assert ".set-page ol.set-rows { padding: 0; list-style: none; counter-reset: step; }" in CSS
+    assert 'ol.set-rows .set-name::before { content: counter(step) ". "; }' in CSS
+
+
+def test_the_export_status_lines_are_the_panel_s_and_an_empty_one_draws_no_box():
+    assert ".set-rows > :is(form, .set-status) > p {" in CSS and ".set-status > ul {" in CSS
+    assert ".set-rows:has(> .set-status):not(:has(> .set-status > *)) { display: none; }" in CSS
+    # browsers drop a whole rule whose :has() holds another one
+    assert not [rule for rule in re.findall(r":has\((?:[^()]|\([^()]*\))*\)", CSS) if ":has(" in rule[5:]]
+
+
 def test_every_url_is_a_file_here():
     assert all((STATIC / name).is_file() for name in re.findall(r'url\("?([^")]+)', CSS))

@@ -1,25 +1,39 @@
 {% extends "base.html" %}
+{% from "settings_ui.html" import assets, group, danger_zone, row %}
 {% block title %}USAJobs key{% endblock %}
+{% block head %}{{ assets() }}{% endblock %}
 {% block content %}
 {% from "settings_nav.html" import place %}
+<div class="set-page">
 {% call place("/settings/usajobs") %}USAJobs key{% endcall %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if notice %}<p class="result" role="status">{{ notice }}</p>{% endif %}
+<div class="set-rows">
 <p>USAJobs is read only when you tick it in Settings and save your own key and e-mail here. Each person asks for their
   own free key at <a href="https://developer.usajobs.gov/apirequest/" target="_blank" rel="noopener noreferrer">USAJobs' key page</a>.</p>
 <p>Key: {{ "saved" if key else "not saved" }}<br>E-mail: {{ "saved" if email else "not saved" }}</p>
-<form method="post" action="/settings/usajobs" class="stacked">
+<form method="post" action="/settings/usajobs">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <label>Key <input name="key" type="password" maxlength="500" autocomplete="off" spellcheck="false"></label>
-  <label>E-mail <input name="email" type="email" maxlength="254" autocomplete="off" spellcheck="false"></label>
+  {% call row("Key", "", "usajobs-key") %}
+  <input id="usajobs-key" name="key" type="password" maxlength="500" autocomplete="off" spellcheck="false">
+  {% endcall %}
+  {% call row("E-mail", "", "usajobs-email") %}
+  <input id="usajobs-email" name="email" type="email" maxlength="254" autocomplete="off" spellcheck="false">
+  {% endcall %}
   <p class="hint">USAJobs asks for your e-mail with every request; the app sends it to USAJobs only. Leave a box empty to
     keep what is saved.</p>
-  <p><button type="submit">Save</button></p>
+  <div class="set-row set-end"><button type="submit">Save</button></div>
 </form>
+</div>
 {% if key or email %}
+{% call danger_zone(level=2) %}
 <form method="post" action="/settings/usajobs/remove">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <p><button type="submit">Remove</button></p>
+  {% call row("USAJobs key", "", "remove-usajobs", grouped=true) %}
+  <button type="submit" class="danger" aria-describedby="remove-usajobs-name">Remove</button>
+  {% endcall %}
 </form>
+{% endcall %}
 {% endif %}
+</div>
 {% endblock %}

@@ -5,12 +5,16 @@ import re
 from html import escape
 from types import SimpleNamespace
 
+import httpx
 import pytest
-from helpers import log_in
+from helpers import csrf, log_in
 from test_web_phone import laptop, phone, phone_login, serve  # noqa: F401 (laptop, phone and serve are fixtures)
 from test_web_settings import save, settings_file  # noqa: F401 (settings_file is a fixture)
+from test_web_settings_contract import Tree, is_field, label_words
 
 from app.config import ExportSettings, load_config
+from app.gmail.client import REFRESH
+from app.keychain import set_secret
 from app.web import main, queries, settings_map
 
 SECTION = r'<section (?:class="set-group" )?id="(\w+)">'  # a group of rows, or a section not yet laid out as rows
@@ -20,6 +24,8 @@ PAGES = [entry for tab in TABS for entry in tab.pages]
 SIDE = {"/settings/gmail/connect", "/settings/gmail/callback", "/settings/export/status", "/settings/plugin/download"}
 FORM = '<form method="post" action="/settings?tab='
 LOOK = '<section class="set-group" id="look">'
+TAB = r'<a href="/settings\?tab=([\w-]+)" data-tab="\1"( aria-current="page")?>'
+LIT = ' aria-current="page"'
 LINK = re.compile(r'<a class="set-row set-link" href="([^"]+)">(.*?)</a>', re.S)
 RESULT = re.compile(r'<li role="option" id="[\w-]+"><a href="([^"]+)" data-tab="([\w-]+)" data-find="([^"]+)">')
 FINISHED = "INSERT OR REPLACE INTO welcome (id, reached, finished_on) VALUES (1, 7, '2026-11-20T10:00:00+00:00')"
@@ -49,7 +55,7 @@ def panels(page):
 def test_every_entry_leads_somewhere_real(client, settings_file):  # noqa: F811
     log_in(client)
     sections = set(re.findall(SECTION, client.get("/settings").text))
-    writer = (main.HERE / "templates" / "writer_settings.html").read_text(encoding="utf-8")
+    writer = client.get("/settings/writer").text
     for entry in ENTRIES:
         path, _, anchor = entry.address.partition("#")
         assert path in pages(client.app), entry
@@ -184,15 +190,84 @@ def test_every_page_of_the_map_says_where_it_sits(client, settings_file, conn, a
     log_in(client)
     page = client.get(address).text
     tab = next(tab for tab in TABS if address in [entry.address for entry in tab.entries])
-    crumb = '<a href="/settings">Settings</a> <span aria-hidden="true">›</span>'
-    back = f"/settings?tab={tab.slug}"
-    assert f'aria-label="Breadcrumb">{crumb}\n  <a href="{back}">{escape(tab.name)}</a></nav>' in page
-    places = page.partition(f'<nav aria-label="Settings: {escape(tab.name)}">')[2].partition("</nav>")[0]
-    sections = [back] if len(tab.pages) < len(tab.entries) else []
-    wanted = ["/settings", *sections, *(entry.address for entry in tab.pages)]
-    assert re.findall(r'href="([^"]+)"', places) == wanted  # pages of their own only, and the tab's sections once
-    assert f'href="{address}" aria-current="page"' in places and places.count("aria-current") == 1
-    assert "Back to Settings" not in page
+    back = f'<a href="/settings?tab={tab.slug}"><span aria-hidden="true">‹</span> {escape(tab.name)}</a>'
+    assert f'<nav class="crumb" aria-label="Breadcrumb">{back}</nav>' in page
+    assert re.findall(TAB, page) == [(other.slug, "") if other != tab else (other.slug, LIT) for other in TABS]
+    assert "data-search-list" in page and "Back to Settings" not in page
+
+
+KEYED = ["gmail", "phone", "plugin", "usajobs", "saved-keys"]
+
+
+PLAIN = ["/settings/export", "/setup", "/welcome/1", "/welcome/2", "/welcome/5"]  # nothing there to remove
+
+
+@pytest.mark.parametrize(
+    "address", [f"/settings/{name}" for name in ["writer", "council", "scoring-model", *KEYED]] + PLAIN
+)
+def test_a_page_of_its_own_loads_the_styles_and_labels_each_control_once(
+    client,
+    settings_file,  # noqa: F811
+    fake_keychain,
+    conn,
+    address,
+):
+    with conn:
+        conn.execute(FINISHED)  # About you sits in Settings once the setup is finished
+    log_in(client)
+    token = csrf(client)
+    own = {"address": "https://models.example.org/v1", "model": "pip-1", "needs_key": "on", "confirm": "on"}
+    for path, fields in (  # the fullest state: every kind chosen, a key saved for each, two members added
+        ("/settings/keys/anthropic", {"key": "made-up"}),
+        ("/settings/keys/openai", {"key": "made-up"}),
+        ("/settings/scoring-model/own", own),
+        ("/settings/scoring-model/key", {"key": "made-up", "origin": "https://models.example.org:443"}),
+        ("/settings/council/members", {"name": "Pip", "instructions": "Read it as Pip."}),
+        ("/settings/council/members", {"name": "Fern", "instructions": "Read it as Fern."}),
+        ("/settings/usajobs", {"key": "made-up", "email": "pip@example.org"}),
+        ("/settings/plugin", {"name": "Pip's browser"}),
+        ("/settings/export/schedule", {"every_days": "7", "tick": "on"}),
+        ("/settings/gmail/client", {"client_id": "1-made-up.apps.googleusercontent.com", "client_secret": "made-up"}),
+    ):
+        assert client.post(path, data=fields | {"csrf_token": token}).status_code == 200
+    set_secret(REFRESH, "made-up")  # Gmail connected, with a Google that answers nothing
+    client.app.state.gmail_transport = httpx.MockTransport(lambda request: httpx.Response(500))
+    client.app.state.phone_host = "laptop.tail0000.ts.net"  # phone access running
+    page = client.get(address).text
+    for asset in ("/static/settings.css", "/static/settings.js"):
+        assert asset in page.partition("</head>")[0]
+    assert '<div class="set-page">' in page
+    nodes = list(Tree(page).root.walk())
+    ids = [node.attrs["id"] for node in nodes if "id" in node.attrs]
+    assert len(ids) == len(set(ids))
+    for node in nodes:
+        if is_field(node) and node.attrs.get("type") != "hidden":
+            assert any(label_words(node)) or node.attrs.get("aria-label"), node.attrs
+    forms = {node.attrs.get("id") for node in nodes if node.tag == "form"}
+    assert {node.attrs["form"] for node in nodes if "form" in node.attrs} <= forms
+    undoing = ("Remove", "Disconnect", "Log out all")  # the left menu's own "Log out" is not one of them
+    removers = [node for node in nodes if node.tag == "button" and node.words().startswith(undoing)]
+    assert bool(removers) == (address not in PLAIN)
+    assert all(any(above.has_class("set-danger") for above in node.above()) for node in removers)
+
+
+@pytest.mark.parametrize(
+    "address", ["/settings/writer", "/settings/council", "/settings/scoring-model", "/settings/saved-keys"]
+)
+def test_a_damaged_settings_file_is_not_searched_from_a_page_of_its_own(client, settings_file, address):  # noqa: F811
+    settings_file.write_text("data_dir: [unclosed\n", encoding="utf-8")
+    log_in(client)
+    found = [result for result, _, _ in RESULT.findall(client.get(address).text)]
+    assert [result for result in found if "#" in result] == ["/settings?tab=general#look", "/settings/writer#limits"]
+
+
+def test_a_key_is_removed_from_outside_its_form_and_enter_still_saves(client, settings_file, fake_keychain):  # noqa: F811
+    log_in(client)
+    client.post("/settings/keys/openai", data={"key": "made-up", "csrf_token": csrf(client)})
+    page = client.get("/settings/writer").text
+    form = page.partition('id="keys-openai"')[2].partition("</form>")[0]
+    assert "Save key" in form and 'name="remove"' not in form
+    assert 'form="keys-openai" name="remove" value="1"' in page
 
 
 def test_boards_keeps_its_own_place_and_the_setup_lights_settings(client, settings_file, conn):  # noqa: F811
@@ -212,10 +287,14 @@ def test_about_you_is_a_step_of_the_setup_until_it_is_finished(client, settings_
         conn.execute("DELETE FROM welcome")
     mid_setup = client.get("/welcome/1").text
     assert "<h1>Setup</h1>" in mid_setup and 'class="crumb"' not in mid_setup and "places" not in mid_setup
+    for part in ("set-page", "/static/settings.css", "/static/settings.js"):  # the setup's screens stay as they were
+        assert part not in mid_setup
     with conn:
         conn.execute(FINISHED)
     later = client.get("/welcome/1").text
     assert "<h1>About you</h1>" in later and 'aria-label="Breadcrumb"' in later
+    form = next(node for node in Tree(later).root.walk() if node.tag == "form" and node.has_class("stacked"))
+    assert next(iter(form.above())).has_class("set-page")  # settings.css makes a direct child a panel
 
 
 @pytest.mark.parametrize(

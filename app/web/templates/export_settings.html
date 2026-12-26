@@ -1,40 +1,52 @@
 {% extends "base.html" %}
+{% from "settings_ui.html" import assets, group, danger_zone, row %}
 {% block title %}Export{% endblock %}
+{% block head %}{{ assets() }}{% endblock %}
 {% macro csrf_field() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
 {% macro tick() %}<label class="tick"><input type="checkbox" name="tick"> I understand these files aren't encrypted</label>{% endmacro %}
 {% block content %}
 {% from "settings_nav.html" import place %}
+<div class="set-page">
 {% call place("/settings/export") %}Export{% endcall %}
 <p class="error" role="note">These files are not encrypted. Anyone who can open the folder can read them: your resume, your application history and every answer you gave, including your expected salary, your work authorization, and any answers about your gender, race, disability or veteran status. Choose a folder only you can reach. A folder that syncs to a cloud service (Dropbox, OneDrive, iCloud) uploads them.</p>
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if notice %}<p class="result" role="status">{{ notice }}</p>{% endif %}
 
-<h2>Export status</h2>
+{% call group("Export status", level=2) %}
 {% include "export_status.html" %}
+{% endcall %}
 
 {% if remote %}
 <p>{{ on_the_laptop }}</p>
 {% else %}
-<h2>Folder</h2>
-<p class="hint">The folder's full path. A folder that doesn't exist yet is made here, if the folder above it exists.
-  Changing the folder moves and deletes nothing.</p>
-<form method="post" action="/settings/export/folder" class="stacked">
+{% call group("Folder", level=2) %}
+<form method="post" action="/settings/export/folder">
   {{ csrf_field() }}
-  <label>Folder <input name="folder" maxlength="1000" autocomplete="off" spellcheck="false" value="{{ typed_folder if typed_folder is defined else settings.folder }}"></label>
-  <p><button type="submit">Save folder</button></p>
+  {% set about %}The folder's full path. A folder that doesn't exist yet is made here, if the folder above it exists.
+    Changing the folder moves and deletes nothing.{% endset %}
+  {% call row("Folder", about, "export-folder", wide=true) %}
+  <input id="export-folder" name="folder" maxlength="1000" autocomplete="off" spellcheck="false" value="{{ typed_folder if typed_folder is defined else settings.folder }}" aria-describedby="export-folder-about">
+  {% endcall %}
+  <div class="set-row set-end"><button type="submit">Save folder</button></div>
 </form>
+{% endcall %}
 
-<h2>Export now</h2>
+{% call group("Export now", level=2) %}
 <p class="hint">Leave both dates empty to export everything.</p>
-<form method="post" action="/settings/export/run" class="stacked">
+<form method="post" action="/settings/export/run">
   {{ csrf_field() }}
-  <label>From <input name="start" type="date" value="{{ typed_start }}"></label>
-  <label>To <input name="end" type="date" value="{{ typed_end }}"></label>
-  {{ tick() }}
-  <p><button type="submit">Export</button></p>
+  {% call row("From", "", "export-from") %}
+  <input id="export-from" name="start" type="date" value="{{ typed_start }}">
+  {% endcall %}
+  {% call row("To", "", "export-to") %}
+  <input id="export-to" name="end" type="date" value="{{ typed_end }}">
+  {% endcall %}
+  <div class="set-row set-wide">{{ tick() }}</div>
+  <div class="set-row set-end"><button type="submit">Export</button></div>
 </form>
+{% endcall %}
 
-<h2>Schedule</h2>
+{% call group("Schedule", level=2) %}
 <p class="hint">Runs only while the dashboard is open.
   {% if not settings.every_days %}The first run exports every application not exported yet. It comes at the next minute check after you switch this on.{% endif %}</p>
 {% if settings.every_days %}
@@ -42,12 +54,15 @@
 {% elif next_run %}<p>Last run {{ last_run }}. Next run {{ next_run }}.</p>
 {% else %}<p>The first run exports every application not exported yet, at the next minute check.</p>{% endif %}
 {% endif %}
-<form method="post" action="/settings/export/schedule" class="stacked">
+<form method="post" action="/settings/export/schedule">
   {{ csrf_field() }}
-  <label>Export every this many days (0 = off, the default; 1 to 365)
-    <input name="every_days" type="number" min="0" max="365" step="1" value="{{ typed_days if typed_days is defined else settings.every_days }}"></label>
-  {{ tick() }}
-  <p><button type="submit">Save schedule</button></p>
+  {% call row("Export every this many days", "0 = off, the default; 1 to 365", "export-days") %}
+  <input id="export-days" name="every_days" type="number" min="0" max="365" step="1" value="{{ typed_days if typed_days is defined else settings.every_days }}" aria-describedby="export-days-about">
+  {% endcall %}
+  <div class="set-row set-wide">{{ tick() }}</div>
+  <div class="set-row set-end"><button type="submit">Save schedule</button></div>
 </form>
+{% endcall %}
 {% endif %}
+</div>
 {% endblock %}
