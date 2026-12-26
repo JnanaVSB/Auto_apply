@@ -4,10 +4,11 @@ from dataclasses import replace
 
 import pytest
 import sqlcipher3
+from test_boards import boxed, greenhouse_job, pay_input
 
 from app import jobs, tracker
 from app.config import RoleSettings
-from app.sources import Job, Pay, gh_jid_of
+from app.sources import Job, Pay, gh_jid_of, greenhouse
 from app.submit import fills
 
 ROLES = jobs.Roles.from_settings(
@@ -1130,13 +1131,17 @@ def test_a_source_with_no_figure_never_clears_one(conn):
     assert rows(conn, PAY_COLUMNS) == [(85000.0, 120000.0, "USD", "year", 85000.0)]
 
 
-def test_new_pay_counts_as_an_update_and_never_sends_the_job_back_to_scoring(conn):
-    jobs.save(conn, "greenhouse:acme", [job(pay=YEARLY)], ROLES, NOW)
+def stage_a_checked(conn):
     with conn:
         conn.execute(
             "INSERT INTO stage_a (job_id, setup, keywords, job_skills, shared_skills, meaning, title_only, passed, "
             "checked_on) SELECT id, 'fp', '[]', 0, '[]', 0.5, 0, 1, 'now' FROM jobs"
         )
+
+
+def test_new_pay_counts_as_an_update_and_never_sends_the_job_back_to_scoring(conn):
+    jobs.save(conn, "greenhouse:acme", [job(pay=YEARLY)], ROLES, NOW)
+    stage_a_checked(conn)
     assert jobs.save(conn, "greenhouse:acme", [job(pay=OTHER_YEARLY)], ROLES, LATER).updated == 1
     assert rows(conn, "salary_min") == [(90000.0,)]
     assert conn.execute("SELECT changed FROM stage_a").fetchall() == [(0,)]
@@ -1203,3 +1208,43 @@ def test_a_long_text_saved_before_the_cap_stays_when_the_board_changes_it_but_st
         conn.execute("UPDATE jobs SET description = ?", (LONG,))
     jobs.save(conn, "greenhouse:acme", [job(description="changed " * 20_000)], ROLES, LATER)
     assert rows(conn, "description") == [(LONG,)]  # the accepted trade-off (Manager 9): never shortened
+
+
+BOXED_ROW = ("Annual Pay Range: $165,000–$210,000 USD", 165000.0, 210000.0, "USD", "year", 165000.0)
+
+
+def test_a_greenhouse_pay_box_is_saved_with_its_figures_and_reading_it_again_changes_nothing(conn):
+    jobs.save(conn, "greenhouse:acme", [boxed(pay_input())], ROLES, NOW)
+    assert rows(conn, f"salary, {PAY_COLUMNS}") == [BOXED_ROW]
+    again = jobs.save(conn, "greenhouse:acme", [boxed(pay_input())], ROLES, LATER)
+    assert (again.new, again.updated) == (0, 0)
+    assert rows(conn, f"salary, {PAY_COLUMNS}") == [BOXED_ROW]
+
+
+def test_a_later_greenhouse_reply_without_the_box_keeps_the_salary_and_figures(conn):
+    jobs.save(conn, "greenhouse:acme", [boxed(pay_input())], ROLES, NOW)
+    unboxed, _ = greenhouse.parse({"jobs": [greenhouse_job()]}, "acme")
+    assert jobs.save(conn, "greenhouse:acme", unboxed, ROLES, LATER).updated == 1  # the same job, its text now shorter
+    assert rows(conn, f"salary, {PAY_COLUMNS}") == [BOXED_ROW]
+
+
+@pytest.mark.parametrize("board_first", [True, False])
+@pytest.mark.parametrize(
+    "listed",
+    [simplify_job(), feed_job(salary="USD 90,000–95,000 per year", pay=OTHER_YEARLY)],  # the real list states no pay
+)
+def test_the_greenhouse_pay_box_owns_the_line_and_figures_over_a_list_in_either_order(conn, listed, board_first):
+    found = boxed(pay_input())
+    entries = [found, replace(listed, title=found.title)]
+    for entry in entries if board_first else reversed(entries):
+        jobs.save(conn, entry.source, [entry], ROLES, NOW)
+    assert rows(conn, f"salary, {PAY_COLUMNS}") == [BOXED_ROW]  # one row: the two joined
+
+
+def test_pay_newly_read_from_a_greenhouse_box_never_sends_the_job_back_to_scoring(conn):
+    found = boxed(pay_input())
+    jobs.save(conn, "greenhouse:acme", [replace(found, salary=None, pay=None)], ROLES, NOW)  # before boxes were read
+    stage_a_checked(conn)
+    assert jobs.save(conn, "greenhouse:acme", [found], ROLES, LATER).updated == 1
+    assert rows(conn, f"salary, {PAY_COLUMNS}") == [BOXED_ROW]
+    assert conn.execute("SELECT changed FROM stage_a").fetchall() == [(0,)]
