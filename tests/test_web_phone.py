@@ -534,7 +534,8 @@ def test_settings_has_one_link_to_the_phone_page_on_both_addresses(laptop, phone
     cookie, _ = phone_login(phone)
     log_in(laptop)
     for page in (laptop.get("/settings"), phone.get("/settings", headers=cookie)):
-        assert page.text.count(f'href="{SETTINGS}"') == 1
+        assert page.text.count(f'class="set-row set-link" href="{SETTINGS}"') == 1
+        assert page.text.count(f'href="{SETTINGS}"') == 2  # that row and its search result, nothing else
 
 
 def test_the_login_page_says_where_to_reset_a_forgotten_password(either):
@@ -819,7 +820,7 @@ def test_the_phone_lists_and_removes_a_saved_key_and_never_sees_it_or_its_name(p
 def test_settings_on_the_phone_links_to_the_usajobs_key_page_like_the_laptop(phone, settings):
     cookie, _ = phone_login(phone)
     page = phone.get("/settings", headers=cookie)
-    assert page.text.count(f'href="{usajobs_settings.PAGE}"') == 2  # the feed's hint and the index's row
+    assert page.text.count(f'href="{usajobs_settings.PAGE}"') == 3  # the feed's hint, the tab's row, the search result
     assert "USAJobs key on the laptop" not in words(page)
 
 

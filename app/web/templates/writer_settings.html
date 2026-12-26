@@ -98,7 +98,7 @@
 </form>
 {% endfor %}
 
-<h2>Spending and resume</h2>
+<h2 id="limits">Spending and resume</h2>
 <form method="post" action="/settings/limits" class="stacked">{{ csrf_field() }}
   <p class="hint">A paid call is sent only if its largest possible cost still fits within both limits. Set the same
     monthly limit on your Anthropic and OpenAI accounts too.</p>

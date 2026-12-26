@@ -1,7 +1,8 @@
-"""Settings' map, its index on the landing and the group headings over the form: every place in Settings reachable
-from one page, and a way back to the map from anywhere on it. Made-up settings only."""
+"""Settings' map, its eight tabs on the Settings page and the search over them: every place in Settings reachable from
+one page, and each settings page saying where it sits. Made-up settings only."""
 
 import re
+from html import escape
 from types import SimpleNamespace
 
 import pytest
@@ -12,12 +13,15 @@ from test_web_settings import save, settings_file  # noqa: F401 (settings_file i
 from app.config import ExportSettings, load_config
 from app.web import main, queries, settings_map
 
-TEMPLATE = (main.HERE / "templates" / "settings.html").read_text(encoding="utf-8")
-GROUPS = settings_map.GROUPS
-ENTRIES = [entry for group in GROUPS for entry in group.entries]
-INDEX = '<nav class="settings-index" id="map" aria-label="All settings">'
+SECTION = r'<section (?:class="set-group" )?id="(\w+)">'  # a group of rows, or a section not yet laid out as rows
+TABS = settings_map.TABS
+ENTRIES = [entry for tab in TABS for entry in tab.entries]
+PAGES = [entry for tab in TABS for entry in tab.pages]
 SIDE = {"/settings/gmail/connect", "/settings/gmail/callback", "/settings/export/status", "/settings/plugin/download"}
-ROW = re.compile(r'<li><a href="([^"]+)"[^>]*><span>([^<]+)(.*?)</a></li>', re.S)
+FORM = '<form method="post" action="/settings?tab='
+LOOK = '<section class="set-group" id="look">'
+LINK = re.compile(r'<a class="set-row set-link" href="([^"]+)">(.*?)</a>', re.S)
+RESULT = re.compile(r'<li role="option" id="[\w-]+"><a href="([^"]+)" data-tab="([\w-]+)" data-find="([^"]+)">')
 FINISHED = "INSERT OR REPLACE INTO welcome (id, reached, finished_on) VALUES (1, 7, '2026-11-20T10:00:00+00:00')"
 
 
@@ -25,24 +29,32 @@ def pages(app):
     return {route.path for route in app.routes if "GET" in getattr(route, "methods", ()) and "{" not in route.path}
 
 
-def index(page):
-    return page.partition(INDEX)[2].partition("</nav>")[0]
+def links(page):
+    """Each link row: its address, its words, its state and what it says only the laptop can do."""
+    found = {}
+    for address, inside in LINK.findall(page):
+        words, state, hint = (
+            re.search(rf'<span class="{name}">([^<]+)</span>', inside) for name in ("set-name", "state", "hint")
+        )
+        found[address] = (words[1], state and state[1], hint and hint[1])
+    return found
 
 
-def rows(found):
-    """Each row of the index: its address, its words, the words a screen reader hears after them, and its state."""
-    out = {}
-    for address, words, rest in ROW.findall(found):
-        state = re.search(r'<span class="state"><span class="sr-only">: </span>([^<]+)</span>', rest)
-        out[address] = (words, rest, state[1] if state else None)
-    return out
+def panels(page):
+    """Each panel's slug, and whether it is hidden."""
+    found = re.findall(r'<div class="set-panel" id="tab-([\w-]+)" data-tab="\1"( hidden)?>', page)
+    return {slug: bool(hidden) for slug, hidden in found}
 
 
-def test_every_entry_leads_somewhere_real(client):
-    sections = set(re.findall(r'<section id="(\w+)">', TEMPLATE))
+def test_every_entry_leads_somewhere_real(client, settings_file):  # noqa: F811
+    log_in(client)
+    sections = set(re.findall(SECTION, client.get("/settings").text))
+    writer = (main.HERE / "templates" / "writer_settings.html").read_text(encoding="utf-8")
     for entry in ENTRIES:
         path, _, anchor = entry.address.partition("#")
-        assert path in pages(client.app) and (not anchor or anchor in sections), entry
+        assert path in pages(client.app), entry
+        if anchor:
+            assert anchor in sections if path == "/settings" else f'id="{anchor}"' in writer, entry
 
 
 def test_no_settings_page_is_left_out_of_the_map(client):
@@ -50,109 +62,146 @@ def test_no_settings_page_is_left_out_of_the_map(client):
     assert settings_pages | {"/boards", "/welcome", "/setup"} <= {entry.address for entry in ENTRIES}
 
 
-def test_the_form_sits_under_the_map_s_group_headings_in_the_right_order():
-    in_form = [entry.address.partition("#")[2] for entry in ENTRIES if entry.in_form]
-    assert re.findall(r'<section id="(\w+)">', TEMPLATE) == [*in_form, "look"]
-    assert TEMPLATE.count('<form method="post" action="/settings"') == 1 and TEMPLATE.count("Save settings") == 1
-    heads = re.findall(r'<div class="group-head" id="group-([\w-]+)"><h2>([^<]+)</h2> <a href="#map">', TEMPLATE)
-    assert heads == [(group.slug, group.name) for group in GROUPS if group.in_form or group.name == "This browser"]
-    # h1 the page, h2 a group, h3 a section, h4 a part of one; no two headings say the same
-    found = re.findall(r"<h([1-6])[^>]*>([^<]+)</h\1>", TEMPLATE)
-    assert [level for level, _ in found][:3] == ["1", "2", "3"] and len({words for _, words in found}) == len(found)
-    titles = dict(re.findall(r'<section id="(\w+)">\s*<h3>([^<]+)</h3>', TEMPLATE))
-    for entry in ENTRIES:  # each row lands on a heading with its own words
+def test_each_section_sits_in_its_tab_s_panel_and_there_is_one_form_and_one_save(client, settings_file):  # noqa: F811
+    log_in(client)
+    page = client.get("/settings").text
+    assert list(panels(page)) == [tab.slug for tab in TABS]
+    for tab, panel in zip(TABS, page.split('<div class="set-panel" ')[1:], strict=True):
+        sections = [e.address.partition("#")[2] for e in tab.entries if e.address.startswith("/settings#")]
+        assert re.findall(SECTION, panel) == sections, tab.slug
+        assert f"<h2>{escape(tab.name)}</h2>" in panel
+    assert page.count(FORM) == 1 and page.count("Save settings") == 1
+    general, _, form = page.partition(FORM)
+    assert LOOK in general and LOOK not in form  # Look keeps its own forms
+    titles = dict(re.findall(SECTION + r"\s*<h3>([^<]+)</h3>", page))
+    for entry in ENTRIES:  # each section has a heading with its entry's words
         if entry.address.startswith("/settings#"):
             assert titles[entry.address.partition("#")[2]] == entry.words, entry
+    words = [words for _, words in re.findall(r"<h([1-6])[^>]*>([^<]+)</h\1>", page.partition("<main")[2])]
+    assert words[0] == "Settings" and len(set(words)) == len(words)  # no two headings say the same
 
 
-def test_the_landing_opens_with_the_index_and_its_states(client, settings_file):  # noqa: F811
+def test_every_page_of_the_map_has_a_link_row_with_its_state(client, settings_file):  # noqa: F811
     log_in(client)
     page = client.get("/settings").text
-    found = rows(index(page))
-    assert [entry.address.replace("/settings#", "#") for entry in ENTRIES] == list(found)
-    assert re.findall(r'<p class="group-name">([^<]+)</p>', index(page)) == [group.name for group in GROUPS]
-    states = {address: state for address, (_, _, state) in found.items()}
+    found = links(page)
+    assert list(found) == [entry.address for entry in PAGES]
+    assert [words for words, _, _ in found.values()] == [entry.words for entry in PAGES]
+    states = {address: state for address, (_, state, _) in found.items()}
     assert states["/settings/phone"] == "Off" and states["/settings/plugin"] == "None added"
-    assert states["/settings/gmail"] == "Not connected" and states["#stopped"] == "None"
-    assert states["/settings/export"] == "Off" and states["/settings/writer"] in ("Chosen", "None chosen")
-    assert "main laptop" not in index(page)  # what only the laptop can do is said on the phone address only
-    assert page.index(INDEX) < page.index('<form method="post" action="/settings"')
+    assert states["/settings/gmail"] == "Not connected" and states["/settings/export"] == "Off"
+    assert states["/settings/writer"] in ("Chosen", "None chosen")
+    assert states["/usage"] == "$0.00 this month" and states["/failed-tries"] is None
+    assert states["/settings/writer#limits"] == "$15 a day, $150 a month"
+    assert not any(hint for _, _, hint in found.values())  # what only the laptop can do: on the phone address only
 
 
-def test_a_row_says_whether_it_jumps_down_or_opens_a_page(client, settings_file):  # noqa: F811
+@pytest.mark.parametrize(
+    ("query", "shown"),
+    [("", "general"), ("?tab=nothing", "general"), ("?tab=scoring-ai", "scoring-ai"), ("?tab=advanced", "advanced")],
+)
+def test_only_the_chosen_tab_s_panel_shows(client, settings_file, query, shown):  # noqa: F811
     log_in(client)
-    found = index(client.get("/settings").text)
-    assert '<a href="#roles" class="down"><span>Roles<span class="sr-only">, on this page</span>' in found
-    assert '<a href="/settings/plugin"><span>Browser plugin' in found  # a page of its own: the chevron, no class
-    for address, (_, rest, _) in rows(found).items():
-        assert ("on this page" in rest) == address.startswith("#"), address
+    page = client.get(f"/settings{query}").text
+    assert panels(page) == {tab.slug: tab.slug != shown for tab in TABS}
+    assert re.findall(r'<a href="/settings\?tab=([\w-]+)" data-tab="\1" aria-current="page">', page) == [shown]
+    hidden = " hidden" if shown == "general" else ""  # General stands outside the form
+    assert f'{FORM}{shown}" class="set-form" id="settings-form" data-unsaved{hidden}>' in page
 
 
-def test_the_way_back_to_the_map_is_always_at_hand(client, settings_file):  # noqa: F811
+def test_the_search_lists_every_entry_outside_every_form(client, settings_file):  # noqa: F811
     log_in(client)
     page = client.get("/settings").text
-    stays = '<a class="button to-map" href="#map"><span aria-hidden="true">↑</span> All settings</a>'
-    assert page.count(stays) == 1 and page.index(stays) < page.index('<form method="post" action="/settings"')
-    assert page.count('</h2> <a href="#map">All settings</a>') == 7  # beside every group heading over the form
-    css = (main.HERE / "static" / "app.css").read_text(encoding="utf-8")
-    assert ".to-map { position: sticky; top: var(--stick);" in css  # under the cost bar, whatever the layout
+    results = RESULT.findall(page.partition("data-search-list")[2].partition("</ul>")[0])
+    wanted = [
+        (entry.address.replace("/settings#", f"/settings?tab={tab.slug}#"), tab.slug)
+        for tab in TABS
+        for entry in tab.entries
+    ]
+    assert [(address, slug) for address, slug, _ in results] == wanted
+    assert all(words.startswith(escape(e.words.lower())) for e, (_, _, words) in zip(ENTRIES, results, strict=True))
+    main_part = page.partition("<main")[2]  # the menu's Log out form stands before it
+    assert main_part.index("data-search-list") < main_part.index('<nav class="set-tabs"') < main_part.index("<form")
+
+
+def test_the_settings_page_alone_loads_its_styles_and_script(client, settings_file):  # noqa: F811
+    log_in(client)
+    head = client.get("/settings").text.partition("</head>")[0]
+    for asset in ("/static/settings.css", "/static/settings.js"):
+        assert asset in head and client.get(asset).status_code == 200
+        assert asset not in client.get("/summary").text
 
 
 def test_leaving_with_unsaved_typing_asks_first(client, settings_file):  # noqa: F811
     log_in(client)
     page = client.get("/settings").text
-    assert 'action="/settings" class="stacked grouped" id="settings-form" data-unsaved>' in page
+    assert 'id="settings-form" data-unsaved' in page
     assert '<script src="/static/unsaved.js" defer></script>' in page
 
 
-def test_after_a_save_the_message_leads_back_to_the_form(client, settings_file):  # noqa: F811
+def test_a_refused_save_keeps_the_tab_and_the_typing(client, settings_file):  # noqa: F811
     log_in(client)
-    refused = save(client, collect_every_hours="200").text
+    token = re.search(r'name="csrf_token" value="([^"]+)"', client.get("/settings").text)[1]
+    typed = {"csrf_token": token, "collect_every_hours": "200", "keywords": "typed words"}
+    refused = client.post("/settings?tab=automation", data=typed).text
     assert re.search(r'Not saved: [^\n]+ <a href="#settings-form">Back to the form</a>', refused)
+    assert not panels(refused)["automation"] and f'{FORM}automation"' in refused
+    assert 'value="200"' in refused and "typed words</textarea>" in refused
     assert '<a href="#settings-form">Back to the form</a>' in save(client, collect_every_hours="6").text
 
 
 def test_through_the_phone_address_the_laptop_only_places_say_so(phone, settings_file):  # noqa: F811
     cookie, _ = phone_login(phone)
-    found = index(phone.get("/settings", headers=cookie).text)
-    for words in ("Connect it on the main laptop", "Change the address on the main laptop", "Runs on the main laptop"):
-        assert f'<span class="hint"><span class="sr-only">: </span>{words}</span>' in found
-    assert rows(found)["/settings/phone"][2] == "On"  # the phone address is on
+    found = links(phone.get("/settings", headers=cookie).text)
+    assert {address: hint for address, (_, _, hint) in found.items() if hint} == {
+        "/settings/gmail": "Connect it on the main laptop",
+        "/settings/phone": "Change the address on the main laptop",
+        "/settings/export": "Runs on the main laptop",
+    }
+    assert found["/settings/phone"][1] == "On"  # the phone address is on
 
 
 def test_a_damaged_settings_file_still_leads_to_the_pages_that_don_t_need_it(client, settings_file):  # noqa: F811
     settings_file.write_text("data_dir: [unclosed\n", encoding="utf-8")
     log_in(client)
-    found = rows(index(client.get("/settings").text))
-    assert {"/settings/plugin", "/settings/phone", "/setup", "#look"} <= set(found)
-    assert not [address for address in found if address.startswith("#") and address != "#look"]  # no form there
+    page = client.get("/settings?tab=integrations").text
+    assert {"/settings/plugin", "/settings/phone", "/setup"} <= set(links(page)) and LOOK in page
+    assert FORM not in page and list(panels(page)) == [tab.slug for tab in TABS] and not panels(page)["integrations"]
+    found = [address for address, _, _ in RESULT.findall(page)]  # no section of the missing form is searched
+    assert [address for address in found if "#" in address] == [
+        "/settings?tab=general#look",
+        "/settings/writer#limits",
+    ]
 
 
-PAGES = [entry.address for entry in ENTRIES if entry in [page for group in GROUPS for page in group.pages]]
+NO_PLACE = settings_map.OWN_MENU | {"/settings/writer#limits"}  # own menu entries, and a part of the Writer's page
 
 
-@pytest.mark.parametrize("address", [page for page in PAGES if page not in settings_map.OWN_MENU])
+@pytest.mark.parametrize("address", [entry.address for entry in PAGES if entry.address not in NO_PLACE])
 def test_every_page_of_the_map_says_where_it_sits(client, settings_file, conn, address):  # noqa: F811
     with conn:
         conn.execute(FINISHED)  # About you sits in Settings once the setup is finished
     log_in(client)
     page = client.get(address).text
-    group = next(group for group in GROUPS if address in [entry.address for entry in group.entries])
+    tab = next(tab for tab in TABS if address in [entry.address for entry in tab.entries])
     crumb = '<a href="/settings">Settings</a> <span aria-hidden="true">›</span>'
-    assert f'aria-label="Breadcrumb">{crumb}\n  <a href="/settings#map-{group.slug}">{group.name}</a></nav>' in page
-    places = page.partition(f'<nav aria-label="Settings: {group.name}">')[2].partition("</nav>")[0]
-    sections = [f"/settings#group-{group.slug}"] if group.in_form else []
-    wanted = ["/settings", *sections, *(entry.address for entry in group.pages)]
-    assert re.findall(r'href="([^"]+)"', places) == wanted  # pages of their own only, and the group's sections once
+    back = f"/settings?tab={tab.slug}"
+    assert f'aria-label="Breadcrumb">{crumb}\n  <a href="{back}">{escape(tab.name)}</a></nav>' in page
+    places = page.partition(f'<nav aria-label="Settings: {escape(tab.name)}">')[2].partition("</nav>")[0]
+    sections = [back] if len(tab.pages) < len(tab.entries) else []
+    wanted = ["/settings", *sections, *(entry.address for entry in tab.pages)]
+    assert re.findall(r'href="([^"]+)"', places) == wanted  # pages of their own only, and the tab's sections once
     assert f'href="{address}" aria-current="page"' in places and places.count("aria-current") == 1
     assert "Back to Settings" not in page
 
 
 def test_boards_keeps_its_own_place_and_the_setup_lights_settings(client, settings_file, conn):  # noqa: F811
     log_in(client)
-    boards = client.get("/boards").text
-    assert 'class="crumb"' not in boards and re.search(r'<a href="/boards"[^>]*aria-current="page"', boards)
-    assert '<a href="/boards"><span>Boards' in index(client.get("/settings").text)  # still a row of the map
+    for address in ("/boards", "/usage", "/failed-tries"):
+        page = client.get(address).text
+        assert 'class="crumb"' not in page, address
+    assert re.search(r'<a href="/boards"[^>]*aria-current="page"', client.get("/boards").text)
+    assert "/boards" in links(client.get("/settings").text)  # still a row of the map
     for address in ("/setup", "/welcome/1"):
         assert re.search(r'<a href="/settings"[^>]*aria-current="page"', client.get(address).text), address
 
@@ -169,8 +218,29 @@ def test_about_you_is_a_step_of_the_setup_until_it_is_finished(client, settings_
     assert "<h1>About you</h1>" in later and 'aria-label="Breadcrumb"' in later
 
 
+@pytest.mark.parametrize(
+    ("macro", "values", "control"),
+    [
+        ("switch", {"on": True}, 'class="set-switch" role="switch" id="set-fern" name="fern" value="on"'),
+        ("segmented", {"options": [("a", "Ay")], "value": "a"}, 'type="radio" name="fern" value="a" checked'),
+        ("select", {"options": [("a", "Ay")], "value": "a"}, '<select id="set-fern" name="fern"'),
+        ("number", {"value": 0, "unit": "days"}, 'aria-describedby="set-fern-about set-fern-unit"'),
+        ("text", {"value": "<Pip>"}, 'value="&lt;Pip&gt;"'),
+        ("area", {"value": "<Pip>"}, ">&lt;Pip&gt;</textarea>"),
+    ],
+)
+def test_each_control_of_the_parts_is_labelled_described_and_keeps_its_limits(macro, values, control):
+    parts = main.templates.env.get_template("settings_ui.html").module
+    made = getattr(parts, macro)("fern", "Fern", "Water it.", id="fern-row", data_leaf=0, **values)
+    assert control in made and 'data_leaf="0"' in made and 'id="fern-row"' in made
+    assert ('for="set-fern"' in made) != ('aria-labelledby="set-fern-name"' in made)  # several radios: one group name
+    assert 'id="set-fern-about">Water it.</p>' in made and "set-fern-about" in made.partition("set-control")[2]
+    if macro == "switch":  # an unticked box sends nothing: the hidden "off" goes first
+        assert made.index('<input type="hidden" name="fern" value="off">') < made.index('type="checkbox"')
+
+
 def states(client, config):
-    """The index's states, worked out in the dashboard's own thread (its database belongs to it)."""
+    """The map's states, worked out in the dashboard's own thread (its database belongs to it)."""
     return client.portal.call(settings_map.states, SimpleNamespace(app=client.app), config)
 
 

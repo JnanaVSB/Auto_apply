@@ -1,0 +1,163 @@
+{# The parts of the Settings pages (classes "set-", styled by static/settings.css, moved by static/settings.js). Every
+   control is native and labelled. A control's macro is its whole row: its name is the field's, its id "set-<name>", its
+   description tied to it; "more" is a fold under the description; "id" is the row's own anchor; other arguments become
+   the control's attributes (min, max, step, maxlength...). Pass marked-up words with {% set words %}...{% endset %}. #}
+
+{# The title, the search over every setting (shown by the script) and the tabs. Without the main form (a damaged settings
+   file), its sections aren't searched. Outside every form. #}
+{% macro head(tabs, chosen, form_there) %}
+<div class="set-head">{# not a header element: test_web_security takes any template starting a tag that way for a whole page #}
+  <div>
+    <h1>Settings</h1>
+    <p class="set-sub">How auto_apply finds, scores, writes and tracks your applications.</p>
+  </div>
+  <div class="set-find" data-search hidden>
+    <input type="search" aria-label="Search settings" placeholder="Search settings" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="set-results">
+    <ul id="set-results" data-search-list role="listbox" hidden>
+      {% for tab in tabs %}
+      {% for entry in tab.entries if form_there or not entry.in_form %}
+      <li role="option" id="set-result-{{ tab.slug }}-{{ loop.index }}"><a href="{{ entry.address | replace('/settings#', '/settings?tab=' ~ tab.slug ~ '#') }}" data-tab="{{ tab.slug }}" data-find="{{ (entry.words ~ ' ' ~ entry.find) | lower }}">{{ entry.words }} <span>{{ tab.name }}</span></a></li>
+      {% endfor %}
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+<nav class="set-tabs" aria-label="Settings categories">
+  {% for tab in tabs %}
+  <a href="/settings?tab={{ tab.slug }}" data-tab="{{ tab.slug }}"{% if tab.slug == chosen %} aria-current="page"{% endif %}>{{ tab.name }}</a>
+  {% endfor %}
+</nav>
+{% endmacro %}
+
+{% macro category(tab) %}
+<div class="set-cat">
+  <h2>{{ tab.name }}</h2>
+  <p>{{ tab.line }}</p>
+</div>
+{% endmacro %}
+
+{# One tab's panel: its head, what the caller puts in it, then a link row for each of its pages. #}
+{% macro panel(tab, chosen, states, remote) %}
+<div class="set-panel" id="tab-{{ tab.slug }}" data-tab="{{ tab.slug }}"{% if tab.slug != chosen %} hidden{% endif %}>
+  {{ category(tab) }}
+  {% if caller %}{{ caller() }}{% endif %}
+  {% if tab.pages %}
+  <div class="set-rows set-links">
+    {% for entry in tab.pages %}
+    {{ link_row(entry, states.get(entry.address), entry.laptop if remote else "") }}
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro group(title, id="") %}
+<section class="set-group"{% if id %} id="{{ id }}"{% endif %}>
+  <h3>{{ title }}</h3>
+  <div class="set-rows">{{ caller() }}</div>
+</section>
+{% endmacro %}
+
+{# What removes or disconnects, set apart from the rest. #}
+{% macro danger_zone(title="Danger zone") %}
+<section class="set-group set-danger">
+  <h3>{{ title }}</h3>
+  <div class="set-rows">{{ caller() }}</div>
+</section>
+{% endmacro %}
+
+{# A name and short description beside the caller's control. "control": the control's id, which the name labels
+   (grouped: several radios, which point at the name instead). #}
+{% macro row(name, description="", control="", id="", more="", grouped=false, wide=false) %}
+<div class="set-row{% if wide %} set-wide{% endif %}"{% if id %} id="{{ id }}"{% endif %}>
+  <div class="set-text">
+    {% if control and not grouped %}<label class="set-name" for="{{ control }}">{{ name }}</label>
+    {% else %}<span class="set-name"{% if control %} id="{{ control }}-name"{% endif %}>{{ name }}</span>{% endif %}
+    {% if description %}<p class="set-desc"{% if control %} id="{{ control }}-about"{% endif %}>{{ description }}</p>{% endif %}
+    {% if more %}<details class="set-more"><summary>More about this</summary><p>{{ more }}</p></details>{% endif %}
+  </div>
+  <div class="set-control">{{ caller() }}</div>
+</div>
+{% endmacro %}
+
+{# In each control below, the other arguments are turned into attributes before "call": inside it, "kwargs" would be
+   the call block's own, and empty. #}
+
+{# The hidden "off" goes first: an unticked box sends nothing, and a refused save must keep it off. #}
+{% macro switch(name, label, description="", on=false, id="", more="") %}
+{% set attrs = kwargs | xmlattr %}
+{% call row(label, description, "set-" ~ name, id, more) %}
+<input type="hidden" name="{{ name }}" value="off">
+<input type="checkbox" class="set-switch" role="switch" id="set-{{ name }}" name="{{ name }}" value="on"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}{% if on %} checked{% endif %}{{ attrs }}>
+{% endcall %}
+{% endmacro %}
+
+{# options: (value, words) pairs #}
+{% macro segmented(name, label, description, options, value, id="", more="") %}
+{% set attrs = kwargs | xmlattr %}
+{% call row(label, description, "set-" ~ name, id, more, grouped=true) %}
+<div class="set-seg" role="radiogroup" aria-labelledby="set-{{ name }}-name"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}>
+  {% for option, words in options %}
+  <label><input type="radio" name="{{ name }}" value="{{ option }}"{% if option == value %} checked{% endif %}{{ attrs }}><span>{{ words }}</span></label>
+  {% endfor %}
+</div>
+{% endcall %}
+{% endmacro %}
+
+{# options: (value, words) pairs #}
+{% macro select(name, label, description, options, value, id="", more="") %}
+{% set attrs = kwargs | xmlattr %}
+{% call row(label, description, "set-" ~ name, id, more) %}
+<select id="set-{{ name }}" name="{{ name }}"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}{{ attrs }}>
+  {% for option, words in options %}
+  <option value="{{ option }}"{% if option == value %} selected{% endif %}>{{ words }}</option>
+  {% endfor %}
+</select>
+{% endcall %}
+{% endmacro %}
+
+{% macro number(name, label, description, value, unit="", id="", more="") %}
+{% set attrs = kwargs | xmlattr %}
+{% call row(label, description, "set-" ~ name, id, more) %}
+{% set about = (["set-" ~ name ~ "-about"] if description else []) + (["set-" ~ name ~ "-unit"] if unit else []) %}
+<input type="number" id="set-{{ name }}" name="{{ name }}" value="{{ value }}"{% if about %} aria-describedby="{{ about | join(' ') }}"{% endif %}{{ attrs }}>
+{% if unit %}<span class="set-unit" id="set-{{ name }}-unit">{{ unit }}</span>{% endif %}
+{% endcall %}
+{% endmacro %}
+
+{% macro text(name, label, description, value, type="text", id="", more="") %}
+{% set attrs = kwargs | xmlattr %}
+{% call row(label, description, "set-" ~ name, id, more) %}
+<input type="{{ type }}" id="set-{{ name }}" name="{{ name }}" value="{{ value }}"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}{{ attrs }}>
+{% endcall %}
+{% endmacro %}
+
+{# The box sits under its name, the whole width. #}
+{% macro area(name, label, description, value, id="", more="") %}
+{% set attrs = kwargs | xmlattr %}
+{% call row(label, description, "set-" ~ name, id, more, wide=true) %}
+<textarea id="set-{{ name }}" name="{{ name }}"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}{{ attrs }}>{{ value }}</textarea>
+{% endcall %}
+{% endmacro %}
+
+{# A whole row that opens a page of its own: what it holds, how it stands and, on the phone, what needs the laptop. #}
+{% macro link_row(entry, state="", hint="") %}
+<a class="set-row set-link" href="{{ entry.address }}">
+  <span class="set-text">
+    <span class="set-name">{{ entry.words }}</span>
+    <span class="set-desc">{{ entry.line }}</span>
+    {% if hint %}<span class="hint">{{ hint }}</span>{% endif %}
+  </span>
+  {% if state %}<span class="state">{{ state }}</span>{% endif %}
+</a>
+{% endmacro %}
+
+{# At the end of the main form. The script counts the changed fields and shows Cancel; without it, only Save. #}
+{% macro save_bar() %}
+<div class="set-save" data-save-bar>
+  <p data-save-count role="status"></p>
+  <button type="button" data-save-cancel hidden>Cancel</button>
+  <button type="submit" class="primary" data-save>Save settings</button>
+</div>
+<p class="hint set-save-note">Saving rewrites data/config.yaml with these settings; comments you wrote in that file are not kept.</p>
+{% endmacro %}

@@ -1,16 +1,16 @@
-{# Where a settings page sits: "Settings › its group" over its title, then the way back to all of Settings, the group's
-   sections in the main form (one capsule, when it has any) and its pages of their own as capsules, this one lit. The
+{# Where a settings page sits: "Settings › its tab" over its title, then the way back to all of Settings, the tab's
+   sections on the Settings page (one capsule, when it has any) and its pages of their own as capsules, this one lit. The
    map is app/web/settings_map.py; a page it doesn't list gets the title alone. #}
 {% macro place(here) %}
-{% for group in SETTINGS_MAP if group.entries | selectattr("address", "equalto", here) | list %}
+{% for tab in SETTINGS_MAP if tab.entries | selectattr("address", "equalto", here) | list %}
 <nav class="crumb" aria-label="Breadcrumb"><a href="/settings">Settings</a> <span aria-hidden="true">›</span>
-  <a href="/settings#map-{{ group.slug }}">{{ group.name }}</a></nav>
+  <a href="/settings?tab={{ tab.slug }}">{{ tab.name }}</a></nav>
 <h1>{{ caller() }}</h1>
-<nav aria-label="Settings: {{ group.name }}">
+<nav aria-label="Settings: {{ tab.name }}">
   <ul class="places">
     <li><a class="button" href="/settings"><span aria-hidden="true">‹</span> All settings</a></li>
-    {% if group.in_form %}<li><a class="button" href="/settings#group-{{ group.slug }}">{{ group.name }} in Settings</a></li>{% endif %}
-    {% for entry in group.pages %}
+    {% if tab.pages | length < tab.entries | length %}<li><a class="button" href="/settings?tab={{ tab.slug }}">{{ tab.name }} in Settings</a></li>{% endif %}
+    {% for entry in tab.pages %}
     <li><a class="button" href="{{ entry.address }}"{% if entry.address == here %} aria-current="page"{% endif %}>{{ entry.words }}</a></li>
     {% endfor %}
   </ul>

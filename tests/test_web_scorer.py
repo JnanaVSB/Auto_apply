@@ -234,8 +234,9 @@ def scoring_form(**changes):
 def test_the_settings_page_shows_scoring_and_the_ollama_status(client, settings_path):
     text = client.get("/settings").text
     assert "Ollama is running and the model m is downloaded." in text
-    assert 'name="minutes_per_day" type="number" min="1" max="1440" step="1" value="120"' in text  # the default
-    assert 'name="ai_model" maxlength="100" value="qwen3.6:35b-a3b"' in text
+    minutes = 'type="number" id="set-minutes_per_day" name="minutes_per_day" value="120"'  # the default
+    assert f'{minutes} aria-describedby="set-minutes_per_day-about set-minutes_per_day-unit" min="1" max="1440"' in text
+    assert 'name="ai_model" value="qwen3.6:35b-a3b" aria-describedby="set-ai_model-about" maxlength="100"' in text
 
 
 def test_the_settings_page_never_asks_a_cloud_service(client, settings_path, monkeypatch):

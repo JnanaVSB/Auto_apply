@@ -125,12 +125,12 @@ def test_every_listed_picture_has_its_rules_in_the_stylesheet():
 
 def test_settings_shows_the_look_in_use_and_confirms_only_a_change(client):
     text = client.get("/settings").text
-    assert '<option value="G" selected>' in text and '<option value="auto" selected>' in text
+    assert '<option value="G" selected>' in text and 'name="mode" value="auto" checked>' in text
     assert 'value="G" selected>G · Forest and ochre (default)<' in text and ">Teal<" in text
     assert 'value="pines" selected>Pines in fog (default)<' in text and "Background picture" in text
     assert "Look saved for this browser." not in text and "Your own picture is showing instead" not in text
     text = client.get(choose(client, "C", "light", "mist").headers["location"]).text
-    assert '<option value="C" selected>' in text and '<option value="light" selected>' in text
+    assert '<option value="C" selected>' in text and 'name="mode" value="light" checked>' in text
     assert '<option value="mist" selected>' in text
     assert "Look saved for this browser." in text and "Saved." not in text
 
@@ -211,7 +211,7 @@ def test_the_none_words_say_it_clears_the_dimming_too(client):
         "None: the picture as it is, without its dimming (words straight on a bright picture are harder to read)"
     )
     page = client.get("/settings").text
-    assert "None also\n    shows the picture without its dimming" in page and look.TINTS["none"] in page
+    assert "None also shows the picture without its dimming" in page and look.TINTS["none"] in page
 
 
 def test_a_two_part_cookie_gets_the_default_picture_and_tint(client):

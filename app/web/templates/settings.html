@@ -1,7 +1,18 @@
 {% extends "base.html" %}
+{% from "settings_ui.html" import head, panel, group, danger_zone, row, switch, segmented, select, number, text, area,
+  save_bar %}
 {% block title %}Settings{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="/static/settings.css">
+  <script src="/static/settings.js" defer></script>
+{% endblock %}
 {% block content %}
-<h1>Settings</h1>
+{# One panel per tab of the map (app/web/settings_map.py), all sent, only the chosen one shown. General stands outside the
+   main form (Look and your own picture are their own forms); the other seven are inside it, so one Save sends every
+   field and the browser asks before leaving with unsaved typing. #}
+{% set general, discovery, scoring, writing, automation, integrations, usage, advanced = SETTINGS_MAP %}
+<div class="set-page">
+{{ head(SETTINGS_MAP, chosen, not file_problem) }}
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>
@@ -9,245 +20,39 @@
 {% if problem %}<p class="error" role="alert">Not saved: {{ problem }} <a href="#settings-form">Back to the form</a></p>{% endif %}
 {% if saved %}<p class="result" role="status">Saved. Used from the next collection or action.
   <a href="#settings-form">Back to the form</a></p>{% endif %}
-{% include "settings_index.html" %}
-{# Below the index, the settings under the map's group headings: one clear pane per section, one form with one Save
-   (the browser asks before leaving with unsaved typing); Look is its own form. "All settings" stays in view while the
-   form scrolls, and leads back to the index. #}
-<div class="settings">
-<a class="button to-map" href="#map"><span aria-hidden="true">↑</span> All settings</a>
-{% if not file_problem %}
-<form method="post" action="/settings" class="stacked grouped" id="settings-form" data-unsaved>
-  <input type="hidden" name="csrf_token" value="{{ csrf }}">
 
-  <div class="group-head" id="group-finding-jobs"><h2>Finding jobs</h2> <a href="#map">All settings</a></div>
-  <section id="roles">
-  <h3>Roles</h3>
-  <p class="hint">A job is kept when Simplify puts it in one of these categories, or one of the keywords appears as a
-    whole word (capital letters ignored) in its title or description.</p>
-  <label>Simplify categories, one per line <textarea name="simplify_categories" rows="3">{{ form.simplify_categories }}</textarea></label>
-  <label>Keywords, one per line <textarea name="keywords" rows="8">{{ form.keywords }}</textarea></label>
-  </section>
-
-  <section id="lists">
-  <h3>Simplify lists</h3>
-  <p class="hint">Simplify's public GitHub lists (they change name each season). Clear an address to remove that list.</p>
-  {% for number in range(rows) %}
-  <div class="list-row">
-    <label>Address <input name="list_url_{{ number }}" type="url" maxlength="500" value="{{ form.get('list_url_' ~ number, '') }}"></label>
-    <label>Level
-      <select name="list_level_{{ number }}">
-        {% for level in ["intern", "new grad"] %}
-        <option{% if form.get('list_level_' ~ number) == level %} selected{% endif %}>{{ level }}</option>
-        {% endfor %}
-      </select>
-    </label>
-  </div>
-  {% endfor %}
-  </section>
-
-  <section id="boards">
-  <h3>Extra boards</h3>
-  <label>One per line, for example greenhouse:acme (read on every collection, never retired)
-    <textarea name="extra_boards" rows="4">{{ form.extra_boards }}</textarea></label>
-  </section>
-
-  <section id="phonebook">
-  <h3>Phone-book lists</h3>
-  <p class="hint">Other public GitHub job lists the phone book takes company boards from (Simplify's lists are always
-    used). Add only lists whose licence allows it.</p>
-  <label>One address per line, https://raw.githubusercontent.com/...
-    <textarea name="phonebook_lists" rows="3">{{ form.phonebook_lists }}</textarea></label>
-  </section>
-
-  <section id="feeds">
-  <h3>Job feeds</h3>
-  <p class="hint">Read by the phone book. Only board names are kept, never what people wrote.</p>
-  <input type="hidden" name="hacker_news" value="off">{# an unticked box sends nothing; a refused save must keep it #}
-  <label class="tick"><input type="checkbox" name="hacker_news" value="on"{% if form.hacker_news == "on" %} checked{% endif %}> Hacker News' monthly Who is hiring (only the company boards it links to)</label>
-  <p class="hint">Read on every collection. Switching one off closes the jobs only it lists, until you switch it on again.</p>
-  {% for name, label in feeds.items() %}
-  <input type="hidden" name="feed_{{ name }}" value="off">
-  <label class="tick"><input type="checkbox" name="feed_{{ name }}" value="on"{% if form["feed_" ~ name] == "on" %} checked{% endif %}> {{ label }}{% if name == "usajobs" %} (needs your own free key; almost all jobs need US citizenship){% endif %}</label>
-  {% if name == "usajobs" %}
-  <p class="hint">Your key: <a href="/settings/usajobs">Settings → USAJobs key</a>.{% if usajobs_missing %} <strong>Ticked, but USAJobs is skipped until you save your {{ usajobs_missing }}.</strong>{% endif %}</p>
-  {% endif %}
-  {% endfor %}
-  </section>
-
-  <section id="stopped">
-  <h3>Boards you stopped</h3>
-  {% if stopped %}
-  <p class="hint">Never read by a collection until you read them again. Nothing was deleted.</p>
-  <ul>
-    {% for name, since in stopped %}
-    <li>{{ name }} <span class="muted">(since {{ since }})</span>
-      <button type="submit" form="read-{{ loop.index }}">Read again</button></li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="muted">None. To stop reading a board, open one of its jobs and use "Stop reading this board".</p>
-  {% endif %}
-  </section>
-
-  <div class="group-head" id="group-scoring"><h2>Scoring</h2> <a href="#map">All settings</a></div>
-  <section id="scoring">
-  <h3>Scoring rules</h3>
-  {% if scorer.service == "ollama" %}
-  <p class="hint">Nothing leaves this computer: the quick check and the AI both run here.
-    <strong>{{ ollama_line }}</strong></p>
-  {% else %}
-  <p class="hint">Your resume (contact details hidden) and job ads go to {{ scorer_host }} for the AI score; the quick
-    check runs here.</p>
-  {% endif %}
-  <label>Automatic scoring while the dashboard is open
-    <select name="automatic">
-      {% for value, label in [("on", "on: score new, changed and waiting jobs by itself"), ("off", "off: only on request")] %}
-      <option value="{{ value }}"{% if form.automatic == value %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select></label>
-  <label>AI scoring time per day, in minutes (1 to 1440; then it continues the next day)
-    <input name="minutes_per_day" type="number" min="1" max="1440" step="1" value="{{ form.minutes_per_day }}"></label>
-  <label>Ready for preparation from this AI score (0 to 100)
-    <input name="ready_threshold" type="number" min="0" max="100" step="1" value="{{ form.ready_threshold }}"></label>
-  <p class="hint">The quick check passes a job with one of your keywords in its title, or with both of these reached.
-    The Answer key page shows how well they agree with your marks.</p>
-  <label>Meaning match needed (0 to 1)
-    <input name="meaning_threshold" type="number" min="0" max="1" step="0.01" value="{{ form.meaning_threshold }}"></label>
-  <label>Share of the job's skills your resume must have (0 to 1)
-    <input name="skills_threshold" type="number" min="0" max="1" step="0.01" value="{{ form.skills_threshold }}"></label>
-  <label>Extra skills the O*NET list lacks, one per line, written as job ads write them
-    <textarea name="extra_skills" rows="5">{{ form.extra_skills }}</textarea></label>
-  </section>
-
-  <section id="model">
-  <h3>AI model</h3>
-  {% if scorer.service == "ollama" %}
-  <p class="hint">The evaluator scores jobs with Ollama on this computer. Download a model first with
-    <code>ollama pull</code> and its name.</p>
-  <label>Model name <input name="ai_model" maxlength="100" value="{{ form.ai_model }}"></label>
-  <label>Thinking (off is fastest; scoring is a simple task)
-    <select name="ai_thinking">
-      {% for value in ["off", "low", "medium", "high"] %}
-      <option{% if form.ai_thinking == value %} selected{% endif %}>{{ value }}</option>
-      {% endfor %}
-    </select></label>
-  <label>Working size in word-pieces (2048 to 262144; the whole resume and job ad must fit)
-    <input name="ai_context" type="number" min="2048" max="262144" step="1" value="{{ form.ai_context }}"></label>
-  {% else %}
-  <p>Scoring uses <strong>{{ scorer.model }}</strong> at {{ scorer_host }}: change it in
-    <a href="/settings/scoring-model">Settings → Scoring model</a>.</p>
-  {% endif %}
-  </section>
-
-  <div class="group-head" id="group-applying"><h2>Applying</h2> <a href="#map">All settings</a></div>
-  <section id="filling">
-  <h3>Filling forms</h3>
-  <label>Different jobs filled per day (0 = no limit, up to 50; 10 is the default)
-    <input name="fills_per_day" type="number" min="0" max="50" step="1" value="{{ form.fills_per_day }}"></label>
-  <p class="hint">If the browser plugin's key ever got out, together with a recent login, this is how many different
-    jobs' answers it could reach in a day; with 0, any number. Filling a job again on the same day is free and never
-    waits.</p>
-  <label>Pause before filling another job, in minutes (0 = off, up to 60; 2 is the default)
-    <input name="fill_pause_minutes" type="number" min="0" max="60" step="1" value="{{ form.fill_pause_minutes }}"></label>
-  </section>
-
-  <div class="group-head" id="group-tracking-and-e-mail"><h2>Tracking and e-mail</h2> <a href="#map">All settings</a></div>
-  <section id="tracker">
-  <h3>Tracker</h3>
-  <label>Grey out a card in Applied, Online Assessment or Interview after this many days with no change (1 to 365; 21 is
-    the default)
-    <input name="tracker_stale_days" type="number" min="1" max="365" step="1" value="{{ form.tracker_stale_days }}"></label>
-  </section>
-
-  <section id="gmail">
-  <h3>Gmail sync</h3>
-  <p class="hint">Connect your Gmail on <a href="/settings/gmail">Settings → Gmail</a>; these numbers say how it syncs.</p>
-  <label>The first sync reads this many days back (1 to 365; 60 is the default)
-    <input name="gmail_lookback_days" type="number" min="1" max="365" step="1" value="{{ form.gmail_lookback_days }}"></label>
-  <label>Sync every this many minutes while the dashboard is open (0 = off, 5 to 1440; 30 is the default)
-    <input name="gmail_every_minutes" type="number" min="0" max="1440" step="1" value="{{ form.gmail_every_minutes }}"></label>
-  <label>Which e-mails a sync sorts
-    <select name="gmail_read_all">
-      {% for value, label in [("off", "only those with a job sign: from a job system, in a known conversation or with a job word"), ("on", "all my e-mails: for an inbox used only for job hunting")] %}
-      <option value="{{ value }}"{% if form.gmail_read_all == value %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select></label>
-  </section>
-
-  <div class="group-head" id="group-running-on-its-own"><h2>Running on its own</h2> <a href="#map">All settings</a></div>
-  <section id="automatic">
-  <h3>Automatic collection and phone book</h3>
-  <label>Collect every this many hours while the dashboard is open (0 = off, up to 168)
-    <input name="collect_every_hours" type="number" min="0" max="168" step="1" value="{{ form.collect_every_hours }}"></label>
-  <label>Refresh the phone book every this many days while the dashboard is open (0 = off, up to 365)
-    <input name="phonebook_every_days" type="number" min="0" max="365" step="1" value="{{ form.phonebook_every_days }}"></label>
-  </section>
-
-  <section id="politeness">
-  <h3>Politeness</h3>
-  <label>Requests per second to each job site (1 to 5; 1 is polite and the default)
-    <input name="requests_per_second" type="number" min="1" max="5" step="1" value="{{ form.requests_per_second }}"></label>
-  <p class="hint">Each site is read on its own, all at the same time. A higher number makes collections faster but asks
-    more of each site. Common Crawl is always read slowly.</p>
-  </section>
-
-  <div class="group-head" id="group-you-and-your-data"><h2>You and your data</h2> <a href="#map">All settings</a></div>
-  <section id="data">
-  <h3>Data folder</h3>
-  <p><code>{{ form.data_dir }}</code> <span class="muted">(changed only by hand in data/config.yaml)</span></p>
-  </section>
-
-  <div class="save">
-    <button type="submit" class="primary">Save settings</button>
-    <p class="hint">Saving rewrites data/config.yaml with these settings; comments you wrote in that file are not kept.</p>
-  </div>
-</form>
-{% endif %}
-
-<div class="group-head" id="group-this-browser"><h2>This browser</h2> <a href="#map">All settings</a></div>
-<section id="look">
-<h3>Look</h3>
+{% call panel(general, chosen, states, remote) %}
+{% call group("Look", "look") %}
 {% if request.query_params.get("look") == "changed" %}<p class="result" role="status">Look saved for this browser.</p>{% endif %}
-<form method="post" action="/look" class="stacked">
+<form method="post" action="/look">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <p class="hint">Colours, light or dark, the picture behind every page and how dark the glass tiles are, kept in
-    this browser only (not in data/config.yaml). The sign-in page keeps its own picture;
-    "reduce transparency" or "more contrast" on your device switches every picture off.</p>
-  <label>Colours
-    <select name="scheme">
-      {% for value, words in SCHEMES.items() %}
-      <option value="{{ value }}"{% if value == look[0] %} selected{% endif %}>{{ words }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label>Mode
-    <select name="mode">
-      {% for value, words in MODES.items() %}
-      <option value="{{ value }}"{% if value == look[1] %} selected{% endif %}>{{ words }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label>Background picture
-    <select name="picture">
-      {% for value, picture in PICTURES.items() %}
-      <option value="{{ value }}"{% if value == look[2] %} selected{% endif %}>{{ picture.words }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label>Tile tint (on the dark pictures and your own; the morning mountains in light mode keep clear tiles; None also
-    shows the picture without its dimming)
-    <select name="tint">
-      {% for value, words in TINTS.items() %}
-      <option value="{{ value }}"{% if value == look[3] %} selected{% endif %}>{{ words }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  {% if own_field.in_use %}<p class="hint">Your own picture is showing instead of the one chosen here, on every
-    page and in every browser, for as long as it is set. The choice is still saved for this browser and shows
-    as soon as you press "Remove my picture" below.</p>{% endif %}
-  <button type="submit">Use this look</button>
+  {% set about %}Colours, light or dark, the picture behind every page and how dark the glass tiles are, kept in this
+    browser only (not in data/config.yaml). The sign-in page keeps its own picture; "reduce transparency" or
+    "more contrast" on your device switches every picture off.{% endset %}
+  {% call row("This browser", about) %}{% endcall %}
+  {% if own_field.in_use %}
+  {% set about %}Your own picture is showing instead of the one chosen here, on every page and in every browser, for as
+    long as it is set. The choice is still saved for this browser and shows as soon as you press "Remove my picture"
+    below.{% endset %}
+  {% call row("Your choice is waiting", about) %}{% endcall %}
+  {% endif %}
+  {{ select("scheme", "Colours", "", SCHEMES.items(), look[0]) }}
+  {{ segmented("mode", "Mode", "", MODES.items(), look[1]) }}
+  {% call row("Background picture", "", "set-picture") %}
+  <select id="set-picture" name="picture">
+    {% for value, picture in PICTURES.items() %}
+    <option value="{{ value }}"{% if value == look[2] %} selected{% endif %}>{{ picture.words }}</option>
+    {% endfor %}
+  </select>
+  {% endcall %}
+  {% set about %}On the dark pictures and your own; the morning mountains in light mode keep clear tiles;
+    None also shows the picture without its dimming.{% endset %}
+  {{ select("tint", "Tile tint", about, TINTS.items(), look[3]) }}
+  <div class="set-row set-end"><button type="submit">Use this look</button></div>
 </form>
-<h4>Your own picture</h4>
+{% endcall %}
+
+{% call group("Your own picture") %}
 {# own_field: looked up once at the top of base.html, which every whole page starts from #}
 {% set told = request.query_params.get("look") %}
 {% if told == "uploaded" %}<p class="result" role="status">Your picture is in use on every page.</p>
@@ -263,30 +68,214 @@
 {% elif own_field.problem %}
 <p class="error" role="alert">{{ own_field.problem }}</p>
 {% endif %}
+{% set about %}The picture is straightened, shrunk to at most 2560 pixels on its long side with a portrait copy for
+  phones, and rewritten without any hidden information (camera, place, date). It is kept only in your data folder's
+  <code>background</code> folder, never published.{% endset %}
+{% set more %}A file you place there yourself as <code>own.jpg</code>, <code>own.png</code> or <code>own.webp</code>
+  (credit in <code>own.txt</code>) works too; an upload replaces it.{% endset %}
+{% call row("What happens to it", about, more=more) %}{% endcall %}
 {% if own_field.can_upload %}
-<form method="post" action="/background/upload" enctype="multipart/form-data" class="stacked">
+<form method="post" action="/background/upload" enctype="multipart/form-data">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <label>Picture (JPEG, PNG or WebP, up to 15 MB and 40 million pixels, 10 million for WebP) <input type="file" name="picture" accept="image/jpeg,image/png,image/webp" required></label>
-  <label>Credit line, shown at the end of every page <input name="credit" maxlength="300" value="{{ own_field.credit }}"></label>
-  <button type="submit">Use this picture</button>
+  {% call row("Picture", "JPEG, PNG or WebP, up to 15 MB and 40 million pixels, 10 million for WebP.", "set-own-picture") %}
+  <input type="file" id="set-own-picture" name="picture" accept="image/jpeg,image/png,image/webp"
+    aria-describedby="set-own-picture-about" required>
+  {% endcall %}
+  {{ text("credit", "Credit line", "Shown at the end of every page.", own_field.credit, maxlength=300) }}
+  <div class="set-row set-end"><button type="submit">Use this picture</button></div>
 </form>
 {% else %}
 <p class="error" role="alert">Uploading a picture needs Pillow, which this install does not have yet. In the
   <code>auto_apply</code> environment run <code>pip install --require-hashes --no-deps -r requirements-pip.txt</code>,
   then restart the dashboard.</p>
 {% endif %}
-<p class="hint">The picture is straightened, shrunk to at most 2560 pixels on its long side with a portrait copy for
-  phones, and rewritten without any hidden information (camera, place, date). It is kept only in your data folder's
-  <code>background</code> folder, never published. A file you place there yourself as <code>own.jpg</code>,
-  <code>own.png</code> or <code>own.webp</code> (credit in <code>own.txt</code>) works too; an upload replaces it.</p>
+{% endcall %}
+
 {% if own_field.in_use or own_field.problem %}
+{% call danger_zone() %}
+{% call row("Take it off", "Removing deletes only the private copies in that folder.") %}
 <form method="post" action="/background/remove">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <button type="submit" class="quiet">Remove my picture</button>
+  <button type="submit" class="danger">Remove my picture</button>
 </form>
-<p class="hint">Removing deletes only the private copies in that folder.</p>
+{% endcall %}
+{% endcall %}
 {% endif %}
-</section>
+{% endcall %}
+
+{% if file_problem %}
+{% for tab in SETTINGS_MAP[1:] %}
+{{ panel(tab, chosen, states, remote) }}
+{% endfor %}
+{% else %}
+<form method="post" action="/settings?tab={{ chosen }}" class="set-form" id="settings-form" data-unsaved{% if chosen == general.slug %} hidden{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+
+  {% call panel(discovery, chosen, states, remote) %}
+  {% call group("Roles", "roles") %}
+  {% set about %}One per line. A job is kept when Simplify puts it in one of these categories, or one of the keywords
+    appears as a whole word (capital letters ignored) in its title or description.{% endset %}
+  {{ area("simplify_categories", "Simplify categories", about, form.simplify_categories, rows=3) }}
+  {{ area("keywords", "Keywords", "One per line.", form.keywords, rows=8) }}
+  {% endcall %}
+
+  {% call group("Simplify lists", "lists") %}
+  {% for n in range(rows) %}
+  {% set about = "Simplify's public GitHub lists (they change name each season). Clear an address to remove that list." if loop.first else "" %}
+  {% call row("List " ~ loop.index, about, "set-list-" ~ n, grouped=true, wide=true) %}
+  <div class="list-row" role="group" aria-labelledby="set-list-{{ n }}-name"{% if about %} aria-describedby="set-list-{{ n }}-about"{% endif %}>
+    <label>Address <input name="list_url_{{ n }}" type="url" maxlength="500" value="{{ form.get('list_url_' ~ n, '') }}"></label>
+    <label>Level
+      <select name="list_level_{{ n }}">
+        {% for level in ["intern", "new grad"] %}
+        <option{% if form.get('list_level_' ~ n) == level %} selected{% endif %}>{{ level }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+  {% endcall %}
+  {% endfor %}
+  {% endcall %}
+
+  {% call group("Extra boards", "boards") %}
+  {{ area("extra_boards", "Company boards",
+      "One per line, for example greenhouse:acme (read on every collection, never retired).", form.extra_boards, rows=4) }}
+  {% endcall %}
+
+  {% call group("Phone-book lists", "phonebook") %}
+  {% set about %}Other public GitHub job lists the phone book takes company boards from (Simplify's lists are always
+    used). Add only lists whose licence allows it. One address per line, https://raw.githubusercontent.com/...{% endset %}
+  {{ area("phonebook_lists", "List addresses", about, form.phonebook_lists, rows=3) }}
+  {% endcall %}
+
+  {% call group("Job feeds", "feeds") %}
+  {{ switch("hacker_news", "Hacker News' monthly Who is hiring",
+      "Only the company boards it links to. Read by the phone book. Only board names are kept, never what people wrote.",
+      form.hacker_news == "on") }}
+  {% for name, label in feeds.items() %}
+  {% set about %}Read on every collection. Switching it off closes the jobs only it lists, until you switch it on again.
+    {% if name == "usajobs" %}Needs your own free key; almost all jobs need US citizenship.
+    Your key: <a href="/settings/usajobs">Settings → USAJobs key</a>.
+    {% if usajobs_missing %}<strong>Ticked, but USAJobs is skipped until you save your {{ usajobs_missing }}.</strong>{% endif %}{% endif %}{% endset %}
+  {{ switch("feed_" ~ name, label, about, form["feed_" ~ name] == "on") }}
+  {% endfor %}
+  {% endcall %}
+
+  {% call group("Boards you stopped", "stopped") %}
+  {% if stopped %}
+  {% call row("Stopped boards", "Never read by a collection until you read them again. Nothing was deleted.") %}{% endcall %}
+  {% for name, since in stopped %}
+  {% call row(name, "Since " ~ since) %}<button type="submit" form="read-{{ loop.index }}">Read again</button>{% endcall %}
+  {% endfor %}
+  {% else %}
+  {% call row("None", 'To stop reading a board, open one of its jobs and use "Stop reading this board".') %}{% endcall %}
+  {% endif %}
+  {% endcall %}
+  {% endcall %}
+
+  {% call panel(scoring, chosen, states, remote) %}
+  {% call group("Scoring rules", "scoring") %}
+  {% set about %}{% if scorer.service == "ollama" %}Nothing leaves this computer: the quick check and the AI both run here.
+    <strong>{{ ollama_line }}</strong>{% else %}Your resume (contact details hidden) and job ads go to {{ scorer_host }} for the AI score; the quick
+    check runs here.{% endif %}{% endset %}
+  {% call row("Where scoring runs", about) %}{% endcall %}
+  {{ switch("automatic", "Automatic scoring",
+      "While the dashboard is open. On: score new, changed and waiting jobs by itself. Off: only on request.",
+      form.automatic == "on") }}
+  {{ number("minutes_per_day", "AI scoring time per day", "1 to 1440; then it continues the next day.",
+      form.minutes_per_day, "minutes", min=1, max=1440, step=1) }}
+  {{ number("ready_threshold", "Ready for preparation", "From this AI score, 0 to 100.", form.ready_threshold,
+      min=0, max=100, step=1) }}
+  {% set about %}The quick check passes a job with one of your keywords in its title, or with both of these reached.
+    The Answer key page shows how well they agree with your marks.{% endset %}
+  {% call row("Quick check", about) %}{% endcall %}
+  {{ number("meaning_threshold", "Meaning match needed", "0 to 1.", form.meaning_threshold, min=0, max=1, step=0.01) }}
+  {{ number("skills_threshold", "Skills match needed", "Share of the job's skills your resume must have, 0 to 1.",
+      form.skills_threshold, min=0, max=1, step=0.01) }}
+  {{ area("extra_skills", "Extra skills",
+      "Skills the O*NET list lacks, one per line, written as job ads write them.", form.extra_skills, rows=5) }}
+  {% endcall %}
+
+  {% call group("AI model", "model") %}
+  {% if scorer.service == "ollama" %}
+  {% set about %}The evaluator scores jobs with Ollama on this computer. Download a model first with
+    <code>ollama pull</code> and its name.{% endset %}
+  {{ text("ai_model", "Model name", about, form.ai_model, maxlength=100) }}
+  {{ segmented("ai_thinking", "Thinking", "Off is fastest; scoring is a simple task.",
+      [("off", "off"), ("low", "low"), ("medium", "medium"), ("high", "high")], form.ai_thinking) }}
+  {{ number("ai_context", "Working size", "2048 to 262144; the whole resume and job ad must fit.", form.ai_context,
+      "word-pieces", min=2048, max=262144, step=1) }}
+  {% else %}
+  {% set about %}Scoring uses <strong>{{ scorer.model }}</strong> at {{ scorer_host }}: change it in
+    <a href="/settings/scoring-model">Settings → Scoring model</a>.{% endset %}
+  {% call row("Model in use", about) %}{% endcall %}
+  {% endif %}
+  {% endcall %}
+  {% endcall %}
+
+  {{ panel(writing, chosen, states, remote) }}
+
+  {% call panel(automation, chosen, states, remote) %}
+  {% call group("Automatic collection and phone book", "automatic") %}
+  {{ number("collect_every_hours", "Collect every", "While the dashboard is open. 0 = off, up to 168.",
+      form.collect_every_hours, "hours", min=0, max=168, step=1) }}
+  {{ number("phonebook_every_days", "Refresh the phone book every", "While the dashboard is open. 0 = off, up to 365.",
+      form.phonebook_every_days, "days", min=0, max=365, step=1) }}
+  {% endcall %}
+
+  {% call group("Filling forms", "filling") %}
+  {% set more %}If the browser plugin's key ever got out, together with a recent login, this is how many different
+    jobs' answers it could reach in a day; with 0, any number. Filling a job again on the same day is free and never
+    waits.{% endset %}
+  {{ number("fills_per_day", "Different jobs filled per day", "0 = no limit, up to 50; 10 is the default.",
+      form.fills_per_day, "jobs", more=more, min=0, max=50, step=1) }}
+  {{ number("fill_pause_minutes", "Pause before filling another job", "0 = off, up to 60; 2 is the default.",
+      form.fill_pause_minutes, "minutes", min=0, max=60, step=1) }}
+  {% endcall %}
+
+  {% call group("Tracker", "tracker") %}
+  {% set about %}A card in Applied, Online Assessment or Interview turns grey after this many days with no change.
+    1 to 365; 21 is the default.{% endset %}
+  {{ number("tracker_stale_days", "Grey out a card", about, form.tracker_stale_days, "days", min=1, max=365, step=1) }}
+  {% endcall %}
+  {% endcall %}
+
+  {% call panel(integrations, chosen, states, remote) %}
+  {% call group("Gmail sync", "gmail") %}
+  {% set about %}Connect your Gmail on <a href="/settings/gmail">Settings → Gmail</a>; these numbers say how it
+    syncs.{% endset %}
+  {% call row("Your Gmail", about) %}{% endcall %}
+  {{ number("gmail_lookback_days", "The first sync reads back", "1 to 365; 60 is the default.", form.gmail_lookback_days,
+      "days", min=1, max=365, step=1) }}
+  {{ number("gmail_every_minutes", "Sync every", "While the dashboard is open. 0 = off, 5 to 1440; 30 is the default.",
+      form.gmail_every_minutes, "minutes", min=0, max=1440, step=1) }}
+  {% set about %}“With a job sign” sorts only those with a job sign: from a job system, in a known conversation or with a
+    job word. “All” sorts all my e-mails: for an inbox used only for job hunting.{% endset %}
+  {{ segmented("gmail_read_all", "Which e-mails a sync sorts", about,
+      [("off", "With a job sign"), ("on", "All")], form.gmail_read_all) }}
+  {% endcall %}
+  {% endcall %}
+
+  {{ panel(usage, chosen, states, remote) }}
+
+  {% call panel(advanced, chosen, states, remote) %}
+  {% call group("Politeness", "politeness") %}
+  {% set more %}Each site is read on its own, all at the same time. A higher number makes collections faster but asks
+    more of each site. Common Crawl is always read slowly.{% endset %}
+  {{ number("requests_per_second", "Requests per second to each job site", "1 to 5; 1 is polite and the default.",
+      form.requests_per_second, "a second", more=more, min=1, max=5, step=1) }}
+  {% endcall %}
+
+  {% call group("Data folder", "data") %}
+  {% call row("Where your data is kept", "It is changed only by hand in data/config.yaml.", wide=true) %}
+  <code>{{ form.data_dir }}</code>
+  {% endcall %}
+  {% endcall %}
+  {% endcall %}
+
+  {{ save_bar() }}
+</form>
+{% endif %}
 </div>
 {% for name, since in stopped or [] %}
 <form method="post" action="/boards/stop" id="read-{{ loop.index }}">

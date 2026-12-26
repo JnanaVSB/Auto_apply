@@ -40,7 +40,14 @@ def client(client, settings_file):
     return client
 
 
-TICK = '<input type="checkbox" name="hacker_news" value="on"'
+def box(name, ticked=None):
+    """The switch's checkbox as the page has it, up to where "checked" would be; with `ticked`, that too."""
+    start = f'<input type="checkbox" class="set-switch" role="switch" id="set-{name}" name="{name}" value="on"'
+    start += f' aria-describedby="set-{name}-about"'
+    return start if ticked is None else f"{start}{' checked' if ticked else ''}>"
+
+
+TICK = box("hacker_news")
 UNTICKED = '<input type="hidden" name="hacker_news" value="off">'  # an unticked box sends nothing by itself
 TICKED = ["off", "on"]  # what a browser sends for the ticked box: the last value counts
 
@@ -213,31 +220,36 @@ def test_a_refused_save_changes_nothing_and_keeps_what_was_typed(client, setting
     assert not settings_file.with_name("config.yaml.new").exists()
 
 
+def number_box(name, value, low, high):
+    """A number box as the page has it: what it holds and its limits, tied to its description and unit."""
+    start = f'<input type="number" id="set-{name}" name="{name}" value="{value}"'
+    return f'{start} aria-describedby="set-{name}-about set-{name}-unit" min="{low}" max="{high}" step="1">'
+
+
 def test_the_phone_book_schedule_and_requests_per_second_are_saved_and_shown(client, settings_file):
-    assert (
-        'name="phonebook_every_days" type="number" min="0" max="365" step="1" value="30"'
-        in client.get("/settings").text
-    )  # not in the file yet: the default, monthly
-    assert 'name="requests_per_second" type="number" min="1" max="5" step="1" value="1"' in client.get("/settings").text
+    page = client.get("/settings").text
+    assert number_box("phonebook_every_days", 30, 0, 365) in page  # not in the file yet: the default, monthly
+    assert number_box("requests_per_second", 1, 1, 5) in page
     save(client, phonebook_every_days="7", requests_per_second="2", tracker_stale_days="30")
     config = load_config(settings_file)
     assert (config.phonebook_every_days, config.requests_per_second, config.tracker_stale_days) == (7, 2, 30)
-    assert 'name="requests_per_second" type="number" min="1" max="5" step="1" value="2"' in client.get("/settings").text
+    assert number_box("requests_per_second", 2, 1, 5) in client.get("/settings").text
 
 
 def test_the_fill_numbers_are_saved_and_shown(client, settings_file):
     page = client.get("/settings").text
-    assert "Different jobs filled per day (0 = no limit" in page and "Pause before filling another job" in page
+    assert ">Different jobs filled per day</label>" in page and ">Pause before filling another job</label>" in page
+    assert "0 = no limit, up to 50; 10 is the default." in page and "0 = off, up to 60; 2 is the default." in page
     protects = "together with a recent login, this is how many different\n    jobs' answers it could reach in a day"
     assert f"{protects}; with 0, any number." in page  # what the limit protects, and with no limit
-    assert 'name="fills_per_day" type="number" min="0" max="50" step="1" value="10"' in page
-    assert 'name="fill_pause_minutes" type="number" min="0" max="60" step="1" value="2"' in page
+    assert number_box("fills_per_day", 10, 0, 50) in page
+    assert number_box("fill_pause_minutes", 2, 0, 60) in page
     save(client, fills_per_day="5", fill_pause_minutes="0")
     config = load_config(settings_file)
     assert (config.fills_per_day, config.fill_pause_minutes) == (5, 0)
     page = client.get("/settings").text
-    assert 'name="fills_per_day" type="number" min="0" max="50" step="1" value="5"' in page
-    assert 'name="fill_pause_minutes" type="number" min="0" max="60" step="1" value="0"' in page
+    assert number_box("fills_per_day", 5, 0, 50) in page
+    assert number_box("fill_pause_minutes", 0, 0, 60) in page
     save(client, fills_per_day="0")  # no limit, saved from the form
     assert load_config(settings_file).fills_per_day == 0
 
@@ -246,7 +258,9 @@ def test_reading_all_e_mails_is_saved_and_shown(client, settings_file):
     assert not load_config(settings_file).gmail_read_all
     assert "Saved." in save(client, gmail_read_all="on").text
     assert load_config(settings_file).gmail_read_all
-    assert '<option value="on" selected>all my e-mails' in client.get("/settings").text
+    page = client.get("/settings").text
+    assert '<input type="radio" name="gmail_read_all" value="on" checked><span>All</span>' in page
+    assert "all my e-mails: for an inbox used only for job hunting" in page  # what "All" reads
 
 
 def test_phone_book_lists_are_saved_and_shown(client, settings_file):
@@ -260,8 +274,9 @@ def test_hacker_news_is_ticked_when_the_file_does_not_say(client):
     page = client.get("/settings").text
     assert f"{TICK} checked>" in page
     assert page.index(UNTICKED) < page.index(TICK)
-    assert "Hacker News' monthly Who is hiring (only the company boards it links to)" in page
-    assert "Read by the phone book. Only board names are kept, never what people wrote." in page
+    assert ">Hacker News&#39; monthly Who is hiring</label>" in page
+    said = "Only the company boards it links to. Read by the phone book. Only board names are kept, never what people"
+    assert f"{said} wrote." in page
 
 
 @pytest.mark.parametrize(("sent", "kept"), [(TICKED, True), ("off", False)])
@@ -296,14 +311,16 @@ def test_the_next_refresh_does_what_the_box_says(client, conn, settings_file, se
     assert (fetch.HN_API in {request.url.host for request in web.requests}) is asked
 
 
-FEED_BOX = '<input type="checkbox" name="feed_remoteok" value="on"'
+FEED_BOX = box("feed_remoteok")
 NO_FEED = '<input type="hidden" name="feed_remoteok" value="off">'
 
 
 def test_a_feed_is_ticked_when_the_file_does_not_say(client):
     page = client.get("/settings").text
-    assert f"{FEED_BOX} checked> Remote OK</label>" in page
+    assert f"{FEED_BOX} checked>" in page
+    assert '<label class="set-name" for="set-feed_remoteok">Remote OK</label>' in page
     assert page.index(NO_FEED) < page.index(FEED_BOX)
+    assert "Switching it off closes the jobs only it lists, until you switch it on again." in page
 
 
 @pytest.mark.parametrize(("sent", "feeds"), [(TICKED, ["remoteok"]), ("off", [])])
@@ -327,13 +344,10 @@ def test_a_refused_save_keeps_a_feeds_box_as_you_left_it(client):
     assert "Not saved" in text and f"{FEED_BOX}>" in text
 
 
-USAJOBS_BOX = '<input type="checkbox" name="feed_usajobs" value="on"'
-
-
 def test_usajobs_is_off_until_you_tick_it_and_the_page_says_what_it_needs(client):
     page = " ".join(client.get("/settings").text.split())
-    assert f"{USAJOBS_BOX}>" in page and f"{USAJOBS_BOX} checked" not in page
-    assert "(needs your own free key; almost all jobs need US citizenship)" in page
+    assert box("feed_usajobs", ticked=False) in page
+    assert "Needs your own free key; almost all jobs need US citizenship." in page
     assert 'href="/settings/usajobs"' in page
     assert NO_USAJOBS_KEY not in page
 
@@ -421,7 +435,9 @@ def test_settings_lists_stopped_boards_with_read_again(client, data_dir):
     with closing(db.connect(data_dir)) as conn, conn:
         conn.execute("INSERT INTO sources (name, stopped_on) VALUES ('greenhouse:wrongco', '2026-10-22')")
     text = client.get("/settings").text
-    assert "greenhouse:wrongco" in text and "(since 2026-10-22)" in text and "Read again" in text
+    assert ">greenhouse:wrongco</span>" in text and ">Since 2026-10-22</p>" in text
+    assert '<button type="submit" form="read-1">Read again</button>' in text
+    assert "Never read by a collection until you read them again. Nothing was deleted." in text
     form = {"board": "greenhouse:wrongco", "value": "0", "csrf_token": csrf(client)}
     response = client.post("/boards/stop", data=form, follow_redirects=False)
     assert response.headers["location"] == "/settings"
