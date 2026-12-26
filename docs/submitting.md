@@ -12,8 +12,9 @@ The setup page has three steps: **1. Get the plugin**, **2. Load it in Chrome**,
 
 ### 1. Get the plugin
 1. In Chrome, press your picture at the top right, then **Add**, to make a profile (a separate Chrome with its own
-   plugins). Put no other plugin there: it could read what gets filled in. *Good:* a second window opens. This is **the
-   plugin's window**. If Chrome asks you to sign in to a Google account: not needed, carry on without one.
+   plugins). Use it for nothing else: another plugin there could read what gets filled in. *Good:* a second window
+   opens. This is **the plugin's window**. If Chrome asks you to sign in to a Google account: not needed, carry on
+   without one.
 2. Your usual window stays as it is. In the plugin's window, open the dashboard (on the main laptop it is at
    `http://127.0.0.1:8765`, started with `python -m app.web`) and log in once more there. Do all the steps there, and
    press **Open and fill** there too. *Good:* your dashboard, in the plugin's window.
@@ -47,8 +48,8 @@ under the puzzle piece, Chrome's list of plugins at the top right.
 
 ### On another computer
 The dashboard and your data stay on the main laptop. This needs Tailscale (your own private network between your
-devices), set up once with the [phone guide](phone-setup.md), then on the other computer as in
-[second-laptop.md](second-laptop.md). Then, on the other computer:
+devices): set it up on the main laptop with the [phone guide](phone-setup.md) and on the other computer with
+[second-laptop.md](second-laptop.md). Then, on that other computer:
 1. Make a Chrome profile for the plugin alone, as above. *Good:* a second window, the plugin's window.
 2. In it, open the address that **Settings → Phone** shows on the main laptop (it looks like
    `https://laptop.tail0000.ts.net`) and log in. *Good:* your dashboard.

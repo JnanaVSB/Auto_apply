@@ -77,7 +77,7 @@ def test_the_main_laptop_too_says_to_open_this_page_in_the_plugin_s_window(owner
     page = read(owner, f"{PAGE}?step=get")
     assert "Open this page in the plugin&#39;s window" in page
     here = str(owner.base_url).rstrip("/")  # to copy into that window
-    assert f'<code id="page-address" class="address">{here}{PAGE}</code>' in page
+    assert f'<code id="page-address" class="address">{here}{PAGE}?step=get</code>' in page
 
 
 def test_the_added_day_is_this_computer_s_as_the_connected_day_is(owner, conn, monkeypatch):
@@ -199,7 +199,7 @@ def test_through_the_phone_address_the_words_are_for_that_computer(phone):  # no
     }
     assert "These steps are for this other computer" in pages["get"] and "On a Mac" in pages["get"]
     assert "Open this page in the plugin&#39;s window" in pages["get"] and "To add another computer" not in pages["get"]
-    assert f'<code id="page-address" class="address">{PHONE}{PAGE}</code>' in pages["get"]
+    assert f'<code id="page-address" class="address">{PHONE}{PAGE}?step=get</code>' in pages["get"]
     assert 'value="Other computer Chrome"' in pages["connect"]
 
 

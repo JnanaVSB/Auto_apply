@@ -52,9 +52,9 @@
 {% if remote %}
 <p>These steps are for this other computer. A phone can't run the plugin.</p>
 {% endif %}
-{{ line("Make a Chrome profile for the plugin alone", "Your picture at the top right, then Add. A second Chrome window opens: that is the plugin's window. Put no other plugin there: it could read what gets filled in. No Google account needed.") }}
+{{ line("Make a Chrome profile for the plugin alone", "Your picture at the top right, then Add. A second Chrome window opens: that is the plugin's window. Use it for nothing else: another plugin there could read what gets filled in. No Google account needed.") }}
 {# the host is one the gate has checked: this computer, or the phone address #}
-{{ address_row("page-address", "Open this page in the plugin's window", "Copy this address and paste it there. Log in once more, do all the steps in that window, and later press Open and fill there too. Your usual window stays as it is.", ("https" if remote else "http") ~ "://" ~ request.url.netloc ~ "/settings/plugin") }}
+{{ address_row("page-address", "Open this page in the plugin's window", "Copy this address and paste it there. Log in, then paste it once more to come back to these steps. Do them all in that window, and later press Open and fill there too. Your usual window stays as it is.", ("https" if remote else "http") ~ "://" ~ request.url.netloc ~ "/settings/plugin?step=get") }}
 {% call row("Download the plugin", "A zip of the plugin's own program files, the same for everyone: it holds no key, none of your answers and none of your data.") %}
 {{ download }}
 {% endcall %}

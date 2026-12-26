@@ -25,10 +25,10 @@ const WORDS = new Map([
   ["unreached", "A key is kept for another computer, but nothing answers there as a dashboard now, so nothing is sent: start the dashboard there, and check that the computer is awake and that Tailscale is on."],
   ["bad-key", "That doesn't look like a connect code. Copy it again, all of it, from Settings → Browser plugin."],
   ["bad-place", "The address in that code isn't one this plugin will use, so nothing was sent. Copy the code again from Settings → Browser plugin: for another computer it starts like https://laptop.tail0000.ts.net#"],
-  ["kept-elsewhere", "Nothing was sent. This plugin is connected to another computer, and a code without an address is for the dashboard on this computer. To stay with the other computer, open its dashboard here, at the address in its Settings → Phone, and make the code there. To switch to the dashboard on this computer, press Connect again."],
+  ["kept-elsewhere", "Nothing was sent. This plugin is connected to another computer, and a code without an address is for the dashboard on this computer. To stay with the other computer, open its dashboard here, at the address in its Settings → Phone, and make the code there. If that dashboard gives a code without an address, update it first. To switch to the dashboard on this computer, press Connect again."],
   ["not-proven", "The address in that code didn't prove it is the dashboard that made it, so the key wasn't sent and nothing new was kept. Make a new code in your own dashboard, opened here at the address in its Settings → Phone (and update the dashboard if it is older than this plugin)."],
   ["no-permission", "Chrome's permission for that address wasn't given, so nothing new was kept. Press Connect again and allow it."],
-  ["no-dashboard", "Can't reach a dashboard there, so nothing new was kept: start it. For another computer, check that it is awake, that Tailscale is on, and that the code starts with its address: one without is for this computer. To get one with it, make the code in the dashboard opened here at the address in its Settings → Phone."],
+  ["no-dashboard", "Can't reach a dashboard there, so nothing new was kept: start it. For another computer, check that it is awake, that Tailscale is on, and that the code starts with its address: one without is for this computer. To get one with it, make the code in the dashboard opened here at the address in its Settings → Phone. If that dashboard is older than this plugin, update it first."],
   ["no-key", "The dashboard doesn't know that code. Make a new one in Settings → Browser plugin."],
   ["wrong-plugin", "The key belongs to another plugin. Remove that browser in Settings → Browser plugin and add it again."],
   ["old-plugin", "This plugin is too old for the dashboard: update it."],
@@ -89,9 +89,11 @@ async function connect() {
     return;
   }
   const answer = await ask({ do: "pair", key: pasted, place, here: told === pasted }, true);
-  if (answer?.say === "kept-elsewhere") told = pasted;
+  told = answer?.say === "kept-elsewhere" ? pasted : ""; // a yes is only for the answer just given
   // The code is shown once on the dashboard, so it stays in its box for another try on any other answer
   if (answer?.say === "paired") key.value = "";
+  // Connect stays off a moment longer, so a double click can't be that yes
+  if (told) await new Promise((done) => setTimeout(done, 1500));
 }
 
 ask({ do: "paired" });

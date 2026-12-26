@@ -220,8 +220,12 @@ def test_a_key_alone_never_moves_a_plugin_off_another_computer_without_a_second_
     assert pair.index('storage.local.get("place")') < pair.index(stop) < pair.index("await proves(base, key)")
     assert pair.index(stop) < pair.index('send(base, "hello"')  # before the key goes anywhere
     options = code(OPTIONS)
-    assert 'if (answer?.say === "kept-elsewhere") told = pasted;' in options
-    assert options.count("told = ") == 2 and 'let told = "";' in options  # a yes is only for the same key
+    # a yes is only for the same key, right after that answer; Connect is still off for a double click
+    press = options.partition("async function connect() {")[2]
+    assert options.count("told = ") == 2 and 'let told = "";' in options
+    assert 'told = answer?.say === "kept-elsewhere" ? pasted : "";' in press
+    assert "if (told) await new Promise((done) => setTimeout(done, 1500));" in press
+    assert options.index('part("connect").disabled = true;') < options.index("await connect();")
     said = re.search(r'\["kept-elsewhere", "(.*)"\]', options)[1]
     assert said.startswith("Nothing was sent.") and "press Connect again" in said
 
