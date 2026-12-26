@@ -55,7 +55,12 @@ main:has(> .set-page) { max-width: 72rem; margin-inline: auto; }
 /* app.css fades main's children in; a fading parent would switch the panels' blur off (the id outranks that rule) */
 #main > .set-page { animation: none; }
 .set-page [id] { scroll-margin-top: calc(var(--settings-stick) + var(--settings-tab) + var(--settings-section)); }
-.set-form :is(input, select, textarea) { scroll-margin-bottom: 6rem; }  /* never focused behind the save bar */
+/* Nothing is focused behind the sticky tabs (whose own links are left alone) or the save bar. The bar's room is the
+   page's, not each control's: a text box scrolls to its typing cursor, past the box's own margin. */
+.set-page :is(a, button, input, select, textarea, summary):where(:not(.set-tabs *, .set-find *)) {
+  scroll-margin-top: calc(var(--settings-stick) + var(--settings-tab) + var(--settings-section)); }
+:root { scroll-padding-bottom: 6rem; }
+.set-page .set-save button { scroll-margin-bottom: -6rem; }  /* the bar itself is in that room: no jump */
 
 .set-page :where(.set-tabs, .set-rows, .set-find ul, .set-save, form.stacked) {
   border: 1px solid var(--settings-line); border-radius: var(--settings-radius); background: var(--settings-panel);
@@ -214,6 +219,9 @@ ol.set-rows .set-name::before { content: counter(step) ". "; }
 .set-save p:empty { display: none; }  /* nothing changed: the bar is just its button */
 .set-page .set-save-note { max-width: 56ch; margin: var(--settings-gap) 0 0; font-size: var(--settings-small); }
 
+/* On General the form holds only the save bar: its box goes, so the bar stays at the window's foot. */
+.set-form:not(:has(.set-panel:not([hidden]))) { display: contents; }
+
 /* Whatever display a rule gives (here, or app.css's buttons), hidden stays hidden. */
 .set-page [hidden] { display: none !important; }
 /* Without the script (which is what shows the search), a link to a setting on a hidden tab still opens it. */
@@ -251,6 +259,8 @@ ol.set-rows .set-name::before { content: counter(step) ". "; }
 }
 @media (width < 40rem) {  /* above the phone's bottom bar and the fade over it */
   .set-save { bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  :root { scroll-padding-bottom: 11rem; }
+  .set-page .set-save button { scroll-margin-bottom: -11rem; }
 }
 
 /* ---------- Preferences and fallbacks ---------- */

@@ -1,6 +1,6 @@
 {# The parts of the Settings pages (classes "set-", styled by static/settings.css, moved by static/settings.js). Every
    control is native and labelled. A control's macro is its whole row: its name is the field's, its id "set-<name>", its
-   description tied to it; "more" is a fold under the description; "id" is the row's own anchor; other arguments become
+   description tied to it; other arguments become
    the control's attributes (min, max, step, maxlength...). Pass marked-up words with {% set words %}...{% endset %}. #}
 
 {# The styles and script of a Settings page, for its "head" block; its content sits in a div.set-page. #}
@@ -32,13 +32,11 @@
 </nav>
 {% endmacro %}
 
-{# The Settings page's title, search and tabs. A page of its own has its own title (settings_nav.html). #}
+{# A page's title (the caller's), the search and the tabs: the Settings page's and, through settings_nav.html, those of
+   the pages of their own. #}
 {% macro head(tabs, chosen, form_there) %}
 <div class="set-head">{# not a header element: test_web_security takes any template starting a tag that way for a whole page #}
-  <div>
-    <h1>Settings</h1>
-    <p class="set-sub">How auto_apply finds, scores, writes and tracks your applications.</p>
-  </div>
+  <div>{{ caller() }}</div>
   {{ search(tabs, form_there) }}
 </div>
 {{ tab_bar(tabs, chosen) }}
@@ -58,7 +56,7 @@
   {{ category(tab) }}
   {% set links %}
   {% if tab.pages %}
-  <div class="set-rows set-links">
+  <div class="set-rows">
     {% for entry in tab.pages %}
     {{ link_row(entry, states.get(entry.address), entry.laptop if remote else "") }}
     {% endfor %}
@@ -80,17 +78,17 @@
 {% endmacro %}
 
 {# What removes or disconnects, set apart from the rest. #}
-{% macro danger_zone(title="Danger zone", level=3) %}
+{% macro danger_zone(level=3) %}
 <section class="set-group set-danger">
-  <h{{ level }}>{{ title }}</h{{ level }}>
+  <h{{ level }}>Danger zone</h{{ level }}>
   <div class="set-rows">{{ caller() }}</div>
 </section>
 {% endmacro %}
 
 {# A name and short description beside the caller's control. "control": the control's id, which the name labels
-   (grouped: several radios, which point at the name instead). #}
-{% macro row(name, description="", control="", id="", more="", grouped=false, wide=false) %}
-<div class="set-row{% if wide %} set-wide{% endif %}"{% if id %} id="{{ id }}"{% endif %}>
+   (grouped: several radios, which point at the name instead); "more": a fold under the description. #}
+{% macro row(name, description="", control="", more="", grouped=false, wide=false) %}
+<div class="set-row{% if wide %} set-wide{% endif %}">
   <div class="set-text">
     {% if control and not grouped %}<label class="set-name" for="{{ control }}">{{ name }}</label>
     {% else %}<span class="set-name"{% if control %} id="{{ control }}-name"{% endif %}>{{ name }}</span>{% endif %}
@@ -105,18 +103,25 @@
    the call block's own, and empty. #}
 
 {# The hidden "off" goes first: an unticked box sends nothing, and a refused save must keep it off. #}
-{% macro switch(name, label, description="", on=false, id="", more="") %}
+{% macro switch(name, label, description="", on=false) %}
 {% set attrs = kwargs | xmlattr %}
-{% call row(label, description, "set-" ~ name, id, more) %}
+{% call row(label, description, "set-" ~ name) %}
 <input type="hidden" name="{{ name }}" value="off">
 <input type="checkbox" class="set-switch" role="switch" id="set-{{ name }}" name="{{ name }}" value="on"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}{% if on %} checked{% endif %}{{ attrs }}>
 {% endcall %}
 {% endmacro %}
 
+{# A switch with no hidden "off", for the forms that expect an unticked box to send nothing. "id": the control's own. #}
+{% macro toggle(id, name, label, description="", on=false) %}
+{% call row(label, description, id) %}
+<input type="checkbox" class="set-switch" role="switch" id="{{ id }}"{% if description %} aria-describedby="{{ id }}-about"{% endif %} name="{{ name }}" value="on"{% if on %} checked{% endif %}>
+{% endcall %}
+{% endmacro %}
+
 {# options: (value, words) pairs #}
-{% macro segmented(name, label, description, options, value, id="", more="") %}
+{% macro segmented(name, label, description, options, value) %}
 {% set attrs = kwargs | xmlattr %}
-{% call row(label, description, "set-" ~ name, id, more, grouped=true) %}
+{% call row(label, description, "set-" ~ name, grouped=true) %}
 <div class="set-seg" role="radiogroup" aria-labelledby="set-{{ name }}-name"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}>
   {% for option, words in options %}
   <label><input type="radio" name="{{ name }}" value="{{ option }}"{% if option == value %} checked{% endif %}{{ attrs }}><span>{{ words }}</span></label>
@@ -126,9 +131,9 @@
 {% endmacro %}
 
 {# options: (value, words) pairs #}
-{% macro select(name, label, description, options, value, id="", more="") %}
+{% macro select(name, label, description, options, value) %}
 {% set attrs = kwargs | xmlattr %}
-{% call row(label, description, "set-" ~ name, id, more) %}
+{% call row(label, description, "set-" ~ name) %}
 <select id="set-{{ name }}" name="{{ name }}"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}{{ attrs }}>
   {% for option, words in options %}
   <option value="{{ option }}"{% if option == value %} selected{% endif %}>{{ words }}</option>
@@ -137,26 +142,26 @@
 {% endcall %}
 {% endmacro %}
 
-{% macro number(name, label, description, value, unit="", id="", more="") %}
+{% macro number(name, label, description, value, unit="", more="") %}
 {% set attrs = kwargs | xmlattr %}
-{% call row(label, description, "set-" ~ name, id, more) %}
+{% call row(label, description, "set-" ~ name, more) %}
 {% set about = (["set-" ~ name ~ "-about"] if description else []) + (["set-" ~ name ~ "-unit"] if unit else []) %}
 <input type="number" id="set-{{ name }}" name="{{ name }}" value="{{ value }}"{% if about %} aria-describedby="{{ about | join(' ') }}"{% endif %}{{ attrs }}>
 {% if unit %}<span class="set-unit" id="set-{{ name }}-unit">{{ unit }}</span>{% endif %}
 {% endcall %}
 {% endmacro %}
 
-{% macro text(name, label, description, value, type="text", id="", more="") %}
+{% macro text(name, label, description, value) %}
 {% set attrs = kwargs | xmlattr %}
-{% call row(label, description, "set-" ~ name, id, more) %}
-<input type="{{ type }}" id="set-{{ name }}" name="{{ name }}" value="{{ value }}"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}{{ attrs }}>
+{% call row(label, description, "set-" ~ name) %}
+<input type="text" id="set-{{ name }}" name="{{ name }}" value="{{ value }}"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}{{ attrs }}>
 {% endcall %}
 {% endmacro %}
 
 {# The box sits under its name, the whole width. #}
-{% macro area(name, label, description, value, id="", more="") %}
+{% macro area(name, label, description, value) %}
 {% set attrs = kwargs | xmlattr %}
-{% call row(label, description, "set-" ~ name, id, more, wide=true) %}
+{% call row(label, description, "set-" ~ name, wide=true) %}
 <textarea id="set-{{ name }}" name="{{ name }}"{% if description %} aria-describedby="set-{{ name }}-about"{% endif %}{{ attrs }}>{{ value }}</textarea>
 {% endcall %}
 {% endmacro %}

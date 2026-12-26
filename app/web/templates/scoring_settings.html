@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "settings_ui.html" import assets, group, danger_zone, row %}
+{% from "settings_ui.html" import assets, group, danger_zone, row, toggle %}
 {% block title %}Scoring model{% endblock %}
 {% block head %}{{ assets() }}{% endblock %}
 {% macro csrf_field() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
@@ -65,9 +65,7 @@
   {% call row("Model name, as the service knows it", "", "own-model") %}
   <input id="own-model" name="model" maxlength="100" value="{{ own.model }}">
   {% endcall %}
-  {% call row("This address needs a key", "Saved below.", "own-needs-key") %}
-  <input type="checkbox" class="set-switch" role="switch" id="own-needs-key" aria-describedby="own-needs-key-about" name="needs_key" value="on"{% if own.needs_key %} checked{% endif %}>
-  {% endcall %}
+  {{ toggle("own-needs-key", "needs_key", "This address needs a key", "Saved below.", own.needs_key) }}
   {% call row("Price for text read, $", "Prices per 1M tokens, if you know them: both, or leave both empty.", "own-price-input") %}
   <input id="own-price-input" name="price_input" inputmode="decimal" maxlength="12" value="{{ own.price_input }}" aria-describedby="own-price-input-about">
   {% endcall %}

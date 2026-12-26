@@ -9,7 +9,7 @@
 {% if empty %}
 <p class="hint">{{ "{:,}".format(empty) }} more boards found by the phone book exist but list no jobs yet. Collections
   do not read them; each phone-book refresh round asks them again and adds a board as soon as it lists a job. So a job
-  posted there is found at the next round: a shorter refresh interval on <a href="/settings">Settings</a> means less
+  posted there is found at the next round: a shorter refresh interval on <a href="/settings#automatic">Settings</a> means less
   delay.</p>
 {% endif %}
 {% if collector.running and (collector.task == "refresh" or collector.refresh_paused) %}

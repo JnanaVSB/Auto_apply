@@ -73,7 +73,7 @@
 {% endif %}
 {% if period_notice %}<p class="{{ 'error' if period_failed else 'result' }}">Latest period: {{ period_notice }}</p>{% endif %}
 <p class="hint">How far back the first sync reads and how often it syncs: the Gmail numbers on
-  <a href="/settings">Settings</a>.</p>
+  <a href="/settings?tab=integrations">Settings</a>.</p>
 {% endcall %}
 
 {% if connected %}

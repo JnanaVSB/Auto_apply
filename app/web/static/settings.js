@@ -35,23 +35,31 @@ function show(slug) {
   }
   center();
   if (!form) return;
-  form.hidden = slug === "general";  // General's own forms stand outside the main one
   form.setAttribute("action", `/settings?tab=${slug}`);  // a save comes back to this tab
+  place();
 }
 
-// Shows what the address asks for. A hash wins over ?tab; one that names nothing of a tab (#main) changes nothing.
+// General's own forms stand outside the main one, which shows there only its save bar, while changes wait.
+function place() {
+  form.hidden = !form.querySelector(".set-panel:not([hidden])") && !form.querySelector("[data-save-count]").textContent;
+}
+
+// Shows what the address asks for. A hash wins over ?tab; the main form and a hash that names no tab (#main) don't.
 function follow() {
   const hash = location.hash.slice(1);
   const target = hash ? document.getElementById(hash) : null;
-  let panel = target?.closest(".set-panel");
-  if (target && target === form) {
-    panel = form.querySelector(".set-panel:not([hidden])") ?? form.querySelector(".set-panel");
-  }
+  const panel = target?.closest(".set-panel");
   const old = /^(?:map|group)-(.+)$/.exec(hash)?.[1];
   const named = hash === "map" ? "general" : OLD_GROUPS[old] ?? panel?.dataset.tab;
-  if (hash && !named) return;
-  show(named ?? new URLSearchParams(location.search).get("tab"));
-  if (panel) target.scrollIntoView();
+  const asked = new URLSearchParams(location.search).get("tab");
+  let slug = named ?? asked;
+  // "Back to the form" where the form has nothing to show: its first tab
+  const inside = target && target === form ? [...form.querySelectorAll(".set-panel")].map((one) => one.dataset.tab) : [];
+  if (inside.length && !inside.includes(slug)) slug = inside[0];
+  // into the address, so a later #main or Back finds the tab it was on
+  if (slug !== asked) history.replaceState(null, "", `/settings?tab=${slug}${location.hash}`);
+  show(slug);
+  if (panel || (target && target === form)) target.scrollIntoView();
 }
 
 // pushState leaves :target where it was; only a change of hash moves it, and one made here reloads nothing.
@@ -81,7 +89,13 @@ if (panels.length) {
   const KEPT = "settings-tab";
   for (const other of document.querySelectorAll('form[id^="read-"]')) {
     other.addEventListener("submit", () => {
-      sessionStorage.setItem(KEPT, tabs.find((tab) => tab.hasAttribute("aria-current")).dataset.tab);
+      const slug = tabs.find((tab) => tab.hasAttribute("aria-current")).dataset.tab;
+      // noted only once the page is really left: with unsaved typing you may choose to stay
+      const note = () => sessionStorage.setItem(KEPT, slug);
+      window.addEventListener("pagehide", note, { once: true });
+      for (const type of ["pointerdown", "keydown"]) {  // still here and at work: you stayed
+        document.addEventListener(type, () => window.removeEventListener("pagehide", note), { once: true });
+      }
     });
   }
   const kept = sessionStorage.getItem(KEPT);
@@ -89,6 +103,8 @@ if (panels.length) {
     sessionStorage.removeItem(KEPT);
     history.replaceState(null, "", `/settings?tab=${kept}`);
   }
+  // a refused save: the tab is the server's (never General, which has none of the fields), whatever the address says
+  if (form?.hasAttribute("data-refused")) history.replaceState(null, "", form.getAttribute("action"));
   follow();
 }
 
@@ -96,6 +112,8 @@ const search = document.querySelector("[data-search]");
 const box = search.querySelector("input");
 const list = search.querySelector("[data-search-list]");
 const results = [...list.querySelectorAll("li")];
+for (const result of results) result.querySelector("a").tabIndex = -1;  // Tab goes past them: the arrows choose
+list.tabIndex = -1;  // or the browser may stop on the scrolling list itself
 search.hidden = false;
 
 function light(result) {
@@ -149,6 +167,9 @@ list.addEventListener("click", (event) => {
 document.addEventListener("click", (event) => {
   if (!search.contains(event.target)) unfold(false);
 });
+search.addEventListener("focusout", (event) => {  // Tab leaves the list closed behind it
+  if (!search.contains(event.relatedTarget)) unfold(false);
+});
 document.addEventListener("keydown", (event) => {
   const focused = document.activeElement;
   if (event.key !== "/" || held(event) || focused.matches("input, textarea, select") || focused.isContentEditable) return;
@@ -174,14 +195,17 @@ if (form) {
     const number = new Set(fields.map((field) => field.name)).size;
     const text = number ? `${number} unsaved change${number === 1 ? "" : "s"}` : "";
     if (told.textContent !== text) told.textContent = text;  // said aloud only when it changes
-    cancel.hidden = !number;
+    cancel.hidden = !number && !form.hasAttribute("data-refused");  // after a refused save: back to what is saved
+    place();
   };
 
   form.addEventListener("input", count);
   form.addEventListener("change", count);
   cancel.addEventListener("click", () => {
-    form.reset();
-    count();
+    form.reset();  // also ends the leave-page question (unsaved.js)
+    // after a refused save the boxes start from what was refused: the saved settings are loaded again
+    if (form.hasAttribute("data-refused")) location.assign(form.getAttribute("action"));
+    else count();
   });
   form.addEventListener("submit", () => { save.textContent = "Saving…"; });
   // also on a first load, where the browser may have put typing back
@@ -191,6 +215,7 @@ if (form) {
   });
   // The browser can't point at a field in a hidden tab: open the tab of the first one it refuses.
   form.addEventListener("invalid", ({ target }) => {
-    if (target === form.querySelector(":invalid")) show(target.closest(".set-panel").dataset.tab);
+    const panel = target.closest(".set-panel");
+    if (target === form.querySelector(":invalid") && panel.hidden) go(panel.dataset.tab);  // the address follows
   }, true);
 }

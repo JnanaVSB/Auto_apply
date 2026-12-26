@@ -5,7 +5,7 @@ import re
 from contextlib import closing
 
 from helpers import log_in
-from test_web_settings import settings_file  # noqa: F401 (settings_file is a fixture)
+from test_web_settings import save, settings_file  # noqa: F401 (settings_file is a fixture)
 
 from app import db
 from app.web import main, settings_map
@@ -56,3 +56,43 @@ def test_the_script_builds_no_markup_and_runs_no_text_as_code():
 def test_cancelling_the_changes_ends_the_leave_page_question():
     unsaved = (main.HERE / "static" / "unsaved.js").read_text(encoding="utf-8")
     assert 'form.addEventListener("reset", () => { changed = false; });' in unsaved
+
+
+def test_the_form_and_an_unknown_hash_keep_the_address_s_tab():
+    follow = SCRIPT.partition("function follow() {")[2].partition("\n}\n")[0]
+    assert 'const asked = new URLSearchParams(location.search).get("tab");' in follow
+    assert "let slug = named ?? asked;" in follow and "return" not in follow  # #main shows the tab too
+    assert "if (slug !== asked) history.replaceState" in follow  # whatever tab is shown, the address says it
+    assert "location.search}" not in follow and "querySelector(`" not in follow  # no address text in a selector
+
+
+def test_the_search_list_closes_when_the_focus_leaves_it():
+    assert 'search.addEventListener("focusout"' in SCRIPT and "search.contains(event.relatedTarget)" in SCRIPT
+    # Tab goes past the results and the list; the arrows choose
+    assert 'result.querySelector("a").tabIndex = -1;' in SCRIPT and "list.tabIndex = -1;" in SCRIPT
+
+
+def test_on_general_the_form_shows_only_while_changes_wait():
+    assert 'form.hidden = !form.querySelector(".set-panel:not([hidden])") &&' in SCRIPT
+    assert SCRIPT.count("place();") == 2  # on changing tabs and on counting
+
+
+def test_cancel_after_a_refused_save_loads_the_saved_settings(client, settings_file):  # noqa: F811
+    assert 'if (form.hasAttribute("data-refused")) location.assign(form.getAttribute("action"));' in SCRIPT
+    log_in(client)
+    assert " data-refused" not in client.get("/settings").text
+    assert " data-refused" in save(client, collect_every_hours="200").text
+
+
+def test_a_refused_save_shows_the_tab_the_server_chose():
+    chosen = 'if (form?.hasAttribute("data-refused")) history.replaceState(null, "", form.getAttribute("action"));'
+    assert f"{chosen}\n  follow();" in SCRIPT
+
+
+def test_a_field_refused_on_another_tab_takes_the_address_with_it():
+    assert "panel.hidden) go(panel.dataset.tab);" in SCRIPT
+
+
+def test_read_again_notes_the_tab_only_when_the_page_is_left():
+    assert 'window.addEventListener("pagehide", note, { once: true });' in SCRIPT
+    assert 'window.removeEventListener("pagehide", note)' in SCRIPT

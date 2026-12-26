@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "settings_ui.html" import assets, group, danger_zone, row %}
+{% from "settings_ui.html" import assets %}
 {% block title %}Setup: About you{% endblock %}
 {% block head %}{% if in_settings %}{{ assets() }}{% endif %}{% endblock %}
 {# each field's id, and its error's id when the Questionnaire refused it (only the Questionnaire's own messages) #}

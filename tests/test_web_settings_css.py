@@ -99,5 +99,19 @@ def test_small_controls_grow_on_a_narrow_screen():
         assert rule in narrow
 
 
-def test_every_url_is_a_file_here():
-    assert all((STATIC / name).is_file() for name in re.findall(r'url\("?([^")]+)', CSS))
+def test_the_styles_fetch_nothing():
+    assert "url(" not in CSS and "@import" not in CSS  # no file to go missing, nothing asked of another site
+
+
+def test_nothing_is_focused_behind_the_sticky_bars():
+    every = ".set-page :is(a, button, input, select, textarea, summary):where(:not(.set-tabs *, .set-find *))"
+    assert f"{every} {{\n  scroll-margin-top:" in CSS
+    # the save bar's room is the page's: a text box scrolls to its typing cursor, past a margin of its own
+    assert ":root { scroll-padding-bottom: 6rem; }" in CSS
+    assert ".set-page .set-save button { scroll-margin-bottom: -6rem; }" in CSS  # the bar's own buttons never jump
+    assert ":root { scroll-padding-bottom: 11rem; }" in block("@media (width < 40rem) {")
+    assert "scroll-margin-bottom: -11rem;" in block("@media (width < 40rem) {")
+
+
+def test_on_general_the_form_s_box_goes_so_its_save_bar_stays_in_reach():
+    assert ".set-form:not(:has(.set-panel:not([hidden]))) { display: contents; }" in CSS

@@ -17,7 +17,7 @@ from app.gmail.client import REFRESH
 from app.keychain import set_secret
 from app.web import main, queries, settings_map
 
-SECTION = r'<section (?:class="set-group" )?id="(\w+)">'  # a group of rows, or a section not yet laid out as rows
+SECTION = r'<section class="set-group" id="(\w+)">'  # a group of rows
 TABS = settings_map.TABS
 ENTRIES = [entry for tab in TABS for entry in tab.entries]
 PAGES = [entry for tab in TABS for entry in tab.pages]
@@ -310,8 +310,8 @@ def test_about_you_is_a_step_of_the_setup_until_it_is_finished(client, settings_
 )
 def test_each_control_of_the_parts_is_labelled_described_and_keeps_its_limits(macro, values, control):
     parts = main.templates.env.get_template("settings_ui.html").module
-    made = getattr(parts, macro)("fern", "Fern", "Water it.", id="fern-row", data_leaf=0, **values)
-    assert control in made and 'data_leaf="0"' in made and 'id="fern-row"' in made
+    made = getattr(parts, macro)("fern", "Fern", "Water it.", **values)
+    assert control in made
     assert ('for="set-fern"' in made) != ('aria-labelledby="set-fern-name"' in made)  # several radios: one group name
     assert 'id="set-fern-about">Water it.</p>' in made and "set-fern-about" in made.partition("set-control")[2]
     if macro == "switch":  # an unticked box sends nothing: the hidden "off" goes first
@@ -345,3 +345,47 @@ def test_the_collect_page_s_links_land_on_the_setting_they_name():
     collect = (main.HERE / "templates" / "collect.html").read_text(encoding="utf-8")
     assert '<a href="/settings">' not in collect
     assert collect.count('href="/settings#automatic"') == 6 and collect.count('href="/settings#scoring"') == 1
+
+
+def test_a_refused_save_from_general_opens_a_tab_that_has_the_form(client, settings_file):  # noqa: F811
+    log_in(client)
+    typed = {"csrf_token": csrf(client), "collect_every_hours": "200"}
+    for query in ("", "?tab=general"):
+        refused = client.post(f"/settings{query}", data=typed).text
+        assert "Not saved:" in refused and not panels(refused)["job-discovery"] and panels(refused)["general"]
+        assert f'{FORM}job-discovery"' in refused
+
+
+def test_no_warning_waits_in_a_fold(client, settings_file):  # noqa: F811
+    log_in(client)
+    page = client.get("/settings").text
+    folds = " ".join(re.findall(r'<details class="set-more">(.*?)</details>', page, re.S))
+    shown = " ".join(re.findall(r'<p class="set-desc"[^>]*>(.*?)</p>', page, re.S))
+    for warning in ("key ever got out", "An upload replaces a picture", "asks more of each site"):
+        sentence = " ".join(shown.split())
+        assert warning in sentence and warning not in " ".join(folds.split()), warning
+
+
+def test_two_members_of_one_name_are_told_apart_where_they_are_removed(client, settings_file):  # noqa: F811
+    log_in(client)
+    token = csrf(client)
+    for instructions in ("Reads <b> first.", "Looks for numbers, and says when a claim has none behind it at all."):
+        data = {"csrf_token": token, "name": "Pip", "instructions": instructions}
+        assert client.post("/settings/council/members", data=data).status_code == 200
+    page = client.get("/settings/council").text
+    danger = page.partition('class="set-group set-danger"')[2]
+    about = re.findall(r'<p class="set-desc" id="remove-x\d-about">(.*?)</p>', danger, re.S)
+    assert len(about) == 2 and "Reads &lt;b&gt; first." in about[0] and about[1].endswith("...")
+
+
+@pytest.mark.parametrize(
+    ("template", "link"),
+    [
+        ("answer_key.html", 'href="/settings#scoring"'),
+        ("boards.html", 'href="/settings#automatic"'),
+        ("gmail_settings.html", 'href="/settings?tab=integrations"'),
+    ],
+)
+def test_a_link_that_names_a_setting_lands_on_its_tab(template, link):
+    text = (main.HERE / "templates" / template).read_text(encoding="utf-8")
+    assert link in text and 'href="/settings">' not in text

@@ -280,7 +280,7 @@ def read_link(a):
 
 
 def replaced_navigation(node):
-    """Places whose links don't count: the future search results and the old breadcrumb and section menus."""
+    """Places whose links don't count: the search results and the old breadcrumb and section menus."""
     return "data-search-list" in node.attrs or (
         node.tag == "nav" and (node.has_class("crumb") or node.attrs.get("aria-label", "").startswith("Settings: "))
     )

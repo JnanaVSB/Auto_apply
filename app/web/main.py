@@ -575,6 +575,8 @@ async def _settings_page(
     request: Request, problem: str | None = None, typed: dict[str, str] | None = None
 ) -> HTMLResponse:
     chosen = settings_map.chosen(request.query_params.get("tab", ""))  # a refused save stays on its tab
+    if problem and chosen == settings_map.TABS[0].slug:  # General has none of the form's fields: the first that has
+        chosen = settings_map.TABS[1].slug
     try:
         config = load_config()  # a settings file that breaks the rules is shown as a problem, never edited
         form = actions.settings_form() | {name: value for name, value in (typed or {}).items() if name != "data_dir"}

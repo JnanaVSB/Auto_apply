@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "settings_ui.html" import assets, group, danger_zone, row %}
+{% from "settings_ui.html" import assets, group, danger_zone, row, toggle %}
 {% block title %}Writer settings{% endblock %}
 {% block head %}{{ assets() }}{% endblock %}
 {# "id": the control's own, as the same field name appears in several forms here #}
@@ -94,9 +94,8 @@
   <input id="own-model" name="model" maxlength="100" value="{{ values.own.model }}">
   {% endcall %}
   {{ thinking("own-thinking", values.own.thinking) }}
-  {% call row("This address needs a key", "Saved for this address only, in Keys below.", "own-needs-key") %}
-  <input type="checkbox" class="set-switch" role="switch" id="own-needs-key" aria-describedby="own-needs-key-about" name="needs_key" value="on"{% if values.own.needs_key %} checked{% endif %}>
-  {% endcall %}
+  {{ toggle("own-needs-key", "needs_key", "This address needs a key", "Saved for this address only, in Keys below.",
+      values.own.needs_key) }}
   {% call row("Price for text read, $", "Prices per 1M tokens, if you know them (both, or leave both empty: costs are then not counted).", "own-price-input") %}
   <input id="own-price-input" name="price_input" inputmode="decimal" maxlength="12" value="{{ values.own.price_input }}" aria-describedby="own-price-input-about">
   {% endcall %}

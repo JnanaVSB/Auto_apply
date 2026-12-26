@@ -1,15 +1,9 @@
 {% extends "base.html" %}
-{% from "settings_ui.html" import assets, group, danger_zone, row %}
+{% from "settings_ui.html" import assets, group, danger_zone, row, toggle %}
 {% block title %}Council settings{% endblock %}
 {% block head %}{{ assets() }}{% endblock %}
 {% macro csrf_field() %}<input type="hidden" name="csrf_token" value="{{ csrf }}">{% endmacro %}
 {% macro value(name, default) %}{{ typed[name] if typed and name in typed else default }}{% endmacro %}
-{# A yes-or-no box drawn as a switch; unticked it sends nothing, as these forms expect. #}
-{% macro switch(id, name, label, description="", on=false) %}
-{% call row(label, description, id) %}
-<input type="checkbox" class="set-switch" role="switch" id="{{ id }}" name="{{ name }}"{% if description %} aria-describedby="{{ id }}-about"{% endif %}{% if on %} checked{% endif %}>
-{% endcall %}
-{% endmacro %}
 {% block content %}
 {% from "settings_nav.html" import place %}
 <div class="set-page">
@@ -55,12 +49,12 @@
   {% call row("Discussion turns per round", "0 to 3; 0: each reviewer reviews alone.", "council-turns") %}
   <input id="council-turns" name="turns" inputmode="numeric" value="{{ value('turns', council.turns) }}" aria-describedby="council-turns-about">
   {% endcall %}
-  {{ switch("council-automatic", "automatic", "Automatic preparation", "Prepare ready jobs by itself, newest first.", council.automatic) }}
+  {{ toggle("council-automatic", "automatic", "Automatic preparation", "Prepare ready jobs by itself, newest first.", council.automatic) }}
   {% call row("Council hours", "New jobs start automatically in these hours.", "council-hours", grouped=true) %}
   <label>from <input name="start" value="{{ value('start', council.start) }}" size="5" aria-describedby="council-hours-about"></label>
   <label>to <input name="end" value="{{ value('end', council.end) }}" size="5"></label>
   {% endcall %}
-  {{ switch("council-any-time", "any_time", "Any time", on=council.any_time) }}
+  {{ toggle("council-any-time", "any_time", "Any time", on=council.any_time) }}
   {% call row("New jobs a day", "1 to 200; your presses count, but are never held back.", "council-daily-jobs") %}
   <input id="council-daily-jobs" name="daily_jobs" inputmode="numeric" value="{{ value('daily_jobs', council.daily_jobs) }}" aria-describedby="council-daily-jobs-about">
   {% endcall %}
@@ -76,7 +70,7 @@
   {% call row("Name", "", member.id ~ "-name") %}
   <input id="{{ member.id }}-name" name="name" maxlength="40" value="{{ member.name }}">
   {% endcall %}
-  {{ switch(member.id ~ "-letters", "letters", "Also reviews cover letters", on=member.letters) }}
+  {{ toggle(member.id ~ "-letters", "letters", "Also reviews cover letters", on=member.letters) }}
   {% call row("Instructions", "", member.id ~ "-instructions", wide=true) %}
   <textarea id="{{ member.id }}-instructions" name="instructions" rows="6" maxlength="20000">{{ added[member.id] }}</textarea>
   {% endcall %}
@@ -90,7 +84,7 @@
   {% call row("Name", "", "new-name") %}
   <input id="new-name" name="name" maxlength="40" value="{{ value('name', '') }}" placeholder="For example: Recruiter">
   {% endcall %}
-  {{ switch("new-letters", "letters", "Also reviews cover letters") }}
+  {{ toggle("new-letters", "letters", "Also reviews cover letters") }}
   {% call row("Instructions", "Kept only in your data folder.", "new-instructions", wide=true) %}
   <textarea id="new-instructions" name="instructions" rows="6" maxlength="20000" placeholder="What this member looks for, and when an objection is a must." aria-describedby="new-instructions-about">{{ value('instructions', '') }}</textarea>
   {% endcall %}
@@ -103,9 +97,12 @@
 {% if extra %}
 {% call danger_zone(level=2) %}
 {% for member in extra %}
-{% call row(member.name, "", "remove-" ~ member.id, grouped=true) %}
+{# two members may share a name: the model and the instructions' first words tell them apart #}
+{% set role = (rows | selectattr("member", "equalto", member.id) | first).role %}
+{% set about = (role.model if role else "no model chosen") ~ ": " ~ added[member.id] | truncate(60) %}
+{% call row(member.name, about, "remove-" ~ member.id, grouped=true) %}
 <form method="post" action="/settings/council/members/{{ member.id }}/remove">{{ csrf_field() }}
-  <button type="submit" class="danger">Remove {{ member.name }}</button></form>
+  <button type="submit" class="danger" aria-describedby="remove-{{ member.id }}-about">Remove {{ member.name }}</button></form>
 {% endcall %}
 {% endfor %}
 {% endcall %}

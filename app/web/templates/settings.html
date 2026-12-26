@@ -7,9 +7,12 @@
 {# One panel per tab of the map (app/web/settings_map.py), all sent, only the chosen one shown. General stands outside the
    main form (Look and your own picture are their own forms); the other seven are inside it, so one Save sends every
    field and the browser asks before leaving with unsaved typing. #}
-{% set general, discovery, scoring, writing, automation, integrations, usage, advanced = SETTINGS_MAP %}
+{% set by_slug = {} %}{% for tab in SETTINGS_MAP %}{% set _ = by_slug.update({tab.slug: tab}) %}{% endfor %}
 <div class="set-page">
-{{ head(SETTINGS_MAP, chosen, not file_problem) }}
+{% call head(SETTINGS_MAP, chosen, not file_problem) %}
+<h1>Settings</h1>
+<p class="set-sub">How auto_apply finds, scores, writes and tracks your applications.</p>
+{% endcall %}
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>
@@ -18,7 +21,7 @@
 {% if saved %}<p class="result" role="status">Saved. Used from the next collection or action.
   <a href="#settings-form">Back to the form</a></p>{% endif %}
 
-{% call panel(general, chosen, states, remote) %}
+{% call panel(by_slug["general"], chosen, states, remote) %}
 {% call group("Look", "look") %}
 {% if request.query_params.get("look") == "changed" %}<p class="result" role="status">Look saved for this browser.</p>{% endif %}
 <form method="post" action="/look">
@@ -67,9 +70,9 @@
 {% endif %}
 {% set about %}The picture is straightened, shrunk to at most 2560 pixels on its long side with a portrait copy for
   phones, and rewritten without any hidden information (camera, place, date). It is kept only in your data folder's
-  <code>background</code> folder, never published.{% endset %}
+  <code>background</code> folder, never published. An upload replaces a picture you placed there yourself.{% endset %}
 {% set more %}A file you place there yourself as <code>own.jpg</code>, <code>own.png</code> or <code>own.webp</code>
-  (credit in <code>own.txt</code>) works too; an upload replaces it.{% endset %}
+  (credit in <code>own.txt</code>) works too.{% endset %}
 {% call row("What happens to it", about, more=more) %}{% endcall %}
 {% if own_field.can_upload %}
 <form method="post" action="/background/upload" enctype="multipart/form-data">
@@ -101,14 +104,14 @@
 {% endcall %}
 
 {% if file_problem %}
-{% for tab in SETTINGS_MAP[1:] %}
+{% for tab in SETTINGS_MAP | rejectattr("slug", "equalto", "general") %}
 {{ panel(tab, chosen, states, remote) }}
 {% endfor %}
 {% else %}
-<form method="post" action="/settings?tab={{ chosen }}" class="set-form" id="settings-form" data-unsaved{% if chosen == general.slug %} hidden{% endif %}>
+<form method="post" action="/settings?tab={{ chosen }}" class="set-form" id="settings-form" data-unsaved{% if problem %} data-refused{% endif %}{% if chosen == "general" %} hidden{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
 
-  {% call panel(discovery, chosen, states, remote) %}
+  {% call panel(by_slug["job-discovery"], chosen, states, remote) %}
   {% call group("Roles", "roles") %}
   {% set about %}One per line. A job is kept when Simplify puts it in one of these categories, or one of the keywords
     appears as a whole word (capital letters ignored) in its title or description.{% endset %}
@@ -170,7 +173,7 @@
   {% endcall %}
   {% endcall %}
 
-  {% call panel(scoring, chosen, states, remote) %}
+  {% call panel(by_slug["scoring-ai"], chosen, states, remote) %}
   {% call group("Scoring rules", "scoring") %}
   {% set about %}{% if scorer.service == "ollama" %}Nothing leaves this computer: the quick check and the AI both run here.
     <strong>{{ ollama_line }}</strong>{% else %}Your resume (contact details hidden) and job ads go to {{ scorer_host }} for the AI score; the quick
@@ -210,9 +213,9 @@
   {% endcall %}
   {% endcall %}
 
-  {{ panel(writing, chosen, states, remote) }}
+  {{ panel(by_slug["application-writing"], chosen, states, remote) }}
 
-  {% call panel(automation, chosen, states, remote) %}
+  {% call panel(by_slug["automation"], chosen, states, remote) %}
   {% call group("Automatic collection and phone book", "automatic") %}
   {{ number("collect_every_hours", "Collect every", "While the dashboard is open. 0 = off, up to 168.",
       form.collect_every_hours, "hours", min=0, max=168, step=1) }}
@@ -221,11 +224,11 @@
   {% endcall %}
 
   {% call group("Filling forms", "filling") %}
-  {% set more %}If the browser plugin's key ever got out, together with a recent login, this is how many different
-    jobs' answers it could reach in a day; with 0, any number. Filling a job again on the same day is free and never
-    waits.{% endset %}
-  {{ number("fills_per_day", "Different jobs filled per day", "0 = no limit, up to 50; 10 is the default.",
-      form.fills_per_day, "jobs", more=more, min=0, max=50, step=1) }}
+  {% set about %}0 = no limit, up to 50; 10 is the default. If the browser plugin's key ever got out,
+    together with a recent login, this is how many different
+    jobs' answers it could reach in a day; with 0, any number.{% endset %}
+  {{ number("fills_per_day", "Different jobs filled per day", about, form.fills_per_day, "jobs",
+      more="Filling a job again on the same day is free and never waits.", min=0, max=50, step=1) }}
   {{ number("fill_pause_minutes", "Pause before filling another job", "0 = off, up to 60; 2 is the default.",
       form.fill_pause_minutes, "minutes", min=0, max=60, step=1) }}
   {% endcall %}
@@ -237,7 +240,7 @@
   {% endcall %}
   {% endcall %}
 
-  {% call panel(integrations, chosen, states, remote, links_first=true) %}
+  {% call panel(by_slug["integrations"], chosen, states, remote, links_first=true) %}
   {% call group("Gmail sync", "gmail") %}
   {% set about %}Connect your Gmail on <a href="/settings/gmail">Settings → Gmail</a>; these numbers say how it
     syncs.{% endset %}
@@ -253,13 +256,13 @@
   {% endcall %}
   {% endcall %}
 
-  {{ panel(usage, chosen, states, remote) }}
+  {{ panel(by_slug["usage-budget"], chosen, states, remote) }}
 
-  {% call panel(advanced, chosen, states, remote) %}
+  {% call panel(by_slug["advanced"], chosen, states, remote) %}
   {% call group("Politeness", "politeness") %}
-  {% set more %}Each site is read on its own, all at the same time. A higher number makes collections faster but asks
-    more of each site. Common Crawl is always read slowly.{% endset %}
-  {{ number("requests_per_second", "Requests per second to each job site", "1 to 5; 1 is polite and the default.",
+  {% set more %}Each site is read on its own, all at the same time. Common Crawl is always read slowly.{% endset %}
+  {{ number("requests_per_second", "Requests per second to each job site",
+      "1 to 5; 1 is polite and the default. A higher number makes collections faster but asks more of each site.",
       form.requests_per_second, "a second", more=more, min=1, max=5, step=1) }}
   {% endcall %}
 
