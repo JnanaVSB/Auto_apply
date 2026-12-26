@@ -305,3 +305,19 @@ def test_a_k_figure_in_the_line_counts_as_the_same_number(conn, page):
         job_id = add_job(conn, "Paid", salary="$150K – $200K", salary_min=150000.0, salary_max=200000.0,
                          salary_currency="USD", salary_period="year")  # fmt: skip
     assert "(the posting says:" not in page(job_id).text
+
+
+@pytest.mark.parametrize("figures", [{}, HOURLY])  # the line as the pay itself, and beside the figures
+def test_a_long_pay_line_is_shown_whole(conn, page, figures):
+    line = "; ".join(f"Zone {number} Pay Range: $45–$50 USD" for number in range(1, 10))
+    with conn:
+        job_id = add_job(conn, "Paid", salary=line, **figures)
+    assert line in page(job_id).text
+
+
+@pytest.mark.parametrize("figures", [{}, HOURLY])
+def test_a_pay_lines_words_are_shown_as_plain_text(conn, page, figures):
+    with conn:
+        job_id = add_job(conn, "Paid", salary='<script>"Zone"</script> $45', **figures)
+    text = page(job_id).text
+    assert '<script>"Zone"' not in text and "&lt;script&gt;&#34;Zone&#34;&lt;/script&gt; $45" in text

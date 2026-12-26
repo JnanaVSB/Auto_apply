@@ -45,6 +45,7 @@ MAX_ID = 2**63 - 1  # the largest number the database can hold
 PAGE_NUMBER = re.compile(r"[0-9]{1,9}")  # plain digits only: Python's isdigit() also accepts "²"
 PERIOD_WORDS = {"year": "a year", "month": "a month", "week": "a week", "day": "a day", "hour": "an hour"}
 NO_SALARY = "no salary stated"
+LIST_PAY_CHARS = 80  # a longer pay line is cut short in the jobs list; the job's page has it whole
 AMOUNT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s?([kKmM]\b)?")  # 120,000 or $150K: a number in a pay line
 UNITS = {"k": 1_000, "m": 1_000_000}
 PLAIN_PAY_WORDS = {  # a pay line of only these words and the figures says nothing more than the figures
@@ -397,7 +398,11 @@ def list_jobs(conn: sqlcipher3.Connection, view: Filters, scoring: Scoring = DEF
     found = [db.as_dict(rows, row) for row in rows]
     for job in found:
         job["locations"], job["reasons"] = json.loads(job["locations"]), json.loads(job["reasons"] or "[]")
-        job["pay"] = pay_words(job)
+        pay = pay_words(job)
+        if len(pay) > LIST_PAY_CHARS:
+            end = pay.rfind(" ", LIST_PAY_CHARS - 20, LIST_PAY_CHARS)  # only a space near the limit, else mid-word
+            pay = pay[: end if end > 0 else LIST_PAY_CHARS - 1].rstrip() + "…"
+        job["pay"] = pay
         _resume_marks(job, scoring)
     page = Page(found, total, number, pages)
     if view.status and not view.at_ready:  # Ready to Apply holds open jobs only and never shows this number
