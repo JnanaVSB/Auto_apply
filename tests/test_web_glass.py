@@ -75,7 +75,7 @@ def test_panes_wear_the_drawn_edge_and_only_the_few_large_panes_and_the_card_und
     rules = [(" ".join(head.split()), body) for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css)]
     assert {head for head, body in rules if "backdrop-filter: var(--lens" in body} == {  # nothing else bends
         ".rail::before, .dock > summary, :is(.list-cards .jobs tr, .tcard:not(.stale, .sortable-ghost)):hover",
-        ".summary-page .panel, :is(.settings, .grouped) > section, section.found::before",  # few panes, measured
+        ".summary-page .panel, section.found::before",  # few panes, measured
         ".topbar",
         "body > main::after",
     }  # (each with Safari's none after it: test_bend_always_has_the_safari_line_after_it)
@@ -112,10 +112,9 @@ def test_the_ring_catches_light_at_two_corners_and_shows_on_a_pale_picture():
 
 def test_the_bend_on_the_large_panes_needs_a_pointer_and_a_wide_window_and_stays_few():
     css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
-    gate = "@media (width >= 70rem) and (hover: hover) {\n  .summary-page .panel, :is(.settings, .grouped) > section,"
+    gate = "@media (width >= 70rem) and (hover: hover) {\n  .summary-page .panel, section.found::before {"
     assert gate in css  # phones and touch screens: the ring alone, like the cards
     # measured with these counts (phase-19-G1.md): measure again before raising either
-    assert (WEB / "templates" / "settings.html").read_text().count("<section") <= 15
     panels = re.findall(r'class="panel[ "]', (WEB / "templates" / "summary.html").read_text())
     assert len(panels) <= 6  # five panes and the figure tile (drawn four times)
 

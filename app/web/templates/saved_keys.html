@@ -6,15 +6,19 @@
 {% from "settings_nav.html" import place %}
 <div class="set-page">
 {% call place("/settings/saved-keys", not file_problem) %}Saved keys{% endcall %}
+<div class="set-rows">
 <p>Used by <a href="/settings/writer">Writer settings</a> and <a href="/settings/scoring-model">Scoring model</a>.</p>
+{% if not file_problem %}
+<p class="hint">The keys saved in your computer's keychain for your own addresses. A key is never shown. Anthropic's and
+  OpenAI's keys are on <a href="/settings/writer">Settings → Writer</a>.</p>
+{% endif %}
+</div>
 {% if file_problem %}
 <p class="error" role="alert">{{ file_problem }}</p>
 <p>Fix <code>data/config.yaml</code> by hand (<code>config.example.yaml</code> shows the layout), then reload this page.</p>
 {% else %}
 {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
 {% if done %}<p class="result" role="status">{{ done }}</p>{% endif %}
-<p class="hint">The keys saved in your computer's keychain for your own addresses. A key is never shown. Anthropic's and
-  OpenAI's keys are on <a href="/settings/writer">Settings → Writer</a>.</p>
 {% if lines is none %}
 <p class="error">The keychain can't be read: unlock it (log out of the computer and back in), then reload this page.</p>
 {% elif not lines %}

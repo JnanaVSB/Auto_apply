@@ -260,7 +260,7 @@ def test_reading_all_e_mails_is_saved_and_shown(client, settings_file):
     assert load_config(settings_file).gmail_read_all
     page = client.get("/settings").text
     assert '<input type="radio" name="gmail_read_all" value="on" checked><span>All</span>' in page
-    assert "all my e-mails: for an inbox used only for job hunting" in page  # what "All" reads
+    assert "all your e-mails: for an inbox used only for job hunting" in page  # what "All" reads
 
 
 def test_phone_book_lists_are_saved_and_shown(client, settings_file):

@@ -57,19 +57,19 @@ main:has(> .set-page) { max-width: 72rem; margin-inline: auto; }
 .set-page [id] { scroll-margin-top: calc(var(--settings-stick) + var(--settings-tab) + var(--settings-section)); }
 .set-form :is(input, select, textarea) { scroll-margin-bottom: 6rem; }  /* never focused behind the save bar */
 
-.set-page :where(.set-tabs, .set-rows, .set-panel > section:not(.set-group), .set-find ul, .set-save, form.stacked) {
+.set-page :where(.set-tabs, .set-rows, .set-find ul, .set-save, form.stacked) {
   border: 1px solid var(--settings-line); border-radius: var(--settings-radius); background: var(--settings-panel);
   backdrop-filter: var(--settings-blur); -webkit-backdrop-filter: var(--settings-blur);
   box-shadow: var(--settings-shadow); text-shadow: none; }
 .set-page :where(.set-find ul, .set-save) { background: var(--settings-solid); }
 
-.set-page :is(h1, .set-cat h2, section:not(.set-group) > h3) { font-family: var(--serif); color: var(--ink-title); }
+.set-page :is(h1, .set-cat h2) { font-family: var(--serif); color: var(--ink-title); }
 .set-head { display: flex; align-items: end; justify-content: space-between; gap: var(--settings-section);
   margin: var(--settings-gap) 0 var(--settings-pad); }
 .set-head h1 { margin: 0; font-size: var(--settings-title); line-height: 1.2; }
 .set-sub { margin: var(--settings-tight) 0 0; color: var(--settings-muted); font-size: var(--settings-ui); }
 .set-page > p { margin: var(--settings-section) 0 0; padding: var(--settings-gap) var(--settings-space);
-  border-radius: var(--settings-radius-s); background: var(--settings-panel); text-shadow: none; }
+  font-size: var(--settings-name); border-radius: var(--settings-radius-s); background: var(--settings-panel); text-shadow: none; }
 
 /* ---------- Search ---------- */
 .set-find { position: relative; z-index: 10; flex: 0 0 18rem; }
@@ -107,23 +107,8 @@ main:has(> .set-page) { max-width: 72rem; margin-inline: auto; }
 .set-danger > :is(h2, h3) { color: var(--danger); }
 .set-danger > .set-rows { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
 
-/* Sections not yet laid out as rows: each one panel, its labels stacked over their fields. */
-.set-panel > section:not(.set-group) { display: grid; grid-template-columns: minmax(0, 40rem); gap: 0.75rem;
-  padding: var(--settings-space) var(--settings-pad); overflow-wrap: anywhere; }
-.set-panel > section:not(.set-group) > :is(h3, h4, p, ul) { margin: 0; }
-.set-panel > section:not(.set-group) > h4 { margin-top: var(--settings-gap); }
-.set-panel > section:not(.set-group) > ul { display: grid; gap: var(--settings-gap); padding-left: 1.2rem; }
-.set-panel > section:not(.set-group) label:not(.tick) { display: grid; grid-template-columns: minmax(0, 1fr);
-  gap: 0.375rem; font-size: var(--settings-ui); font-weight: 600; }
-.set-panel > section:not(.set-group) label :is(input, select, textarea) { font-size: var(--text-body); font-weight: 400; }
-.set-panel > section:not(.set-group) label.tick { display: flex; align-items: center; gap: var(--settings-gap); }
-.set-panel > section:not(.set-group) .tick input { flex: none; }
-.set-panel > section:not(.set-group) :is(select, button) { justify-self: start; }
-.set-panel > section:not(.set-group) input:is([type="url"], :not([type])) { max-width: 32rem; }
-.set-panel > section:not(.set-group) .hint { font-size: var(--settings-small); line-height: 1.45; }
-
 /* ---------- Rows ---------- */
-.set-rows { overflow: clip; }
+.set-rows { overflow: clip; font-size: var(--settings-name); }  /* loose sentences read as the rows do */
 .set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
   gap: var(--settings-tight) var(--settings-section); min-height: 3.5rem;
   padding: var(--settings-gap) var(--settings-pad); }
@@ -150,6 +135,10 @@ ol.set-rows .set-name::before { content: counter(step) ". "; }
 .set-text :is(.set-desc, .hint, .set-more) { max-width: 56ch; margin: 0; color: var(--settings-muted);
   font-size: var(--settings-small); line-height: 1.45; }
 .set-more summary { cursor: pointer; }
+/* Nothing to press or fill in: the words take the panel, at most about 90 characters a line. */
+.set-row:has(> .set-control:empty) { grid-template-columns: minmax(0, 1fr); }
+.set-control:empty { display: none; }
+.set-row:has(> .set-control:empty) .set-text > * { max-width: 76ch; }
 .set-control { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--settings-gap);
   font-size: var(--settings-ui); }
 .set-unit { color: var(--settings-muted); }
@@ -255,6 +244,10 @@ ol.set-rows .set-name::before { content: counter(step) ". "; }
   .set-control :is(select, input:is([type="text"], [type="url"], [type="email"], [type="password"],
     :not([type], [inputmode], [size]))) { width: 100%; max-width: 100%; }
   .set-link .state { max-width: 8rem; }
+  /* big enough for a finger */
+  .set-seg span { min-height: 2.5rem; }
+  .set-page :is(.crumb, .set-table) a { display: inline-block; padding-block: var(--settings-gap); }
+  .set-more summary { padding-block: var(--settings-gap); }
 }
 @media (width < 40rem) {  /* above the phone's bottom bar and the fade over it */
   .set-save { bottom: calc(6rem + env(safe-area-inset-bottom)); }

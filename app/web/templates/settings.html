@@ -237,7 +237,7 @@
   {% endcall %}
   {% endcall %}
 
-  {% call panel(integrations, chosen, states, remote) %}
+  {% call panel(integrations, chosen, states, remote, links_first=true) %}
   {% call group("Gmail sync", "gmail") %}
   {% set about %}Connect your Gmail on <a href="/settings/gmail">Settings → Gmail</a>; these numbers say how it
     syncs.{% endset %}
@@ -247,7 +247,7 @@
   {{ number("gmail_every_minutes", "Sync every", "While the dashboard is open. 0 = off, 5 to 1440; 30 is the default.",
       form.gmail_every_minutes, "minutes", min=0, max=1440, step=1) }}
   {% set about %}“With a job sign” sorts only those with a job sign: from a job system, in a known conversation or with a
-    job word. “All” sorts all my e-mails: for an inbox used only for job hunting.{% endset %}
+    job word. “All” sorts all your e-mails: for an inbox used only for job hunting.{% endset %}
   {{ segmented("gmail_read_all", "Which e-mails a sync sorts", about,
       [("off", "With a job sign"), ("on", "All")], form.gmail_read_all) }}
   {% endcall %}

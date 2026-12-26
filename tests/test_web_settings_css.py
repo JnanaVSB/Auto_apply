@@ -88,5 +88,16 @@ def test_the_export_status_lines_are_the_panel_s_and_an_empty_one_draws_no_box()
     assert not [rule for rule in re.findall(r":has\((?:[^()]|\([^()]*\))*\)", CSS) if ":has(" in rule[5:]]
 
 
+def test_a_row_with_no_control_gives_its_words_the_panel():
+    assert ".set-row:has(> .set-control:empty) { grid-template-columns: minmax(0, 1fr); }" in CSS
+    assert ".set-row:has(> .set-control:empty) .set-text > * { max-width: 76ch; }" in CSS
+
+
+def test_small_controls_grow_on_a_narrow_screen():
+    narrow = block("@media (width < 48rem) {")
+    for rule in (".set-seg span { min-height: 2.5rem; }", ":is(.crumb, .set-table) a {", ".set-more summary { padding"):
+        assert rule in narrow
+
+
 def test_every_url_is_a_file_here():
     assert all((STATIC / name).is_file() for name in re.findall(r'url\("?([^")]+)', CSS))

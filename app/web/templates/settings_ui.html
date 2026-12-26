@@ -51,11 +51,12 @@
 </div>
 {% endmacro %}
 
-{# One tab's panel: its head, what the caller puts in it, then a link row for each of its pages. #}
-{% macro panel(tab, chosen, states, remote) %}
+{# One tab's panel: its head, what the caller puts in it, then a link row for each of its pages
+   ("links_first": the link rows stand above what the caller puts in). #}
+{% macro panel(tab, chosen, states, remote, links_first=false) %}
 <div class="set-panel" id="tab-{{ tab.slug }}" data-tab="{{ tab.slug }}"{% if tab.slug != chosen %} hidden{% endif %}>
   {{ category(tab) }}
-  {% if caller %}{{ caller() }}{% endif %}
+  {% set links %}
   {% if tab.pages %}
   <div class="set-rows set-links">
     {% for entry in tab.pages %}
@@ -63,6 +64,10 @@
     {% endfor %}
   </div>
   {% endif %}
+  {% endset %}
+  {% if links_first %}{{ links }}{% endif %}
+  {% if caller %}{{ caller() }}{% endif %}
+  {% if not links_first %}{{ links }}{% endif %}
 </div>
 {% endmacro %}
 
